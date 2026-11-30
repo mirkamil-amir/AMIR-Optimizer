@@ -95,7 +95,9 @@ public sealed class LargeUniverseTests(ITestOutputHelper output)
     /// Every objective and constraint type on the seeded 120-stock universe, pinned to the results of the code before
     /// AMIR-44 (the solver speed-ups AMIR-44…46 must not move any of them beyond 1e-9; measured 2026-11-30, AMIR-47:
     /// differences ≤ 1.2·10⁻¹⁵ with the same iteration counts). Left out for test time, compared on real data instead
-    /// (docs/performance.md #21): σ ≤ 25 % (4 s) and maximum Sharpe under a turnover limit (6 s).
+    /// (docs/performance.md #21): σ ≤ 25 % (4 s). The turnover cases are pinned to the AMIR-48 formulation (t_i for held
+    /// assets only, polished): within 5·10⁻⁸ of the old results, which exceeded the 25 % limit by up to 5.1·10⁻⁸ – the
+    /// new ones meet it exactly (asserted below, fails on the old code; docs/performance.md #22).
     /// </summary>
     [Theory]
     [InlineData("MinimumVariance", 0.25161979870276474, 0.09210039983573723, 36)]
@@ -107,7 +109,8 @@ public sealed class LargeUniverseTests(ITestOutputHelper output)
     [InlineData("MinimumVariance, ≤ 10 holdings", 0.210803357444522, 0.10083028136885329, 10)]
     [InlineData("MaximumSharpe, sector caps 20 %", 0.7927410580821087, 0.12917244580461995, 24)]
     [InlineData("MinimumVariance, sector caps 20 %", 0.24474571066370215, 0.09324641093007117, 39)]
-    [InlineData("MinimumVariance, turnover ≤ 25 %", 0.27210349637373854, 0.11672158023698762, 37)]
+    [InlineData("MinimumVariance, turnover ≤ 25 %", 0.27210350104150943, 0.11672158378439716, 37)]
+    [InlineData("MaximumSharpe, turnover ≤ 25 %", 0.5679413306000513, 0.14059206630137353, 32)]
     [InlineData("EqualWeight", 0.358958159233018, 0.14218400233950132, 120)]
     public void Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid(string name, double expectedReturn, double volatility, int holdings)
     {
@@ -132,6 +135,7 @@ public sealed class LargeUniverseTests(ITestOutputHelper output)
             "MaximumSharpe, sector caps 20 %" => (OptimizationObjective.MaximumSharpe, baseConstraints with { Sectors = sectors, SectorMaxWeights = caps }, null),
             "MinimumVariance, sector caps 20 %" => (OptimizationObjective.MinimumVariance, baseConstraints with { Sectors = sectors, SectorMaxWeights = caps }, null),
             "MinimumVariance, turnover ≤ 25 %" => (OptimizationObjective.MinimumVariance, baseConstraints with { MaxTurnover = 0.25 }, current),
+            "MaximumSharpe, turnover ≤ 25 %" => (OptimizationObjective.MaximumSharpe, baseConstraints with { MaxTurnover = 0.25 }, current),
             "EqualWeight" => (OptimizationObjective.EqualWeight, baseConstraints with { MaxWeight = 1 }, (double[]?)null),
             _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
         };
@@ -145,6 +149,8 @@ public sealed class LargeUniverseTests(ITestOutputHelper output)
         Assert.Equal(holdings, result.Weights!.Count(w => w > 1e-8));
         var check = AllocationValidator.Validate(symbols, result.Weights!, constraints, result.Statistics.ExpectedReturn, result.Statistics.Volatility, weights);
         Assert.True(check.IsValid, string.Join("; ", check.Violations));
+        if (weights is not null) // the turnover limit binds here and must hold exactly, not only within the validator's 1e-6
+            Assert.InRange(PerformanceMetrics.Turnover(weights, result.Weights!), 0.25 - 1e-12, 0.25 + 1e-12);
     }
 
     [Fact]

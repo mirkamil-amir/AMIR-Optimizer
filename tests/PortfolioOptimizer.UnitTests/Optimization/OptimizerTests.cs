@@ -259,6 +259,99 @@ public class OptimizerTests
     }
 
     [Fact]
+    public void MaxSharpe_WhenOnlyTheTurnoverLimitKeepsEveryPortfolioBelowRiskFree_IsInfeasibleWithTheMaximumReturn()
+    {
+        // B alone beats rf, but the portfolio holds A (2 %) and may move only 1 %: at most 0.99·2 % + 0.01·10 % = 2.08 %.
+        // The greedy bound without turnover (10 %) passes, so the Sharpe problem is tried first (AMIR-48); it has no
+        // solution, and the maximum-return LP must then give the same explanation as before, with the true maximum.
+        var cov = new double[,] { { 0.04, 0.0 }, { 0.0, 0.09 } };
+        var c = new PortfolioConstraints { MaxTurnover = 0.01 };
+        var result = _optimizer.Optimize(Input(OptimizationObjective.MaximumSharpe, c, rf: 0.04, symbols: ["A", "B"], mu: [0.02, 0.10], cov: cov, current: [1.0, 0.0]));
+        Assert.Equal(OptimizationStatus.Infeasible, result.Status);
+        Assert.Contains("risk-free", result.Message);
+        Assert.Contains("2.08%", result.Message.Replace(" ", "").Replace(" ", ""));
+    }
+
+    [Fact]
+    public void TurnoverLimit_WithHeldAndUnheldAssets_BindsExactly_AndBeatsABruteForceSearch()
+    {
+        // Held A 60 %, B 40 %; C is unheld (enters the turnover sum directly, AMIR-48). Minimum variance of independent
+        // assets wants mostly C, but only 10 % may move, so the limit binds. The optimum buys 10 % of C; compare it with
+        // the best split of those 10 % sold from A and B on a fine grid.
+        string[] symbols = ["A", "B", "C"];
+        var cov = new double[,] { { 0.09, 0, 0 }, { 0, 0.04, 0 }, { 0, 0, 0.01 } };
+        var current = new[] { 0.6, 0.4, 0.0 };
+        var result = _optimizer.Optimize(Input(OptimizationObjective.MinimumVariance, new PortfolioConstraints { MaxTurnover = 0.10 },
+            symbols: symbols, mu: [0.05, 0.05, 0.05], cov: cov, current: current));
+        Assert.True(result.Succeeded, result.Message);
+        var w = result.Weights!;
+        Assert.Equal(0.10, w.Zip(current, (a, b) => Math.Abs(a - b)).Sum() / 2, 12);
+
+        double Variance(double[] x) => x[0] * x[0] * 0.09 + x[1] * x[1] * 0.04 + x[2] * x[2] * 0.01;
+        var best = double.MaxValue;
+        for (var k = 0; k <= 10_000; k++)
+        {
+            var fromA = 0.10 * k / 10_000;
+            best = Math.Min(best, Variance([0.6 - fromA, 0.4 - (0.10 - fromA), 0.10]));
+        }
+        Assert.True(Variance(w) <= best + 1e-12, $"variance {Variance(w)} vs grid {best}");
+    }
+
+    [Fact]
+    public void HoldingsAndTurnoverLimits_ThatCannotBothHold_AreInfeasibleAtOnce_WithTheMinimumTurnover()
+    {
+        // Four held positions of 25 %, at most 2 holdings: two must be sold completely – a turnover of at least 50 %.
+        string[] symbols = ["A", "B", "C", "D"];
+        var cov = new double[,] { { 0.04, 0, 0, 0 }, { 0, 0.05, 0, 0 }, { 0, 0, 0.06, 0 }, { 0, 0, 0, 0.07 } };
+        var current = new[] { 0.25, 0.25, 0.25, 0.25 };
+        OptimizationResult Run(double limit) => _optimizer.Optimize(Input(OptimizationObjective.MaximumSharpe,
+            new PortfolioConstraints { MaxHoldings = 2, MaxTurnover = limit }, symbols: symbols, mu: [0.08, 0.09, 0.10, 0.11], cov: cov, current: current));
+
+        var conflict = Run(0.30);
+        Assert.Equal(OptimizationStatus.Infeasible, conflict.Status);
+        Assert.Contains("50.00", conflict.Message);
+        Assert.Contains("2 of the 4 held positions", conflict.Message);
+        Assert.Equal(0, conflict.SolverCalls); // decided by the bound, not by a solver that cannot certify it
+
+        var atTheBound = Run(0.50); // the bound is attainable: selling two positions and buying the other two
+        Assert.True(atTheBound.Succeeded, atTheBound.Message);
+        Assert.True(atTheBound.Weights!.Count(w => w > 1e-6) <= 2);
+        Assert.True(atTheBound.Weights!.Zip(current, (a, b) => Math.Abs(a - b)).Sum() / 2 <= 0.50 + 1e-9);
+    }
+
+    [Fact]
+    public void TurnoverLimit_BelowWhatInvestingTheRestRequires_IsInfeasibleAtOnce()
+    {
+        // The universe's stocks are 20 % of the portfolio now and must be 100 % after: buying 80 % is a turnover ≥ 40 %
+        // (½Σ|w − w0| ≥ ½|Σw − Σw0|), whatever the weights.
+        OptimizationResult Run(double limit) => _optimizer.Optimize(Input(OptimizationObjective.MinimumVariance,
+            new PortfolioConstraints { MaxTurnover = limit }, current: [0.2, 0, 0]));
+
+        var conflict = Run(0.30);
+        Assert.Equal(OptimizationStatus.Infeasible, conflict.Status);
+        Assert.Contains("must be bought", conflict.Message);
+        Assert.Contains("40.00", conflict.Message);
+        Assert.Equal(0, conflict.SolverCalls);
+
+        var atTheBound = Run(0.40);
+        Assert.True(atTheBound.Succeeded, atTheBound.Message);
+    }
+
+    [Theory]
+    // Max weight 50 %: the greedy maximum return is C 50 %, B 50 %, A 0 – a turnover of 20 % from (20, 30, 50) %.
+    [InlineData(0.30, new[] { 0.0, 0.5, 0.5 }, 1)]  // limit not binding: the greedy portfolio, no LP solve (only the GMV)
+    [InlineData(0.10, new[] { 0.1, 0.4, 0.5 }, 2)]  // binding: the LP moves 10 % from A (lowest return) to B
+    public void MaximumReturn_WithATurnoverLimit_IsTheGreedyPortfolio_WhenItMeetsTheLimit(double limit, double[] expected, int solverCalls)
+    {
+        // A volatility limit that does not bind returns the maximum-return portfolio itself.
+        var c = new PortfolioConstraints { MaxWeight = 0.5, MaxTurnover = limit, MaxVolatility = 1.0 };
+        var result = _optimizer.Optimize(Input(OptimizationObjective.MaximumReturnForRisk, c, current: [0.2, 0.3, 0.5]));
+        Assert.True(result.Succeeded, result.Message);
+        for (var i = 0; i < 3; i++) Assert.Equal(expected[i], result.Weights![i], 6);
+        Assert.Equal(solverCalls, result.SolverCalls);
+    }
+
+    [Fact]
     public void ShortSelling_IsRejected()
     {
         var result = _optimizer.Optimize(Input(OptimizationObjective.MinimumVariance, new PortfolioConstraints { MinWeight = -0.1 }));

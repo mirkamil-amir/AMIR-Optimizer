@@ -89,8 +89,9 @@ The **risk-free rate** is a user assumption (default 4%), not observed market da
 Variables are asset weights `w` as fractions of **total portfolio value** (assets + cash).
 
 Constraints (all linear): `Σw = 1 − cash reserve`, per-asset bounds `[min, max]` (long-only, short selling not
-supported), sector caps `Σ_{i∈s} wᵢ ≤ cap`, and an optional turnover limit `½Σ|w − w₀| ≤ T` (linearized with auxiliary
-variables; ignored when the portfolio holds only cash). Excluded symbols and assets with zero sample variance are
+supported), sector caps `Σ_{i∈s} wᵢ ≤ cap`, and an optional turnover limit `½Σ|w − w₀| ≤ T` (linearized with one
+auxiliary variable per held asset; an asset not held enters with its weight, since |w − 0| = w for long-only weights;
+ignored when the portfolio holds only cash). Excluded symbols and assets with zero sample variance are
 fixed at 0.
 
 | Objective | Formulation | Exactness |

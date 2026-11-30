@@ -540,13 +540,16 @@
         "OptimizerTests.MinimumVariance_InteriorSolution_MatchesAnalyticalGmv",
         "OptimizerTests.SectorLimit_IsRespected",
         "OptimizerTests.TurnoverLimit_IsRespectedAgainstCurrentWeights",
+        "OptimizerTests.TurnoverLimit_WithHeldAndUnheldAssets_BindsExactly_AndBeatsABruteForceSearch",
+        "OptimizerTests.TurnoverLimit_BelowWhatInvestingTheRestRequires_IsInfeasibleAtOnce",
+        "LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid",
         "OptimizerTests.MaxWeightTooSmall_IsInfeasibleWithExplanation",
         "OptimizerTests.ConflictingSectorLimits_AreInfeasible"
       ],
       "skills": [
         "optimization-backtesting"
       ],
-      "verified": "2026-10-28"
+      "verified": "2026-11-30"
     },
     {
       "id": "F-OPT-003",
@@ -560,12 +563,13 @@
         "OptimizerTests.MaximumSharpe_InteriorSolution_MatchesTangencyPortfolio",
         "OptimizerTests.MaximumSharpe_IsAtLeastAsGoodAsEveryFrontierPoint",
         "OptimizerTests.MaxSharpe_WhenNoAssetBeatsRiskFree_IsInfeasible",
+        "OptimizerTests.MaxSharpe_WhenOnlyTheTurnoverLimitKeepsEveryPortfolioBelowRiskFree_IsInfeasibleWithTheMaximumReturn",
         "IndependentFormulaTests.MaximumSharpe_WithCashReserve_BeatsEveryFeasibleMix"
       ],
       "skills": [
         "optimization-backtesting"
       ],
-      "verified": "2026-10-28"
+      "verified": "2026-11-30"
     },
     {
       "id": "F-OPT-004",
@@ -611,12 +615,13 @@
         "src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#SolveMaxReturn"
       ],
       "tests": [
-        "OptimizerTests.MaximumReturn_IsTheExactLinearProgramOptimum_WithBoundsAndSectorCaps"
+        "OptimizerTests.MaximumReturn_IsTheExactLinearProgramOptimum_WithBoundsAndSectorCaps",
+        "OptimizerTests.MaximumReturn_WithATurnoverLimit_IsTheGreedyPortfolio_WhenItMeetsTheLimit"
       ],
       "skills": [
         "optimization-backtesting"
       ],
-      "verified": "2026-10-28"
+      "verified": "2026-11-30"
     },
     {
       "id": "F-OPT-007",
@@ -640,15 +645,17 @@
       "status": "Correct under documented assumptions",
       "severity": null,
       "code": [
-        "src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#Optimize"
+        "src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#Optimize",
+        "src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#TurnoverConflict"
       ],
       "tests": [
-        "OptimizerTests.MaxHoldings_LimitsPositionCount"
+        "OptimizerTests.MaxHoldings_LimitsPositionCount",
+        "OptimizerTests.HoldingsAndTurnoverLimits_ThatCannotBothHold_AreInfeasibleAtOnce_WithTheMinimumTurnover"
       ],
       "skills": [
         "optimization-backtesting"
       ],
-      "verified": "2026-10-28"
+      "verified": "2026-11-30"
     },
     {
       "id": "F-OPT-009",

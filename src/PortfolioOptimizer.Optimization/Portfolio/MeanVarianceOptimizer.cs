@@ -54,6 +54,14 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
             var (lbA, ubA) = (lb.ToArray(), ub.ToArray());
             foreach (var i in forcedZero) { lbA[i] = 0; ubA[i] = 0; }
 
+            if (TurnoverConflict(input, forcedZero) is { } conflict)
+            {
+                var msg = attempt == 0
+                    ? conflict
+                    : $"After removing positions to satisfy the holdings-count/minimum-position limits, the remaining problem is infeasible: {conflict}";
+                return Failure(input, OptimizationStatus.Infeasible, msg, diagnostics, counters);
+            }
+
             var spec = new ProblemSpec(input, lbA, ubA);
             var solved = SolveObjective(spec, input.Objective, counters);
             if (solved.Weights is null)
@@ -183,10 +191,15 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
     /// solved exactly by the greedy rule: start at the lower bounds and give the remaining budget to the highest expected
     /// returns first, up to each asset's and each sector's limit (sectors are disjoint, so greedy is optimal). Otherwise –
     /// or if the greedy fill cannot place the whole budget – the QP solver with a tiny ε·wᵀΣw regularization is used.
+    /// With turnover rows the greedy portfolio solves the LP without them; when it also meets the turnover limit it is
+    /// feasible for the full LP and therefore optimal there (AMIR-48: the ADMM LP with a non-binding turnover limit hit
+    /// its 100,000-iteration cap on 232 stocks and the frontier came back empty – docs/performance.md #22).
     /// </summary>
     private SolveOutcome SolveMaxReturn(ProblemSpec spec, Counters counters)
     {
-        if (!spec.TurnoverApplied && GreedyMaxReturn(spec) is { } exact) return SolveOutcome.Ok(exact, null);
+        if (GreedyMaxReturn(spec) is { } exact &&
+            (!spec.TurnoverApplied || Statistics.PerformanceMetrics.Turnover(spec.Input.CurrentWeights!, exact) <= spec.Input.Constraints.MaxTurnover!.Value))
+            return SolveOutcome.Ok(exact, null);
         var p = spec.CovarianceBlock(2e-6);
         var q = Vector<double>.Build.DenseOfArray(Pad(spec.Input.ExpectedReturns, spec.VariableCount)).Negate();
         return Run(spec, p, q, spec.Rows, counters, "maximum return");
@@ -224,10 +237,26 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
         return remaining > 1e-9 ? null : w;
     }
 
+    /// <summary>
+    /// Maximum Sharpe is defined only if some feasible portfolio's expected return exceeds the risk-free rate, i.e. the
+    /// maximum return does. Without turnover rows the greedy rule gives that maximum exactly, so it is checked first. With
+    /// turnover rows it is an LP that ADMM solves far more slowly than the Sharpe problem itself (93,730 vs 9,045 iterations
+    /// on 228 stocks – docs/performance.md #22), so the Sharpe problem is solved first: a solution whose excess return
+    /// exceeds the threshold proves the maximum return does too (it is at least that portfolio's return), and the LP is
+    /// skipped. Otherwise – or when the greedy upper bound (bounds and sectors without the turnover rows) already fails –
+    /// the LP decides as before, and the result is the one the old order gave (the solver keeps no state between solves).
+    /// </summary>
     private SolveOutcome SolveMaxSharpe(ProblemSpec spec, Counters counters)
     {
         var input = spec.Input;
         var rf = input.RiskFreeRate;
+        SolveOutcome? sharpe = null;
+        if (spec.TurnoverApplied && (GreedyMaxReturn(spec) is not { } bound || PortfolioMath.ExpectedReturn(bound, input.ExpectedReturns) - rf > 1e-9))
+        {
+            sharpe = SolveHomogenizedSharpe(spec, counters);
+            if (sharpe.Weights is { } w && PortfolioMath.ExpectedReturn(w, input.ExpectedReturns) - rf > 1e-9) return sharpe;
+        }
+
         var maxRet = SolveMaxReturn(spec, counters);
         if (maxRet.Weights is null) return maxRet;
         var rMax = PortfolioMath.ExpectedReturn(maxRet.Weights, input.ExpectedReturns);
@@ -237,6 +266,13 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
                 $"No feasible portfolio has an expected return ({rMax:P2} at most) above the risk-free rate ({rf:P2}); the maximum Sharpe portfolio is undefined. " +
                 "Lower the risk-free rate, extend the lookback window or choose minimum variance.");
         }
+        return sharpe ?? SolveHomogenizedSharpe(spec, counters);
+    }
+
+    private SolveOutcome SolveHomogenizedSharpe(ProblemSpec spec, Counters counters)
+    {
+        var input = spec.Input;
+        var rf = input.RiskFreeRate;
 
         // Homogenized problem in v = [y (n), t (n, optional), κ]. Every row lo ≤ a·x ≤ hi becomes lo·κ ≤ a·v ≤ hi·κ.
         var nv = spec.VariableCount + 1;
@@ -449,6 +485,37 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
         return null;
     }
 
+    /// <summary>
+    /// A lower bound of the turnover every allowed portfolio needs, compared with the limit (AMIR-48). With sells =
+    /// Σ(w0 − w)⁺ and buys = Σ(w − w0)⁺, buys − sells = Σw − Σw0, so turnover = ½(sells + buys) = sells + ½(invested − Σw0)
+    /// exactly, and buys ≥ 0 needs sells ≥ Σw0 − invested. Sells are at least the current weight of every held asset
+    /// forced to zero (excluded, zero variance or removed by the holdings heuristic) plus – with at most k holdings – the
+    /// smallest H′ − k current weights of the H′ other held assets, since only a complete sale reduces the count. A bound
+    /// above the limit proves that no portfolio meets both, so the problem is infeasible – said at once instead of after
+    /// an ADMM solve that cannot certify it within its iteration limit (31.6 s on 228 stocks, docs/performance.md #22).
+    /// Never rejects a feasible problem: every term is a lower bound.
+    /// </summary>
+    private static string? TurnoverConflict(OptimizationInput input, IReadOnlySet<int> forcedZero)
+    {
+        var c = input.Constraints;
+        if (c.MaxTurnover is not { } limit || input.CurrentWeights is not { } w0 || !w0.Any(v => v > 0)) return null;
+        var forcedSells = forcedZero.Where(i => w0[i] > 0).Sum(i => w0[i]);
+        var kept = Enumerable.Range(0, w0.Length).Where(i => w0[i] > 0 && !forcedZero.Contains(i)).Select(i => w0[i]).Order().ToList();
+        var mustSell = c.MaxHoldings is { } k && kept.Count > k ? kept.Take(kept.Count - k).Sum() : 0;
+        var held = w0.Sum();
+        var bound = Math.Max(forcedSells + mustSell, held - c.InvestedFraction) + 0.5 * (c.InvestedFraction - held);
+        if (bound <= limit + WeightTolerance) return null;
+
+        var reasons = new List<string>();
+        if (Math.Abs(c.InvestedFraction - held) > WeightTolerance)
+            reasons.Add($"the stocks of this optimization make up {held:P2} of the portfolio now and {c.InvestedFraction:P2} after it, so " +
+                        $"{Math.Abs(c.InvestedFraction - held):P2} must be {(c.InvestedFraction > held ? "bought" : "sold")}");
+        if (forcedSells > 0) reasons.Add($"held positions that must be closed make up {forcedSells:P2} of the portfolio");
+        if (mustSell > 0) reasons.Add($"staying within {c.MaxHoldings} holdings means selling at least {kept.Count - c.MaxHoldings!.Value} of the {kept.Count} held positions ({mustSell:P2} of the portfolio)");
+        return $"The turnover limit of {limit:P2} cannot be met: {string.Join("; ", reasons)} – a turnover of at least {bound:P2}. " +
+               "Raise the turnover limit, or change the holdings limit, the cash reserve or the universe.";
+    }
+
     private static double[] EqualWeights(double[] lb, double[] ub, double invested)
     {
         var eligible = Enumerable.Range(0, lb.Length).Where(i => ub[i] > 0).ToArray();
@@ -581,7 +648,11 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
             var hasHoldings = input.CurrentWeights is { } cw && cw.Any(v => v > 0);
             TurnoverApplied = c.MaxTurnover.HasValue && hasHoldings;
             TurnoverIgnored = c.MaxTurnover.HasValue && !hasHoldings;
-            VariableCount = TurnoverApplied ? 2 * N : N;
+            // One auxiliary t_i per HELD asset only: for w0_i = 0, |w_i − w0_i| = w_i (long only), so w_i enters the turnover
+            // sum directly. Same feasible set; the rows t_i ≥ ±w_i of unheld assets left at zero made the polish's KKT
+            // system degenerate (three active rows for two variables), so no turnover solve was ever polished (AMIR-48).
+            var held = TurnoverApplied ? Enumerable.Range(0, N).Where(i => input.CurrentWeights![i] > 0).ToArray() : [];
+            VariableCount = N + held.Length;
 
             var rows = new List<Row>();
             var budget = new double[VariableCount];
@@ -614,15 +685,18 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
             {
                 var w0 = input.CurrentWeights!;
                 var sumT = new double[VariableCount];
-                for (var i = 0; i < N; i++)
+                for (var i = 0; i < N; i++) sumT[i] = 1; // unheld assets: |w_i − 0| = w_i
+                for (var h = 0; h < held.Length; h++)
                 {
-                    var a1 = new double[VariableCount]; a1[N + i] = 1; a1[i] = -1; // t − w ≥ −w0
+                    var i = held[h];
+                    sumT[i] = 0;
+                    var a1 = new double[VariableCount]; a1[N + h] = 1; a1[i] = -1; // t − w ≥ −w0
                     rows.Add(new Row(a1, -w0[i], double.PositiveInfinity, "turnover+"));
-                    var a2 = new double[VariableCount]; a2[N + i] = 1; a2[i] = 1;  // t + w ≥ w0
+                    var a2 = new double[VariableCount]; a2[N + h] = 1; a2[i] = 1;  // t + w ≥ w0
                     rows.Add(new Row(a2, w0[i], double.PositiveInfinity, "turnover-"));
-                    sumT[N + i] = 1;
+                    sumT[N + h] = 1;
                 }
-                // ½ Σ|w − w0| ≤ T  ⇔  Σ t ≤ 2T
+                // ½ Σ|w − w0| ≤ T  ⇔  Σ_held t + Σ_unheld w ≤ 2T
                 rows.Add(new Row(sumT, double.NegativeInfinity, 2 * c.MaxTurnover!.Value, "turnover"));
             }
 
