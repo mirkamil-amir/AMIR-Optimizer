@@ -91,6 +91,62 @@ public sealed class LargeUniverseTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// Every objective and constraint type on the seeded 120-stock universe, pinned to the results of the code before
+    /// AMIR-44 (the solver speed-ups AMIR-44…46 must not move any of them beyond 1e-9; measured 2026-11-30, AMIR-47:
+    /// differences ≤ 1.2·10⁻¹⁵ with the same iteration counts). Left out for test time, compared on real data instead
+    /// (docs/performance.md #21): σ ≤ 25 % (4 s) and maximum Sharpe under a turnover limit (6 s).
+    /// </summary>
+    [Theory]
+    [InlineData("MinimumVariance", 0.25161979870276474, 0.09210039983573723, 36)]
+    [InlineData("MaximumSharpe (sample covariance)", 0.8090392710628779, 0.13226643196092852, 22)]
+    [InlineData("TargetReturn 40 %", 0.39999999999999997, 0.09427551544558994, 34)]
+    [InlineData("TargetReturn 70 %", 0.7000000000000001, 0.11550115107547632, 29)]
+    [InlineData("MaximumReturnForRisk σ ≤ 15 %", 0.90093504307523, 0.14999999989496887, 17)]
+    [InlineData("MaximumSharpe, ≤ 15 holdings, ≥ 3 %", 0.8156044891930554, 0.1328633056665927, 14)]
+    [InlineData("MinimumVariance, ≤ 10 holdings", 0.210803357444522, 0.10083028136885329, 10)]
+    [InlineData("MaximumSharpe, sector caps 20 %", 0.7927410580821087, 0.12917244580461995, 24)]
+    [InlineData("MinimumVariance, sector caps 20 %", 0.24474571066370215, 0.09324641093007117, 39)]
+    [InlineData("MinimumVariance, turnover ≤ 25 %", 0.27210349637373854, 0.11672158023698762, 37)]
+    [InlineData("EqualWeight", 0.358958159233018, 0.14218400233950132, 120)]
+    public void Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid(string name, double expectedReturn, double volatility, int holdings)
+    {
+        var returns = FactorReturns(378, 120, 42);
+        var symbols = Enumerable.Range(0, 120).Select(i => $"S{i:000}").ToList();
+        string[] sectorNames = ["Tech", "Energy", "Health", "Banks", "Retail", "Utilities"];
+        var sectors = symbols.Select((s, i) => (s, sectorNames[i % sectorNames.Length])).ToDictionary(x => x.s, x => x.Item2);
+        var caps = sectorNames.ToDictionary(s => s, _ => 0.20);
+        var current = Enumerable.Range(0, 120).Select(i => i < 30 ? 0.99 / 30 : 0).ToArray();
+        var baseConstraints = new PortfolioConstraints { MaxWeight = 0.35, CashReserve = 0.01 };
+        var method = name.Contains("sample") ? CovarianceMethod.Sample : CovarianceMethod.LedoitWolf;
+        var est = CovarianceEstimator.Estimate(returns, method, AnalyticsConventions.Default);
+        var (objective, constraints, weights) = name switch
+        {
+            "MinimumVariance" => (OptimizationObjective.MinimumVariance, baseConstraints, null),
+            "MaximumSharpe (sample covariance)" => (OptimizationObjective.MaximumSharpe, baseConstraints, null),
+            "TargetReturn 40 %" => (OptimizationObjective.TargetReturn, baseConstraints with { TargetReturn = 0.40 }, null),
+            "TargetReturn 70 %" => (OptimizationObjective.TargetReturn, baseConstraints with { TargetReturn = 0.70 }, null),
+            "MaximumReturnForRisk σ ≤ 15 %" => (OptimizationObjective.MaximumReturnForRisk, baseConstraints with { MaxVolatility = 0.15 }, null),
+            "MaximumSharpe, ≤ 15 holdings, ≥ 3 %" => (OptimizationObjective.MaximumSharpe, baseConstraints with { MaxHoldings = 15, MinPositionWeight = 0.03 }, null),
+            "MinimumVariance, ≤ 10 holdings" => (OptimizationObjective.MinimumVariance, baseConstraints with { MaxHoldings = 10 }, null),
+            "MaximumSharpe, sector caps 20 %" => (OptimizationObjective.MaximumSharpe, baseConstraints with { Sectors = sectors, SectorMaxWeights = caps }, null),
+            "MinimumVariance, sector caps 20 %" => (OptimizationObjective.MinimumVariance, baseConstraints with { Sectors = sectors, SectorMaxWeights = caps }, null),
+            "MinimumVariance, turnover ≤ 25 %" => (OptimizationObjective.MinimumVariance, baseConstraints with { MaxTurnover = 0.25 }, current),
+            "EqualWeight" => (OptimizationObjective.EqualWeight, baseConstraints with { MaxWeight = 1 }, (double[]?)null),
+            _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
+        };
+        var input = new OptimizationInput(symbols, est.ExpectedReturns, est.Covariance, objective, constraints, 0.04, weights);
+
+        var result = new MeanVarianceOptimizer().Optimize(input);
+
+        Assert.True(result.Succeeded, result.Message);
+        Assert.Equal(expectedReturn, result.Statistics!.ExpectedReturn, 9);
+        Assert.Equal(volatility, result.Statistics.Volatility, 9);
+        Assert.Equal(holdings, result.Weights!.Count(w => w > 1e-8));
+        var check = AllocationValidator.Validate(symbols, result.Weights!, constraints, result.Statistics.ExpectedReturn, result.Statistics.Volatility, weights);
+        Assert.True(check.IsValid, string.Join("; ", check.Violations));
+    }
+
     [Fact]
     public void Benchmark_Universe230_TimesEachStage()
     {

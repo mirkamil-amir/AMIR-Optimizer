@@ -700,13 +700,14 @@
         "OptimizerTests.QpSolver_DetectsInfeasibleConstraints",
         "OptimizerTests.HighlyCorrelatedAssets_ProduceValidWeights",
         "LargeUniverseTests.Universe120_MaxSharpeAndFrontier_ArePinned_AndEveryPointIsValid",
+        "LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid",
         "OptimizerTests.QpSolver_PolishWithBoundsAndBudget_GivesTheClosedFormAndMultipliers",
         "OptimizerTests.QpSolver_VariablePinnedTwice_AndEveryVariablePinned_StillSolve"
       ],
       "skills": [
         "optimization-backtesting"
       ],
-      "verified": "2026-11-25"
+      "verified": "2026-11-30"
     },
     {
       "id": "F-BT-001",
