@@ -41,6 +41,7 @@ blocking provider calls, and PostgreSQL already is the shared, durable store for
 | 18 | The covariance estimate took 0.84 s and allocated ~320 MB per run (2026-11-25, AMIR-44) | harness: estimate median 840 ms (228 stocks × 378 days); `LedoitWolf` built `x_k x_kᵀ − S` as two n × n matrices per day (2·t·n² doubles) | allocation per day | the same sum element by element over the symmetric matrix: 26 ms; weights within 5.6·10⁻¹⁷, statistics 3.3·10⁻¹⁶, frontier 2.7·10⁻¹⁵ of the previous code, same iteration count; `LargeUniverseTests.LedoitWolf_EqualsTheDirectDayByDaySum` checks it against the textbook form to 1e-12 | done, measured |
 | 19 | Each ADMM iteration still cost ~0.35 ms on ~230 stocks (2026-11-25, AMIR-45) | micro-benchmark of one iteration (228 variables, 230 rows): dense `Aᵀ·v` 144 µs + `A·x` 134 µs of ~350 µs; the same products on a sparse copy 18 + 13 µs | the constraint matrix is stored dense although it is mostly bound rows with one entry each | `AdmmQpSolver` multiplies with a sparse (CSR) copy of A when at most a quarter of its entries are non-zero; the KKT factorization and the polish keep the dense matrix. Bit-identical results again (the sparse product adds the same non-zero terms in the same order): weights, statistics and all 27 frontier points of the real 228-stock universe, `LargeUniverseTests` pins unchanged. Real 228-stock universe: frontier 6,745 → 3,425 ms, maximum Sharpe 233 → 97 ms, run total 7.1 → 3.6 s (12.0 s before AMIR-44) | done, measured |
 | 20 | The polish step still took 57 % of a frontier (2026-11-25, AMIR-46) | temporary solver counters, real 228-stock universe: frontier 3,371 ms, of which polish 1,938 ms (76 attempts, ~25 ms each, 50 failing with different active sets), checks 474 ms; 3 of 29 solves stop at the iteration cap | the polish LU-solved the KKT system of all 228 weights plus every active row (~460 × 460) although most weights are pinned to a bound | `SolveReduced` eliminates the weights pinned by active single-entry rows (x_j = b/c), solves the free weights and the other active rows (same regularization and refinement), and recovers each pinned row's multiplier from stationarity – the full system's solution, of the size of the free weights; the full system remains for a weight pinned twice or none free. Same acceptance checks. Real universe: frontier 3,425 → 1,558 ms, maximum Sharpe 97 → 50 ms, run total 3.6 → 1.7 s; weights within 5.9·10⁻¹⁷, frontier 2.7·10⁻¹⁵, same iterations and points; `LargeUniverseTests` pins hold; `OptimizerTests.QpSolver_PolishWithBoundsAndBudget_GivesTheClosedFormAndMultipliers` (closed form incl. multipliers), `QpSolver_VariablePinnedTwice_AndEveryVariablePinned_StillSolve` (fallbacks) | done, measured |
+| 21 | AMIR-44…46 were checked on maximum Sharpe and the frontier only, and not yet in the running app (2026-11-30, AMIR-47) | **Deployed:** the development stack's images were built after the AMIR-46 merge (rebuild = full cache hit). The October 228-stock run repeated through the API (`POST …/optimization-runs`, same settings, deleted afterwards): 4.1 s end to end (stored duration 3.8 s; 11.8 s in October), Succeeded, independent validation passed, 27 holdings, 27 frontier points; the Solver page shows the run, allocation, currency exposure and frontier. **All objectives:** read-only export of the run's return matrix (228 × 378, USD), then 14 cases + frontier with the code before AMIR-44 and with `main` (Release) | – | Old vs new on the real universe: weights within 2.6·10⁻¹⁶ (turnover cases 5.4·10⁻¹³), same status, iteration counts, solver calls and frontier points, all valid. Time old → new: minimum variance 469 → 146 ms, maximum Sharpe 327 → 99 ms, target return 266–340 → 79–93 ms, σ ≤ 15 %/25 % 8.9/6.0 → 1.8/1.4 s, ≤ 15 holdings 5.8 → 1.1 s, ≤ 10 holdings (minimum variance, 144 solves) 41.8 → 6.1 s, sector caps 213–274 → 46–49 ms, turnover (minimum variance) 16.5 → 2.0 s, **turnover (maximum Sharpe) 1,050 → 50 s** (102,775 iterations – see remaining work), frontier 9.2 → 1.3 s. Seeded 120-stock universe: differences ≤ 1.2·10⁻¹⁵; `LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid` pins 11 cases to the old code's results (1e-9) | done, measured |
 
 ## Redis decision matrix
 
@@ -133,23 +134,24 @@ were not modified; the news change does not add fetches, it moves them out of th
 
 ## Remaining work (prioritized)
 
-Open after AMIR-43…46 (2026-11-25). Each item says what is known and what was **not yet checked**; measure before fixing.
+Open after AMIR-43…47 (2026-11-30). Each item says what is known and what was **not yet checked**; measure before fixing.
+Done since 2026-11-25: all objectives before/after on real data and deploy + verify AMIR-44…46 (both #21, AMIR-47).
 
 **Next (correctness and the biggest unknowns)**
 
-1. **All objectives before/after on real data** – AMIR-46 (reduced polish) affects every objective, but the before/after
-   comparison on the real 228-stock universe covered maximum Sharpe and the frontier only. Compare minimum variance, target
-   return, maximum return for a volatility limit, the max-holdings/minimum-position heuristic, sector caps and the turnover
-   limit (old vs new code, stated tolerance), like `LargeUniverseTests`.
-2. **Optimizations through the API** – all AMIR-44…46 timings are from the pure engine (harness). Not measured: a run
-   end to end (data loading, FX conversion, analytics JSON, storage), and why runs of ~14 stocks took 2–8 s in October
-   (the solver needs milliseconds for them – profile `GetSeriesInCurrencyAsync`/`CommonWindow`/benchmark series).
+1. **Maximum Sharpe under a turnover limit** – 50 s on the real 228-stock universe (102,775 ADMM iterations in 2 solves;
+   1,050 s before AMIR-44), 5.8 s on the seeded 120-stock universe; minimum variance under the same limit needs 2.0 s.
+   A user who sets a turnover limit with maximum Sharpe waits close to the request timeout. Not yet profiled: which of
+   the two solves takes the iterations and why (the turnover rows add auxiliary variables to the homogenized problem).
+2. **Optimizations through the API** – the 228-stock run takes 4.1 s through the API but 1.7 s in the engine (#21): the
+   other ~2.4 s (data loading, FX conversion, analytics JSON, storage) are not profiled, nor why runs of ~14 stocks took
+   2–8 s in October (the solver needs milliseconds for them – profile `GetSeriesInCurrencyAsync`/`CommonWindow`/benchmark series).
 3. **Universes up to 500 stocks** (`MaxUniverse`) – only 228 measured; check time and memory of the dense KKT and frontier.
 4. **Dropped frontier points** – 3 of 30 points are left out because their solve stops at the 1,500-iteration cap
    (`FrontierSettings`, `if (!sol.IsOptimal) continue` in `EfficientFrontier`). Raising the cap for those points or
    keeping the unpolished point changes what users see – needs a decision.
-5. **Deploy and verify AMIR-44…46** – not rebuilt into the development stack and not checked in the browser; AMIR-46's CI
-   pending at the time of writing (PRs #109 → #110 → #111, stacked).
+5. **Other constraint paths with many solves** – σ ≤ 15 % (32 solves, 1.8 s) and ≤ 10 holdings with minimum variance
+   (144 solves, 6.1 s) on the real universe (#21): warm starts between the bisection/elimination solves not examined.
 
 **Calculations not profiled yet**
 

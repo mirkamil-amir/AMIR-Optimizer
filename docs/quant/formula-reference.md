@@ -576,9 +576,9 @@ with polished solutions (~1e-9).
 |---|---|
 | Status | Correct under documented assumptions |
 | Code | `src/PortfolioOptimizer.Optimization/Solvers/AdmmQpSolver.cs#Solve`; `src/PortfolioOptimizer.Optimization/Solvers/QuadraticProgram.cs#QuadraticProgram` |
-| Tests | `OptimizerTests.QpSolver_SolvesSimpleBoxProblem`; `OptimizerTests.QpSolver_DetectsInfeasibleConstraints`; `OptimizerTests.HighlyCorrelatedAssets_ProduceValidWeights`; `LargeUniverseTests.Universe120_MaxSharpeAndFrontier_ArePinned_AndEveryPointIsValid`; `OptimizerTests.QpSolver_PolishWithBoundsAndBudget_GivesTheClosedFormAndMultipliers`; `OptimizerTests.QpSolver_VariablePinnedTwice_AndEveryVariablePinned_StillSolve` |
+| Tests | `OptimizerTests.QpSolver_SolvesSimpleBoxProblem`; `OptimizerTests.QpSolver_DetectsInfeasibleConstraints`; `OptimizerTests.HighlyCorrelatedAssets_ProduceValidWeights`; `LargeUniverseTests.Universe120_MaxSharpeAndFrontier_ArePinned_AndEveryPointIsValid`; `LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid`; `OptimizerTests.QpSolver_PolishWithBoundsAndBudget_GivesTheClosedFormAndMultipliers`; `OptimizerTests.QpSolver_VariablePinnedTwice_AndEveryVariablePinned_StillSolve` |
 | Skills | optimization-backtesting |
-| Verified | 2026-11-25 |
+| Verified | 2026-11-30 |
 
 $\min \tfrac12 x^\top Px + q^\top x$ s.t. $l \le Ax \le u$; Stellato et al. (2020), "OSQP: an operator splitting solver for
 quadratic programs", *Math. Programming Computation* 12: dense KKT with Cholesky, α = 1.6, adaptive ρ, infeasibility
@@ -590,7 +590,11 @@ the iteration's products A·x and Aᵀ·v use a sparse copy of A when at most a 
 same non-zero terms in the same order (AMIR-45). The polish solves the KKT system with the weights pinned by active
 bound rows eliminated (x_j = b/c; multipliers of those rows from stationarity) – algebraically the full system's
 solution, of the size of the free weights; results within 3·10⁻¹⁵ of the full system on the real universe, the pins
-unchanged; closed-form test incl. multipliers (AMIR-46). See docs/performance.md #17, #19 and #20.
+unchanged; closed-form test incl. multipliers (AMIR-46). Every objective and constraint type (minimum variance, maximum
+Sharpe with Ledoit–Wolf and sample covariance, target return, maximum return for a volatility limit, max holdings/minimum
+position, sector caps, turnover limit, equal weight) compared with the code before AMIR-44 on the real 228-stock universe
+and the seeded 120-stock universe: weights within 5.4·10⁻¹³, the same iteration counts and frontier points; the seeded
+results are pinned to 1e-9 (AMIR-47). See docs/performance.md #17, #19, #20 and #21.
 
 ---
 
