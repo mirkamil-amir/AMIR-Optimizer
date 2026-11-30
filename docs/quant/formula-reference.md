@@ -450,14 +450,23 @@ period of Σ (annual). Weights are fractions of total value; cash $1-\sum w$ has
 |---|---|
 | Status | Verified correct |
 | Code | `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#SolveMinVariance`; `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#ProblemSpec`; `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#PreCheckFeasibility`; `src/PortfolioOptimizer.Optimization/Portfolio/OptimizationModels.cs#PortfolioConstraints` |
-| Tests | `OptimizerTests.MinimumVariance_InteriorSolution_MatchesAnalyticalGmv`; `OptimizerTests.SectorLimit_IsRespected`; `OptimizerTests.TurnoverLimit_IsRespectedAgainstCurrentWeights`; `OptimizerTests.MaxWeightTooSmall_IsInfeasibleWithExplanation`; `OptimizerTests.ConflictingSectorLimits_AreInfeasible` |
+| Tests | `OptimizerTests.MinimumVariance_InteriorSolution_MatchesAnalyticalGmv`; `OptimizerTests.SectorLimit_IsRespected`; `OptimizerTests.TurnoverLimit_IsRespectedAgainstCurrentWeights`; `OptimizerTests.TurnoverLimit_WithHeldAndUnheldAssets_BindsExactly_AndBeatsABruteForceSearch`; `OptimizerTests.TurnoverLimit_BelowWhatInvestingTheRestRequires_IsInfeasibleAtOnce`; `LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid`; `OptimizerTests.MaxWeightTooSmall_IsInfeasibleWithExplanation`; `OptimizerTests.ConflictingSectorLimits_AreInfeasible` |
 | Skills | optimization-backtesting |
-| Verified | 2026-10-28 |
+| Verified | 2026-11-30 |
 
 $\min \mathbf w^\top\Sigma\mathbf w$ s.t. $\sum w = 1-c$, $\ell_i \le w_i \le u_i$ (long only, $\ell \ge 0$), sector caps
-$\sum_{i\in s} w_i \le \kappa_s$, turnover $\tfrac12\sum|w-w_0| \le \tau$ linearized with $t_i \ge \pm(w_i - w_{0,i})$,
-$\sum t \le 2\tau$ (applied only when some asset of the universe is held). Excluded and zero-variance assets fixed at 0.
-Pre-checks: Σ lower bounds, Σ upper bounds, top-K capacity, sector capacities.
+$\sum_{i\in s} w_i \le \kappa_s$, turnover $\tfrac12\sum|w-w_0| \le \tau$ linearized with $t_i \ge \pm(w_i - w_{0,i})$ for
+each held asset ($w_{0,i} > 0$) and $\sum_{\text{held}} t_i + \sum_{\text{not held}} w_i \le 2\tau$, since
+$|w_i - 0| = w_i$ for $w_i \ge 0$ – the same feasible set as one $t_i$ per asset, without the degenerate rows of unheld
+assets at zero that kept the solver's polish from ever succeeding (AMIR-48; docs/performance.md #22). Applied only when
+some asset of the universe is held. Excluded and zero-variance assets fixed at 0.
+Pre-checks: Σ lower bounds, Σ upper bounds, top-K capacity, sector capacities; with a turnover limit, before every solve
+of the holdings heuristic (F-OPT-008), the minimum turnover: since buys − sells = Σw − Σw₀,
+$\tfrac12\sum|w-w_0| = \text{sells} + \tfrac12(1-c-\sum w_0)$ exactly with
+$\text{sells} \ge \max(\sum_{i\in F} w_{0,i} + \text{smallest}_{H'-k}(w_0),\ \sum w_0 - (1-c))$ – $F$ the held assets
+forced to 0, $H'$ the other held assets, $k$ the holdings limit (only a complete sale reduces the count). Above $\tau$
+→ infeasible with the minimum turnover named, without a solve (AMIR-48; ADMM could not certify it within its iteration
+limit). Every term is a lower bound, so a feasible problem is never rejected.
 
 ### F-OPT-003 · Maximum Sharpe (homogenized QP)
 
@@ -465,14 +474,18 @@ Pre-checks: Σ lower bounds, Σ upper bounds, top-K capacity, sector capacities.
 |---|---|
 | Status | Verified correct |
 | Code | `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#SolveMaxSharpe` |
-| Tests | `OptimizerTests.MaximumSharpe_InteriorSolution_MatchesTangencyPortfolio`; `OptimizerTests.MaximumSharpe_IsAtLeastAsGoodAsEveryFrontierPoint`; `OptimizerTests.MaxSharpe_WhenNoAssetBeatsRiskFree_IsInfeasible`; `IndependentFormulaTests.MaximumSharpe_WithCashReserve_BeatsEveryFeasibleMix` |
+| Tests | `OptimizerTests.MaximumSharpe_InteriorSolution_MatchesTangencyPortfolio`; `OptimizerTests.MaximumSharpe_IsAtLeastAsGoodAsEveryFrontierPoint`; `OptimizerTests.MaxSharpe_WhenNoAssetBeatsRiskFree_IsInfeasible`; `OptimizerTests.MaxSharpe_WhenOnlyTheTurnoverLimitKeepsEveryPortfolioBelowRiskFree_IsInfeasibleWithTheMaximumReturn`; `IndependentFormulaTests.MaximumSharpe_WithCashReserve_BeatsEveryFeasibleMix` |
 | Skills | optimization-backtesting |
-| Verified | 2026-10-28 |
+| Verified | 2026-11-30 |
 
 Cornuéjols & Tütüncü, *Optimization Methods in Finance* (2007), §8.2: with $y = w/\kappa$,
 $\min y^\top\Sigma y$ s.t. $(\boldsymbol\mu - \tfrac{r_f}{1-c}\mathbf 1)^\top y = 1$, every row $\ell \le a^\top x \le u$ becomes
 $\ell\kappa \le a^\top y \le u\kappa$, $\kappa \ge 0$; $w = y/\kappa$. Since $\sum w = 1-c$, the normalization equals
-$\mu^\top w - r_f > 0$. Undefined (infeasible with explanation) when no feasible portfolio beats $r_f$.
+$\mu^\top w - r_f > 0$. Undefined (infeasible with explanation) when no feasible portfolio beats $r_f$, decided by the
+maximum return (F-OPT-006). With a turnover limit that maximum is an LP far slower than the Sharpe problem, so the
+Sharpe problem is solved first when the greedy bound without turnover rows exceeds $r_f$: a solution with
+$\mu^\top w - r_f > 10^{-9}$ proves the maximum return exceeds it too, and the LP is skipped; otherwise the LP decides
+as before (AMIR-48).
 
 ### F-OPT-004 · Target return
 
@@ -505,12 +518,14 @@ $\sigma(R)$ is non-decreasing above the GMV return for convex feasible sets. Inf
 |---|---|
 | Status | Verified correct |
 | Code | `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#GreedyMaxReturn`; `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#SolveMaxReturn` |
-| Tests | `OptimizerTests.MaximumReturn_IsTheExactLinearProgramOptimum_WithBoundsAndSectorCaps` |
+| Tests | `OptimizerTests.MaximumReturn_IsTheExactLinearProgramOptimum_WithBoundsAndSectorCaps`; `OptimizerTests.MaximumReturn_WithATurnoverLimit_IsTheGreedyPortfolio_WhenItMeetsTheLimit` |
 | Skills | optimization-backtesting |
-| Verified | 2026-10-28 |
+| Verified | 2026-11-30 |
 
 Start at lower bounds, fill the budget in descending μ up to asset and (disjoint) sector caps – optimal for this
-laminar structure. With turnover rows, a QP with $\epsilon\,w^\top\Sigma w$ ($\epsilon = 10^{-6}$) is used instead.
+laminar structure. With turnover rows the greedy portfolio solves the problem without them; if it also meets the
+turnover limit it is feasible and therefore optimal for the full problem (AMIR-48). Otherwise – the limit binds – a QP
+with $\epsilon\,w^\top\Sigma w$ ($\epsilon = 10^{-6}$) is used.
 
 ### F-OPT-007 · Equal-weight reference
 
@@ -530,13 +545,16 @@ $w_i = (1-c)/N_{eligible}$. Not repaired to meet caps: if 1/N violates a bound o
 | Field | Value |
 |---|---|
 | Status | Correct under documented assumptions |
-| Code | `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#Optimize` |
-| Tests | `OptimizerTests.MaxHoldings_LimitsPositionCount` |
+| Code | `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#Optimize`; `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#TurnoverConflict` |
+| Tests | `OptimizerTests.MaxHoldings_LimitsPositionCount`; `OptimizerTests.HoldingsAndTurnoverLimits_ThatCannotBothHold_AreInfeasibleAtOnce_WithTheMinimumTurnover` |
 | Skills | optimization-backtesting |
-| Verified | 2026-10-28 |
+| Verified | 2026-11-30 |
 
 Non-convex: solve, remove the smallest offending position (lower bound 0 only), re-solve, ≤ N rounds. Feasible, not
-globally optimal (MIQP not implemented); each removal is a diagnostic.
+globally optimal (MIQP not implemented); each removal is a diagnostic. With a turnover limit, every round first checks
+the minimum turnover the holdings limit and the removed positions force (F-OPT-002): a conflict ends the run as
+infeasible with that minimum instead of a solve (AMIR-48). Because removal is greedy, a conflict found after removals
+says so ("after removing positions …"); another choice of removals is not searched.
 
 ### F-OPT-009 · Efficient frontier
 
