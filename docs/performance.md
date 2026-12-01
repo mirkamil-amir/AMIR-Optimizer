@@ -147,9 +147,15 @@ maximum Sharpe, 2 years, 27 frontier points, in-process, Release, 4 runs).
   counted). With
   `TieredCompilationQuickJitForLoops=false` (API project) the first run takes 1.7 s; later runs unchanged (1.24–1.34 s).
   Tiering off entirely gave the same (1.68 s) but affects every method. Start-up time of a test host: 8–9 s either way.
-* **Real data:** the 228-stock price query (real run, 13.8M prices, read-only `EXPLAIN ANALYZE`) takes 310 ms, partly from
-  disk – not the gap. The rest of the earlier 4.1 s (container CPU, currency conversion of KRW/HKD stocks, the cold JIT)
-  was not measured separately.
+* **On the development stack** (the October run's settings: 407 stocks, 228 usable, 25 currencies, maximum Sharpe, 3 years;
+  `PersistSettings=false`, each run deleted afterwards, API restarted before the cold run): cold 4,167 → **3,793 ms**, warm
+  2,480 → 2,584 ms (noise). Phases after the change, cold / warm: prices 1,119 / 647, returns 267 / 239, frontier 1,659 /
+  1,468, store 184 / 59, solve 118 / 46, the rest under 100 ms each. The JIT setting helps far less here than in-process
+  (−9 % instead of −35 %) because real data cost more elsewhere:
+  * **prices**: the query itself takes 62 ms warm for 304,582 rows (read-only `EXPLAIN ANALYZE`; 310 ms with reads from
+    disk). The rest is loading the rows and converting them from 25 currencies, spread over all of them. In-process with
+    4 currencies: load 82–132 ms and conversion 27–58 ms for 115,140 points. No single step to remove; not changed.
+  * **frontier**: 1.5 s on real data vs 0.9 s on simulated data – solver work (#7, AMIR-52).
 
 ## Remaining work (prioritized)
 
@@ -162,8 +168,8 @@ limits (#22, AMIR-48).
 1. **Infeasibility the turnover bound cannot see** – the bound of #22 covers holdings limits and removed positions; other
    infeasible combinations with a turnover limit (e.g. a sector cap below the sector's current weight minus the limit)
    still go to ADMM, which may not certify infeasibility within 100,000 iterations. Not measured.
-2. **Done (AMIR-50), see "Optimization wait" above.** Not checked: the time on the development stack after the change
-   (needs a run in a real portfolio, deleted afterwards).
+2. **Done (AMIR-50), see "Optimization wait" above:** cold runs 4.2 → 3.8 s on the development stack. What is left is
+   mostly the frontier (#7) and loading/converting ~300k prices (no single slow step).
 3. **Universes up to 500 stocks** (`MaxUniverse`) – only 228 measured; check time and memory of the dense KKT and frontier.
 4. **Dropped frontier points** – 3 of 30 points are left out because their solve stops at the 1,500-iteration cap
    (`FrontierSettings`, `if (!sol.IsOptimal) continue` in `EfficientFrontier`). Raising the cap for those points or
