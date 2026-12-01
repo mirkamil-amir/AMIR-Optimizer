@@ -212,6 +212,34 @@ public sealed class DataAccessEfficiencyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task OldDownloadLogs_AreRemoved_ExceptEveryInstrumentsLatest()
+    {
+        var (removed, left) = await WithScope(async sp =>
+        {
+            var db = sp.GetRequiredService<AppDbContext>();
+            var source = (await db.Settings.SingleAsync()).ActiveProvider;
+            var aapl = await db.Assets.SingleAsync(a => a.Symbol == "AAPL");
+            var old = DateTime.UtcNow.AddDays(-(MarketDataService.SyncLogRetentionDays + 10));
+            // AAPL: two old logs behind the setup's recent one. Another source's old log is its instrument's latest there: kept.
+            db.SyncLogs.AddRange(
+                new DataSyncLog { AssetId = aapl.Id, Symbol = "AAPL", Source = source, Success = true, Message = "old 1", CompletedAtUtc = old },
+                new DataSyncLog { AssetId = aapl.Id, Symbol = "AAPL", Source = source, Success = true, Message = "old 2", CompletedAtUtc = old.AddDays(1) },
+                new DataSyncLog { AssetId = aapl.Id, Symbol = "AAPL", Source = "OtherSource", Success = false, Message = "only one", CompletedAtUtc = old });
+            await db.SaveChangesAsync();
+            var removed = await sp.GetRequiredService<MarketDataService>().PruneSyncLogsAsync(CancellationToken.None);
+            return (removed, await db.SyncLogs.AsNoTracking().Where(l => l.AssetId == aapl.Id).Select(l => l.Message).ToListAsync());
+        });
+        Assert.Equal(2, removed);
+        Assert.DoesNotContain("old 1", left);
+        Assert.DoesNotContain("old 2", left);
+        Assert.Contains("only one", left);
+        Assert.True(left.Count >= 2); // the setup's recent log stays
+
+        var status = await (await _admin.GetAsync("/api/v1/market-data/status")).ReadAsync<MarketDataStatusDto>();
+        Assert.All(status.Coverage.Where(c => Symbols.Contains(c.Symbol)), c => Assert.True(c.LastSyncSuccess));
+    }
+
+    [Fact]
     public async Task Status_ShowsEveryInstrumentsLatestDownload_EvenBehindManyNewerLogs()
     {
         // After the setup's downloads, MSFT's next download failed, then 600 newer downloads of AAPL were logged (the page once read only the newest 500

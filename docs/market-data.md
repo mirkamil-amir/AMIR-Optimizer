@@ -373,11 +373,20 @@ allows and always in Full screen), served by `GET /api/v1/stocks/fundamentals?sy
   ahead, never fetched twice); they are reported as `Pending`, the UI shows "…" (also while a new page loads) and asks
   again every 2 s. Config `MarketData:Fundamentals:ScheduledRefresh:Enabled` (default true; compose
   `FUNDAMENTALS_SCHEDULED_ENABLED`, off in tests and e2e), `InitialDelaySeconds` (60), `IntervalHours` (6).
-  Figures are refreshed after 1 day, "not found" after 7 days, errors after 15 minutes; a failed refresh keeps the earlier
+  Valuation figures are refreshed after 1 day (one request), statements after 7 days (`StatementsTtl`, all four requests;
+  AMIR-49: ~3,100 instead of ~8,900 requests a day), "not found" after 7 days, errors after 15 minutes. An empty
+  valuation answer is followed by a full fetch before a listing counts as "not found". A failed refresh keeps the earlier
   figures (served with a note).
-* **History is kept (AMIR-41):** a fetch never deletes figures (`FundamentalsHistory.Merge`). An unchanged value is
-  confirmed (`RetrievedAtUtc`), a changed value or currency (a restatement) closes the stored row (`SupersededAtUtc`) and
-  adds a new current one, and periods the source no longer returns stay. Because the source keeps only about four years
+* **History is kept (AMIR-41):** a fetch never deletes figures (`FundamentalsHistory.Merge`). Only changes are written (AMIR-53):
+  an unchanged value is not touched, a changed value or currency (a restatement) closes the stored row
+  (`SupersededAtUtc`) and adds a new current one, and a period the source no longer returns stays current and is marked
+  once with `MissingSinceUtc` (cleared if it comes back). Only the fetched part is compared – a daily valuation-only fetch
+  never marks statements missing (`IFundamentalsProvider.ValuationConcepts`) – and a weekly statements answer identical
+  to the last one (`FundamentalsFetchStates.StatementsFingerprint`, SHA-256 of the rounded figures) is not compared at
+  all. "Last confirmed" stays exact without per-row rewrites: a row's `RetrievedAtUtc` gets its last confirmation (the
+  previous fetch of its part) when it is superseded or marked missing; for an open row it is its part's retrieval in the
+  fetch state (`StatementsRetrievedAtUtc` or `RetrievedAtUtc`, `FundamentalsHistory.LastConfirmed`). Before 2026-12-01
+  every refresh rewrote `RetrievedAtUtc` on every row (~3.3 million updates a run, the table grew 727 → 919 MB). Because the source keeps only about four years
   and five quarters, this is the only way older periods accumulate. `FirstSeenAtUtc` records when a value was first
   retrieved here (rows from before 2026-11-25: their last retrieval) – a point in time for later analyses, not the
   publication date. "Not found" after earlier figures keeps them, served with a note. The stock list reads only current

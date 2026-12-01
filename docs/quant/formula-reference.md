@@ -510,12 +510,14 @@ F-OPT-002 plus $\mu^\top w \ge R^*$, after checking $R^* \le \max \mu^\top w$ (F
 |---|---|
 | Status | Verified correct |
 | Code | `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#SolveMaxReturnForRisk` |
-| Tests | `OptimizerTests.MaxReturnForRisk_RespectsVolatilityLimitAndBinds`; `OptimizerTests.MaxReturnForRisk_BelowMinimumVolatility_IsInfeasible` |
+| Tests | `OptimizerTests.MaxReturnForRisk_RespectsVolatilityLimitAndBinds`; `OptimizerTests.MaxReturnForRisk_BelowMinimumVolatility_IsInfeasible`; `LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid` |
 | Skills | optimization-backtesting |
-| Verified | 2026-10-28 |
+| Verified | 2026-12-01 |
 
 Bisection (≤ 60 steps, 1e-9 in return) on $R$ over $[\mu_{GMV}, \mu_{max}]$ of the min-variance frontier; valid because
-$\sigma(R)$ is non-decreasing above the GMV return for convex feasible sets. Infeasible below the GMV volatility.
+$\sigma(R)$ is non-decreasing above the GMV return for convex feasible sets. Infeasible below the GMV volatility. Each
+bisection solve starts from the previous one (AMIR-52; only the iteration count changes – the polish makes each solve
+exact, the pinned σ ≤ 15 % case of `LargeUniverseTests` is unchanged to 1e-9).
 
 ### F-OPT-006 · Maximum expected return (greedy LP)
 
@@ -567,12 +569,14 @@ says so ("after removing positions …"); another choice of removals is not sear
 |---|---|
 | Status | Verified correct |
 | Code | `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#EfficientFrontier` |
-| Tests | `OptimizerTests.EfficientFrontier_IsMonotone` |
+| Tests | `OptimizerTests.EfficientFrontier_IsMonotone`; `LargeUniverseTests.Universe120_MaxSharpeAndFrontier_ArePinned_AndEveryPointIsValid` |
 | Skills | optimization-backtesting |
-| Verified | 2026-10-28 |
+| Verified | 2026-12-01 |
 
 Min-variance portfolios for evenly spaced targets in $[\mu_{GMV}, \mu_{max}]$ (warm-started, looser ADMM tolerance then
-polish); points that do not converge are left out (display only).
+polish); points that do not converge are left out (display only). The interior points are solved in 4 parallel chains of
+consecutive targets, each warm-started within its chain (AMIR-52; a fixed number, so the points never depend on the
+machine; pinned frontier of `LargeUniverseTests` unchanged to 1e-9).
 
 ### F-OPT-010 · Weight cleaning, verification and independent validation
 

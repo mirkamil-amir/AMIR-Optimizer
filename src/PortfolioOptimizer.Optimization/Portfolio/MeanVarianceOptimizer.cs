@@ -118,23 +118,46 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
         var result = new List<FrontierPoint> { Point(input, Clean(gmv.Weights, spec)) };
         if (rMax - rMin < 1e-8) return result;
 
-        // Interior points: each solve starts from the previous point (neighbouring problems, same rows), with a looser
-        // ADMM stopping rule – the active-set polish then restores full accuracy. The last point is the maximum-return
+        // Interior points: each solve starts from the previous point of its chain (neighbouring problems, same rows), with
+        // a looser ADMM stopping rule – the active-set polish then restores full accuracy. The points are split into
+        // FrontierChains consecutive blocks solved in parallel (the solver keeps no state between calls); the number of
+        // chains is fixed, so the result never depends on the machine's cores. The last point is the maximum-return
         // portfolio itself (a min-variance problem pinned to the maximum return is degenerate and slow to solve).
-        double[]? warmX = null, warmY = null;
-        for (var k = 1; k < points - 1; k++)
+        var interior = Enumerable.Range(1, points - 2).ToArray();
+        var chains = Math.Min(FrontierChains, interior.Length);
+        var solved = new double[]?[interior.Length];
+        var chainCounters = Enumerable.Range(0, chains).Select(_ => new Counters()).ToArray();
+        var p = spec.CovarianceBlock(2.0);
+        var q = Vector<double>.Build.Dense(spec.VariableCount);
+        Parallel.For(0, chains, chain =>
         {
-            var target = rMin + (rMax - rMin) * k / (points - 1);
-            var rows = spec.Rows.Append(new Row(Pad(input.ExpectedReturns, spec.VariableCount), target, double.PositiveInfinity, "target return")).ToList();
-            var sol = SolveRows(spec.CovarianceBlock(2.0), Vector<double>.Build.Dense(spec.VariableCount), rows, counters,
-                FrontierSettings with { WarmX = warmX, WarmY = warmY });
-            if (!sol.IsOptimal) continue;
-            (warmX, warmY) = (sol.X, sol.Y);
-            result.Add(Point(input, Clean(sol.X.Take(spec.N).ToArray(), spec)));
+            double[]? warmX = null, warmY = null;
+            // Chain c gets the points [c·n/chains, (c+1)·n/chains).
+            for (var idx = chain * interior.Length / chains; idx < (chain + 1) * interior.Length / chains; idx++)
+            {
+                var target = rMin + (rMax - rMin) * interior[idx] / (points - 1);
+                var rows = spec.Rows.Append(new Row(Pad(input.ExpectedReturns, spec.VariableCount), target, double.PositiveInfinity, "target return")).ToList();
+                var sol = SolveRows(p, q, rows, chainCounters[chain], FrontierSettings with { WarmX = warmX, WarmY = warmY });
+                if (!sol.IsOptimal) continue;
+                (warmX, warmY) = (sol.X, sol.Y);
+                solved[idx] = sol.X.Take(spec.N).ToArray();
+            }
+        });
+        foreach (var c in chainCounters)
+        {
+            counters.Calls += c.Calls;
+            counters.Iterations += c.Iterations;
         }
+        result.AddRange(solved.Where(w => w is not null).Select(w => Point(input, Clean(w!, spec))));
         result.Add(Point(input, Clean(maxRet.Weights, spec)));
         return result;
     }
+
+    /// <summary>
+    /// Interior frontier points are solved in this many parallel chains (AMIR-52): 500 stocks 5.2 → 3.8 s (1, 2, 8 chains:
+    /// 5.2, 4.2, 4.5 s), 228 stocks 0.9 → 0.65 s (docs/performance.md). Fixed, so the points never depend on the cores.
+    /// </summary>
+    private const int FrontierChains = 4;
 
     // ---------------------------------------------------------------- objectives
 
@@ -343,16 +366,24 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
         if (PortfolioMath.Volatility(maxRet.Weights, input.Covariance) <= maxVol)
             return SolveOutcome.Ok(maxRet.Weights, "Volatility limit is not binding; the maximum-return efficient portfolio is selected.");
 
+        // Each bisection solve starts from the previous one (AMIR-52): neighbouring problems differ only in the target
+        // return's bound; the polish makes every solution exact, so only the iteration count changes.
         var best = gmv.Weights;
+        var p = spec.CovarianceBlock(2.0);
+        var q = Vector<double>.Build.Dense(spec.VariableCount);
+        double[]? warmX = null, warmY = null;
         for (var it = 0; it < 60 && rHi - rLo > 1e-9; it++)
         {
             var mid = 0.5 * (rLo + rHi);
-            var sol = SolveMinVariance(spec, mid, counters);
-            if (sol.Weights is null) { rHi = mid; continue; }
-            if (PortfolioMath.Volatility(sol.Weights, input.Covariance) <= maxVol)
+            var rows = spec.Rows.Append(new Row(Pad(input.ExpectedReturns, spec.VariableCount), mid, double.PositiveInfinity, "target return")).ToList();
+            var qp = SolveRows(p, q, rows, counters, QpSettings.Default with { WarmX = warmX, WarmY = warmY });
+            if (!qp.IsOptimal) { rHi = mid; continue; }
+            (warmX, warmY) = (qp.X, qp.Y);
+            var w = qp.X.Take(spec.N).ToArray();
+            if (PortfolioMath.Volatility(w, input.Covariance) <= maxVol)
             {
                 rLo = mid;
-                best = sol.Weights;
+                best = w;
             }
             else rHi = mid;
         }

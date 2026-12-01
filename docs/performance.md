@@ -133,6 +133,78 @@ function) vs 0.4 ms (LATERAL with index).
 production-like concurrency; external provider request counts (unchanged by design – fetch windows and quote cooldowns
 were not modified; the news change does not add fetches, it moves them out of the request).
 
+### Quick wins (AMIR-49, 2026-12-01)
+
+In-process (`PERF_BENCH=1`, same conditions as above, 2 portfolios):
+
+| Request | SQL commands | Median |
+|---|---|---|
+| `/portfolios` | 13 → 10 | 8.5 → 7.1 ms |
+| `/portfolios/overview` | 17 → 11 | 15.7 → 7.7 ms |
+| `/holdings` | 17 → 16 | 21.9 → 10.2 ms (noisy) |
+| `/risk` | 25 → 23 | 20.7 → 19.2 ms |
+
+* **Portfolio list and overview:** `PortfolioValuationService.ValueManyAsync` loads assets, latest prices and one FX table
+  for all portfolios together. Before, each portfolio cost its own round of queries, so the count grew with the number of
+  portfolios; now it does not. Results equal valuing each portfolio alone (`MultiPortfolioTests.BatchedValuation_…`). If
+  the combined table cannot be built (a currency without rates), each portfolio falls back to its own table and message.
+* **Settings row:** read once per scope instead of 2–6 times per request.
+* **`SyncLogs`:** logs older than 30 days are removed after each download job, except every instrument's latest attempt,
+  which the status page shows. Dry run on the development database: 54,348 of 217,723 rows, 61 ms.
+* **Company figures:** the daily refresh asks only for valuation figures (1 request), and statements are fetched weekly
+  (`FundamentalsService.StatementsTtl`, 3 more requests). For ~2,200 companies that is about 3,100 instead of 8,900 Yahoo
+  requests a day (computed from the request counts, not measured against the provider). An empty valuation answer
+  triggers a full fetch before a listing is marked "not found".
+
+### Optimization wait (AMIR-50, 2026-12-01)
+
+Every optimization now logs its phases (`PhaseTimer`: "Optimization run … (228 stocks) phases: setup, prices, returns,
+estimate, holdings, solve, benchmark, frontier, analytics, json, store, response"). Benchmark: `PERF_BENCH=1 dotnet test
+tests/PortfolioOptimizer.IntegrationTests -c Release --filter LargeOptimizationBenchmarkTests` (228 simulated USD stocks,
+maximum Sharpe, 2 years, 27 frontier points, in-process, Release, 4 runs).
+
+* **Where the time goes** (warm run, ms): frontier 900, solve 80, prices 90, returns 45, estimate 45, store 75 (1.15 MB
+  analytics), JSON and response 10–20, the rest under 10. Outside the solver and frontier: about 0.4 s.
+* **The first run after a start was twice as slow** (2.6 s vs 1.3–1.4 s; frontier 1,757 vs 900 ms): tiered compilation runs
+  methods with loops unoptimized first. Optimizations are rare, so many runs in the app are likely such first runs (not
+  counted). With
+  `TieredCompilationQuickJitForLoops=false` (API project) the first run takes 1.7 s; later runs unchanged (1.24–1.34 s).
+  Tiering off entirely gave the same (1.68 s) but affects every method. Start-up time of a test host: 8–9 s either way.
+* **On the development stack** (the October run's settings: 407 stocks, 228 usable, 25 currencies, maximum Sharpe, 3 years;
+  `PersistSettings=false`, each run deleted afterwards, API restarted before the cold run): cold 4,167 → **3,793 ms**, warm
+  2,480 → 2,584 ms (noise). Phases after the change, cold / warm: prices 1,119 / 647, returns 267 / 239, frontier 1,659 /
+  1,468, store 184 / 59, solve 118 / 46, the rest under 100 ms each. The JIT setting helps far less here than in-process
+  (−9 % instead of −35 %) because real data cost more elsewhere:
+  * **prices**: the query itself takes 62 ms warm for 304,582 rows (read-only `EXPLAIN ANALYZE`; 310 ms with reads from
+    disk). The rest is loading the rows and converting them from 25 currencies, spread over all of them. In-process with
+    4 currencies: load 82–132 ms and conversion 27–58 ms for 115,140 points. No single step to remove; not changed.
+  * **frontier**: 1.5 s on real data vs 0.9 s on simulated data – solver work (#7, AMIR-52).
+
+### The rest of the list (AMIR-52, 2026-12-01)
+
+Every remaining item was measured; the numbers are with each item below. Changed: the frontier solves its points in 4
+parallel chains (#7) and the volatility limit's bisection starts each solve from the previous one (#5). Everything else
+was measured and left as it is, with the reason.
+
+* **Found:** `FundamentalFacts` grew from 727 to 919 MB without new figures (all 3.33M rows date from the 2026-11-25
+  fetch; 123 new since). Every refresh confirms each unchanged row by updating its `RetrievedAtUtc`: 5.96M row updates
+  since then, only 184k in place (HOT), 551k dead rows. Nothing reads the per-row time (the stock list and the
+  accounting card use `FundamentalsFetchStates`). Fixed in AMIR-53 (owner's decision, see the next section).
+* `scripts/bench/api_bench.py`: `/market-data/status` is only the admin Market Data page (the navigation uses
+  `/market-data/summary`); its label said "every page".
+
+### Company figures as changes only (AMIR-53, 2026-12-01)
+
+On the development database `FundamentalFacts` held 3.33M rows in 919 MB (727 MB a week earlier) with 551k dead tuples:
+every refresh rewrote `RetrievedAtUtc` on every returned row (5.96M updates, of which 184k HOT), a value nothing in the
+app reads. Now an unchanged figure is not written at all, a period the source stops returning is marked once
+(`MissingSinceUtc`), and an identical weekly statements answer is skipped by its fingerprint without reading the stored
+rows. The integration test `UnchangedRefresh_WritesNoFigureRow_AndTheFetchStateCarriesTheConfirmation` checks every
+row's `xmin` before and after three unchanged refreshes. Expected writes per company and day: the new valuation dates
+(a few rows) instead of ~1,500 updates. The dead space does not shrink by itself (autovacuum only makes it reusable); a
+one-time `VACUUM FULL "FundamentalFacts"` on the development database (2026-12-01, owner's yes, after a backup) took it
+from 919 MB to 635 MB with all 3,332,042 rows kept.
+
 ## Remaining work (prioritized)
 
 Open after AMIR-43…48 (2026-11-30). Each item says what is known and what was **not yet checked**; measure before fixing.
@@ -146,10 +218,10 @@ limits (#22, AMIR-48).
    limit cannot absorb is infeasible at once, without a solve (before: decided by the solver). Not measured on
    a large universe. Not covered: a volatility limit or target return together with a turnover limit (not linear in
    the turnover; still decided by the solver).
-2. **Optimizations through the API** – the 228-stock run takes 4.1 s through the API but 1.7 s in the engine (#21): the
-   other ~2.4 s (data loading, FX conversion, analytics JSON, storage) are not profiled, nor why runs of ~14 stocks took
-   2–8 s in October (the solver needs milliseconds for them – profile `GetSeriesInCurrencyAsync`/`CommonWindow`/benchmark series).
-3. **Universes up to 500 stocks** (`MaxUniverse`) – only 228 measured; check time and memory of the dense KKT and frontier.
+2. **Done (AMIR-50), see "Optimization wait" above:** cold runs 4.2 → 3.8 s on the development stack. What is left is
+   mostly the frontier (#7) and loading/converting ~300k prices (no single slow step).
+3. **Measured (AMIR-52):** 500 simulated stocks through the API 6.3–7.1 s (frontier 3.8–4.1 s, maximum Sharpe 1.5 s),
+   5.1 MB response, process working set 250–510 MB – within limits, no change.
 4. **Dropped frontier points** – 3 of 30 points are left out because their solve stops at the 1,500-iteration cap
    (`FrontierSettings`, `if (!sol.IsOptimal) continue` in `EfficientFrontier`). Raising the cap for those points or
    keeping the unpolished point changes what users see. **Decided (AMIR-51): unchanged** – a point whose solve does not
@@ -161,46 +233,57 @@ limits (#22, AMIR-48).
    stay (AMIR-51): frontier points are drawn, never traded, and dropping them could leave a turnover frontier nearly empty.
 5. **Other constraint paths with many solves** – σ ≤ 15 % (32 solves, 1.8 s; with turnover 6.0 s on the seeded
    120-stock universe) and ≤ 10 holdings with minimum variance (144 solves, 6.1 s) on the real universe (#21, #22):
-   warm starts between the bisection/elimination solves not examined.
+   **σ limit done (AMIR-52):** the bisection solves start from the previous one – 230 stocks 3.1–3.5 → 0.8–1.0 s (23,150 →
+   3,385 iterations, same 31 solves and result). **Open:** warm starts for the holdings heuristic (they would have to go
+   through every objective).
 
 **Calculations not profiled yet**
 
-6. Backtests and strategy comparisons (re-run the optimizer per rebalance – should benefit, unmeasured), ML Optimization
-   training, the reality check (rate-limited endpoint: measure in-process on a larger universe), Matrix Pilot cycles.
+6. **Measured (AMIR-52), no change:** stored durations – ML Optimizations 0.1–25 s (27), comparisons median 0.0 s, at
+   most 3.7 s (16), Matrix Pilot cycles median 25 s, at most 340 s (20; mostly the model's answers); reality check 21–23 ms
+   on the stack. All but the reality check run in the background.
 7. Remaining solver cost: per iteration the dense residual product P·x (~96 µs per check) and the two triangular solves
    (~60 µs); a 228-stock run ≈ 1.7 s in the harness (frontier 1.6 s). Numerical guard: `LargeUniverseTests` (pinned to
-   1e-9); timing: `PERF_BENCH=1 dotnet test tests/PortfolioOptimizer.UnitTests --filter Benchmark_Universe230`.
+   1e-9); timing: `PERF_BENCH=1 dotnet test tests/PortfolioOptimizer.UnitTests --filter Benchmark_Universe230`. **Frontier
+   done (AMIR-52):** interior points in 4 parallel chains (a fixed number, so results never depend on the cores; 1, 2, 4,
+   8 chains at 500 stocks: 5.2, 4.2, 3.8, 4.5 s) – 230 stocks 1.1–1.2 → 0.85 s, same 29 points (pinned frontier unchanged
+   to 1e-9). **Open:** the per-iteration cost itself.
 
 **Database and data**
 
-8. PostgreSQL memory: `shared_buffers` is the default 128 MB for a 1.8 GB database (cache hit ratio 96.1 %) – measure
-   page and query latency before/after a larger value; not changed.
-9. Company figures: 3.3M rows (727 MB) and a daily refresh of ~8,900 Yahoo requests although statements change quarterly –
-   refresh statements weekly/after reporting dates, valuation daily (AMIR-41 follow-up).
-10. Table growth: `SyncLogs` 202k rows (39 MB) – check whether old logs are ever removed; review other append-only tables.
-11. `PortfolioService.ListAsync` values each portfolio separately (~6 queries each; `/portfolios` ~380 ms for 4 portfolios
-    in the browser): batch prices/FX across portfolios.
+8. **Measured (AMIR-52), not changed:** 512 MB instead of 128 MB `shared_buffers` (2.0 GB database, hit ratio 96.3 %):
+   sum of 23 endpoint medians 600 → 571 ms, within noise – the VM's page cache (7 GB free) already holds the database.
+9. **Done (AMIR-49):** company figures – statements weekly, valuation daily (one request instead of four per listing). The rows
+   are no longer rewritten (AMIR-53); the one-time `VACUUM FULL` was run on 2026-12-01 (919 → 635 MB).
+10. **Done for `SyncLogs` (AMIR-49):** 30-day retention. Other append-only tables not reviewed.
+11. **Done (AMIR-49):** the portfolio list and overview value all portfolios in one batch.
 12. Queries that still read every price: the universe import (`UniverseService`, only when a constituents file changed)
     and the coverage rebuild after the start (#13/#16, ~1.5–6 s, in the background since AMIR-43). Never add a query whose
-    cost grows with the number of stored prices to a request every page makes.
+    cost grows with the number of stored prices to a request every page makes. **Accepted (AMIR-52):** both run in the
+    background, rarely.
 
 **Frontend**
 
-13. Rendering not profiled: re-renders and long tasks on the stock list (fundamentals columns), large tables and charts.
-14. Browser memory over a long session (heap 44–65 MB per page measured once; no leak test).
-15. Bundle contents: `charts` chunk 432 KB (120 KB gzipped) not examined for splitting; dependency audit (unused npm/NuGet
-    packages) not done.
+13. **Measured (AMIR-52)** (Playwright, stack, 1440 × 900): long tasks (> 50 ms) – Solver page with the 228-stock run one of
+    106–237 ms, comparison 106–200 ms, overview ≤ 88 ms, stock list scrolling none. Not changed (single tasks).
+14. **Measured (AMIR-52):** 50 in-app navigations over 10 pages – JS heap after GC 9 → 17 MB after the first round (caches),
+    then +0.5 MB per round (17 → 19 MB). No leak found.
+15. **Measured (AMIR-52):** chunks are already split (`charts` 443 KB, world-map geometry 274 KB, main 374 KB); all 19 npm
+    dependencies are imported. NuGet packages not audited.
 
 **Memory, startup, footprint**
 
-16. API memory 106 MB after a restart, 252 MB after some hours – not investigated (may be normal caches/GC).
-17. Cold start after AMIR-43 not measured (warm: 2.1 s; cold before: 8.4 s).
-18. Disk footprint not audited: dead code, the Podman VM disk, `node_modules`, old `.claude/worktrees`.
+16. **Measured (AMIR-52):** 318 MB 15 minutes after a start and a 228-stock optimization; Server GC with dynamic heap
+    sizing (.NET 9+). No leak signal; not changed.
+17. **Measured (AMIR-52):** API restart to `/health/ready` 2.1–2.7 s (8.4 s before AMIR-43).
+18. **Measured (AMIR-52):** 12 old worktrees of merged branches 2.9 GB (all clean), Podman images 7.2 GB of which 6.9 GB
+    unused, VM disk file 22 GB, `node_modules` 420 MB. Removing worktrees and unused images needs the owner's yes.
 
 **Low value / later**
 
-19. The settings row is read 2–3 times per request (≈1 ms each); a per-request memo is possible.
+19. **Done (AMIR-49):** the settings row is read once per scope (`PriceQueryService.SettingsAsync`).
 20. Multi-instance deployment: distributed rate limits, news single-flight and job queue (then Redis becomes reasonable).
+    **Not planned (AMIR-52):** one instance by design.
 
 ## How to measure
 

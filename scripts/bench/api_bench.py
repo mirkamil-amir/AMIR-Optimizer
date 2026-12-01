@@ -67,7 +67,7 @@ def main():
     run_id = next((r["id"] for r in runs if r["status"] == "Succeeded"), None)
 
     endpoints = [
-        ("market-data status (every page: sidebar)", "/api/v1/market-data/status"),
+        ("market-data status (admin Market Data page)", "/api/v1/market-data/status"),
         ("portfolio list (every page: context)", "/api/v1/portfolios"),
         ("portfolio overview", "/api/v1/portfolios/overview"),
         ("holdings", f"/api/v1/portfolios/{pid}/holdings"),

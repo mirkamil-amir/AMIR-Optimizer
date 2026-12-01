@@ -38,9 +38,26 @@ public sealed class PortfolioService(IApplicationDbContext db, PriceQueryService
                 .Where(c => ids.Contains(c.PortfolioId) && (c.Type == CashEntryType.Deposit || c.Type == CashEntryType.Withdrawal))
                 .Select(c => new { c.PortfolioId, c.Amount, c.TimestampUtc }).ToListAsync(ct))
             .ToLookup(c => c.PortfolioId, c => (Date: DateOnly.FromDateTime(c.TimestampUtc), c.Amount));
+        var foreign = rows.Where(r => r.Summary.BaseCurrency != target).Select(r => r.Portfolio).ToList();
+        var inTarget = (await valuations.ValueManyAsync(foreign, target, ct)).Select((v, i) => (v, i)).ToDictionary(x => foreign[x.i].Id, x => x.v);
+        // One table for every converted contribution; if it cannot be built, each portfolio builds its own (same messages as before).
+        Fx.FxTable? flowTable = null;
+        var foreignFlows = foreign.SelectMany(p => flows[p.Id]).ToList();
+        if (foreignFlows.Count > 0)
+        {
+            try
+            {
+                flowTable = await fx.GetTableAsync(foreign.Select(p => p.BaseCurrency).Append(target).Distinct(), foreignFlows.Min(f => f.Date),
+                    DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime), simulatedRates, ct);
+            }
+            catch (Exception ex) when (ex is Fx.FxRateUnavailableException or ValidationException)
+            {
+                flowTable = null;
+            }
+        }
         var converted = new List<PortfolioSummaryDto>(rows.Count);
         foreach (var (s, p) in rows)
-            converted.Add(s with { InCurrency = await InCurrencyAsync(s, p, target, [.. flows[p.Id]], simulatedRates, ct) });
+            converted.Add(s with { InCurrency = await InCurrencyAsync(s, p, target, inTarget.GetValueOrDefault(p.Id), [.. flows[p.Id]], flowTable, simulatedRates, ct) });
 
         var active = converted.Where(s => s.Status == "Active").ToList();
         var problems = new List<string>();
@@ -67,14 +84,13 @@ public sealed class PortfolioService(IApplicationDbContext db, PriceQueryService
     /// Holdings reporting conversion), each deposit/withdrawal at the reference rate of its own date (carry-forward policy of
     /// <see cref="Fx.FxTable"/>). Missing rates leave the affected amounts null with the reason.
     /// </summary>
-    private async Task<PortfolioInCurrencyDto> InCurrencyAsync(PortfolioSummaryDto s, Portfolio p, string target,
-        IReadOnlyList<(DateOnly Date, decimal Amount)> flows, bool simulatedRates, CancellationToken ct)
+    private async Task<PortfolioInCurrencyDto> InCurrencyAsync(PortfolioSummaryDto s, Portfolio p, string target, PortfolioValuation? value,
+        IReadOnlyList<(DateOnly Date, decimal Amount)> flows, Fx.FxTable? flowTable, bool simulatedRates, CancellationToken ct)
     {
-        if (s.BaseCurrency == target)
+        if (s.BaseCurrency == target || value is null)
             return new PortfolioInCurrencyDto(target, s.TotalValue, s.MarketValue, s.CashBalance, s.NetContributions, s.ProfitLoss, s.ValuationProblems ?? []);
 
         var problems = new List<string>();
-        var value = await valuations.ValueAsync(p, target, ct);
         problems.AddRange(value.Problems);
         decimal? cash = value.CashFx is null && p.CashBalance != 0 ? null : value.Cash;
 
@@ -84,7 +100,7 @@ public sealed class PortfolioService(IApplicationDbContext db, PriceQueryService
             var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
             try
             {
-                var table = await fx.GetTableAsync([s.BaseCurrency, target], flows.Min(f => f.Date), today, simulatedRates, ct);
+                var table = flowTable ?? await fx.GetTableAsync([s.BaseCurrency, target], flows.Min(f => f.Date), today, simulatedRates, ct);
                 foreach (var (date, amount) in flows)
                 {
                     if (table.TryRate(s.BaseCurrency, target, date, out var q, out var reason))
@@ -123,10 +139,11 @@ public sealed class PortfolioService(IApplicationDbContext db, PriceQueryService
             .GroupBy(c => c.PortfolioId).Select(g => new { g.Key, Last = g.Max(c => c.TimestampUtc) }).ToDictionaryAsync(x => x.Key, x => x.Last, ct);
         var runs = await db.OptimizationRuns.AsNoTracking().Where(r => ids.Contains(r.PortfolioId))
             .GroupBy(r => r.PortfolioId).Select(g => new { g.Key, Last = g.Max(r => r.CreatedAtUtc) }).ToDictionaryAsync(x => x.Key, x => x.Last, ct);
+        var values = await valuations.ValueManyAsync(portfolios, null, ct);
         var result = new List<(PortfolioSummaryDto, Portfolio)>();
-        foreach (var p in portfolios)
+        for (var i = 0; i < portfolios.Count; i++)
         {
-            var v = await valuations.ValueAsync(p, null, ct);
+            var (p, v) = (portfolios[i], values[i]);
             var net = contributions.GetValueOrDefault(p.Id);
             var held = v.Positions.Values.Where(x => x.Quantity > 0).ToList();
             result.Add((new PortfolioSummaryDto(p.Id, p.Name, p.BaseCurrency, p.InitialInvestment, p.CashBalance, v.MarketValue, v.TotalValue,

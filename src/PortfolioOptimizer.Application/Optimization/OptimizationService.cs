@@ -60,15 +60,20 @@ public sealed class OptimizationService(
         if (request.Settings is not null && request.PersistSettings)
             await portfolios.UpdateSettingsAsync(portfolioId, settings, ct);
 
-        var (run, assets) = await EvaluateAsync(portfolio, portfolio.OwnerId, settings, request.FrontierPoints, ct);
+        var timer = new PhaseTimer();
+        var (run, assets) = await EvaluateAsync(portfolio, portfolio.OwnerId, settings, request.FrontierPoints, ct, timer: timer);
         db.OptimizationRuns.Add(run);
         await db.SaveChangesAsync(ct);
+        timer.Mark("store");
         if (run.Status == OptimizationRunStatus.Succeeded)
             logger.LogInformation("Optimization run {RunId} for portfolio {PortfolioId}: {Objective} E[r]={Return:P2} σ={Vol:P2}",
                 run.Id, portfolioId, run.Objective, run.ExpectedReturn, run.Volatility);
         else
             logger.LogInformation("Optimization run {RunId} ended with {Status}: {Message}", run.Id, run.Status, run.Message);
-        return ToDto(run, assets);
+        var dto = ToDto(run, assets);
+        timer.Mark("response");
+        logger.LogInformation("Optimization run {RunId} ({Count} stocks) phases: {Phases}", run.Id, run.Symbols.Count, timer);
+        return dto;
     }
 
     /// <summary>
@@ -80,9 +85,10 @@ public sealed class OptimizationService(
     /// <param name="analysisCurrency">Currency of the analysis when there is no portfolio (the portfolio's base currency wins).</param>
     /// <param name="asOf">Last price date the estimate may use (Matrix Pilot's decision date); null = the latest stored prices.</param>
     public async Task<(OptimizationRun Run, Dictionary<string, Asset> Assets)> EvaluateAsync(Portfolio? portfolio, Guid ownerId, PortfolioSettings settings,
-        int frontierPoints, CancellationToken ct, string? analysisCurrency = null, DateOnly? asOf = null)
+        int frontierPoints, CancellationToken ct, string? analysisCurrency = null, DateOnly? asOf = null, PhaseTimer? timer = null)
     {
         var sw = Stopwatch.StartNew();
+        timer ??= new PhaseTimer();
         var app = await prices.SettingsAsync(ct);
         var source = app.ActiveProvider;
         var run = new OptimizationRun
@@ -110,9 +116,11 @@ public sealed class OptimizationService(
             run.SettingsSnapshot = settings;
         }
         var assets = await db.Assets.AsNoTracking().Where(a => universe.Contains(a.Symbol)).ToDictionaryAsync(a => a.Symbol, ct);
+        timer.Mark("setup");
 
         var conversion = await fx.GetSeriesInCurrencyAsync(universe, source, null, asOf, run.Currency, ct, settings.LookbackDays + 1);
         var series = conversion.PriceSeries();
+        timer.Mark("prices");
         run.FxSource = conversion.FxSource;
         diagnostics.AddRange(conversion.Notes);
         var usable = new List<string>();
@@ -167,20 +175,26 @@ public sealed class OptimizationService(
                 $"Only {matrix.Observations} aligned daily returns are available (minimum {MinimumObservations}). Check for assets with short or non-overlapping histories.",
                 diagnostics, excludedForData, sw), assets);
 
+        timer.Mark("returns");
         var est = CovarianceEstimator.Estimate(matrix.Returns, settings.CovarianceMethod.ToOptimization(), conventions);
+        timer.Mark("estimate");
         var sectors = assets.Values.Where(a => a.Sector is not null).ToDictionary(a => a.Symbol, a => a.Sector!, StringComparer.OrdinalIgnoreCase);
         var current = portfolio is null ? null : await CurrentWeightsAsync(portfolio, usable, diagnostics, ct);
         var input = new OptimizationInput(usable, est.ExpectedReturns, est.Covariance, settings.Objective.ToOptimization(),
             settings.ToConstraints(sectors), settings.RiskFreeRate, current);
 
+        timer.Mark("holdings");
         var result = optimizer.Optimize(input);
+        timer.Mark("solve");
         diagnostics.AddRange(result.Diagnostics);
         run.SolverIterations = result.SolverIterations;
         run.SolverCalls = result.SolverCalls;
 
-        var analytics = BuildAnalytics(input, est, matrix, series, settings, result, excludedForData,
-            await BenchmarkSeriesAsync(settings.BenchmarkSymbol, source, matrix.PriceDates, run.Currency, diagnostics, ct), frontierPoints);
+        var benchmark = await BenchmarkSeriesAsync(settings.BenchmarkSymbol, source, matrix.PriceDates, run.Currency, diagnostics, ct);
+        timer.Mark("benchmark");
+        var analytics = BuildAnalytics(input, est, matrix, series, settings, result, excludedForData, benchmark, frontierPoints, timer);
         run.AnalyticsJson = JsonSerializer.Serialize(analytics, Json);
+        timer.Mark("json");
 
         if (!result.Succeeded)
         {
@@ -321,13 +335,14 @@ public sealed class OptimizationService(
     private RunAnalyticsDto BuildAnalytics(
         OptimizationInput input, MomentEstimates est, ReturnMatrix matrix, Dictionary<string, PriceSeries> series,
         PortfolioSettings settings, OptimizationResult result, List<string> excludedForData,
-        Dictionary<DateOnly, double>? benchmark, int frontierPoints)
+        Dictionary<DateOnly, double>? benchmark, int frontierPoints, PhaseTimer timer)
     {
         var symbols = input.Symbols;
         var frontier = optimizer.EfficientFrontier(input with { Objective = OptimizationObjective.MinimumVariance }, frontierPoints)
             .Select(p => new FrontierPointDto(p.ExpectedReturn, p.Volatility, p.SharpeRatio,
                 symbols.Select((s, i) => (s, w: p.Weights[i])).Where(x => x.w > 1e-6).ToDictionary(x => x.s, x => x.w)))
             .ToList();
+        timer.Mark("frontier");
 
         var corr = Enumerable.Range(0, symbols.Count).Select(i => Enumerable.Range(0, symbols.Count).Select(j => est.Correlation[i, j]).ToArray()).ToArray();
         var metrics = new PerformanceMetrics(conventions);
@@ -365,6 +380,7 @@ public sealed class OptimizationService(
             inSample = new InSampleSeriesDto(matrix.PriceDates, curves);
         }
 
+        timer.Mark("analytics");
         return new RunAnalyticsDto(frontier, symbols, corr, assetStats, references, inSample, est.ShrinkageIntensity, excludedForData);
     }
 
