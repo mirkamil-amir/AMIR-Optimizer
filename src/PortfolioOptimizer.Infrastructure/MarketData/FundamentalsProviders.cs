@@ -48,6 +48,8 @@ public sealed class YahooFundamentalsProvider(HttpClient http, IOptions<YahooFun
         "MarketCap", "EnterpriseValue", "PeRatio", "ForwardPeRatio", "PbRatio", "PsRatio", "EnterprisesValueEBITDARatio",
     ];
 
+    public IReadOnlySet<string> ValuationConcepts { get; } = TrailingConcepts.ToHashSet(StringComparer.Ordinal);
+
     public string Name => ProviderName;
     public string SourceName => "Yahoo Finance (unofficial fundamentals API)";
     public bool IsConfigured => options.Value.Enabled;
@@ -65,13 +67,15 @@ public sealed class YahooFundamentalsProvider(HttpClient http, IOptions<YahooFun
             .Append(string.Join(',', TrailingConcepts.Select(c => "trailing" + c)))
             .ToList();
 
-    public async Task<ProviderFundamentals> GetAsync(string symbol, CancellationToken ct)
+    public async Task<ProviderFundamentals> GetAsync(string symbol, bool statements, CancellationToken ct)
     {
         // All-or-nothing: a failed request fails the listing, so stored figures are never merged with half a response.
+        // Valuation only: the last request type (one request instead of four).
         var facts = new List<ProviderFundamentalFact>();
-        foreach (var types in RequestTypes())
+        var types = RequestTypes();
+        foreach (var typeList in statements ? types : types.TakeLast(1))
         {
-            var part = await GetPartAsync(symbol, types, ct);
+            var part = await GetPartAsync(symbol, typeList, ct);
             if (part is null) return new ProviderFundamentals(false, [], "the source does not know this listing.");
             facts.AddRange(part.Facts);
         }
@@ -175,10 +179,16 @@ public sealed class MockFundamentalsProvider(IOptions<MockFundamentalsOptions> o
     public bool IsSimulated => true;
     public DateTime ConceptsChangedAtUtc => DateTime.MinValue;
     public int Calls => _calls;
+    public IReadOnlySet<string> ValuationConcepts { get; } = new HashSet<string>(StringComparer.Ordinal) { "MarketCap", "PeRatio" };
 
-    public Task<ProviderFundamentals> GetAsync(string symbol, CancellationToken ct)
+    /// <summary>Calls that asked for valuation figures only.</summary>
+    public int ValuationOnlyCalls => _valuationOnlyCalls;
+    private int _valuationOnlyCalls;
+
+    public Task<ProviderFundamentals> GetAsync(string symbol, bool statements, CancellationToken ct)
     {
         Interlocked.Increment(ref _calls);
+        if (!statements) Interlocked.Increment(ref _valuationOnlyCalls);
         if (symbol.Contains("FAIL", StringComparison.OrdinalIgnoreCase)) throw new FundamentalsProviderException(Name, "Simulated provider failure.");
         if (symbol.Contains("MISSING", StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(new ProviderFundamentals(false, [], "Simulated: no figures."));
@@ -214,6 +224,8 @@ public sealed class MockFundamentalsProvider(IOptions<MockFundamentalsOptions> o
             facts.Add(new("EBITDA", FundamentalMetrics.FiscalYear, y2, M(300), ccy));
             facts.Add(new("PeRatio", FundamentalMetrics.Trailing, new DateOnly(2026, 1, 15), 25m, null));
         }
+        // Valuation only: the trailing valuation figures, like the source's valuation request.
+        if (!statements) facts = facts.Where(f => ValuationConcepts.Contains(f.Concept)).ToList();
         return Task.FromResult(new ProviderFundamentals(true, facts));
     }
 }

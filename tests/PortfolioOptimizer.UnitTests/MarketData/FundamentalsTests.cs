@@ -222,10 +222,14 @@ public sealed class FundamentalsTests
     }
 }
 
-/// <summary>History of reported figures (AMIR-41): a refresh confirms, supersedes or adds rows and never removes one.</summary>
+/// <summary>
+/// History of reported figures (AMIR-41) written as changes only (AMIR-53): a refresh adds, supersedes or marks rows
+/// missing, never removes one and never rewrites an unchanged one.
+/// </summary>
 public sealed class FundamentalsHistoryTests
 {
     private static readonly DateTime Before = new(2026, 11, 1, 6, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime LastFetch = new(2026, 11, 24, 6, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime Now = new(2026, 11, 25, 6, 0, 0, DateTimeKind.Utc);
     private static readonly DateOnly Fy21 = new(2021, 12, 31);
     private static readonly DateOnly Fy25 = new(2025, 12, 31);
@@ -237,27 +241,33 @@ public sealed class FundamentalsHistoryTests
     };
 
     [Fact]
-    public void UnchangedValue_IsConfirmed_NotDuplicated()
+    public void UnchangedValue_IsNotRewritten_NorDuplicated()
     {
         var row = Stored("TotalRevenue", Fy25, 1000m);
-        var r = FundamentalsHistory.Merge(7, "Yahoo", [row], [new("TotalRevenue", "FY", Fy25, 1000m, "USD")], Now);
+        var r = FundamentalsHistory.Merge(7, "Yahoo", [row], [new("TotalRevenue", "FY", Fy25, 1000m, "USD")], Now, _ => LastFetch);
         Assert.Empty(r.Added);
-        Assert.Equal(1, r.Confirmed);
-        Assert.Equal(Now, row.RetrievedAtUtc);
-        Assert.Equal(Before, row.FirstSeenAtUtc);
+        Assert.Equal(1, r.Unchanged);
+        Assert.False(r.Changed); // nothing to write
+        Assert.Equal((Before, Before), (row.RetrievedAtUtc, row.FirstSeenAtUtc));
         Assert.Null(row.SupersededAtUtc);
+        Assert.Null(row.MissingSinceUtc);
+        // Its last confirmation is the part's retrieval in the fetch state.
+        Assert.Equal(Now, FundamentalsHistory.LastConfirmed(row, Now));
     }
 
     [Fact]
-    public void ChangedValueOrCurrency_SupersedesTheOldRow_AndAddsTheNewOne()
+    public void ChangedValueOrCurrency_SupersedesTheOldRow_WithItsLastConfirmation()
     {
         var revenue = Stored("TotalRevenue", Fy25, 1000m);
         var eps = Stored("DilutedEPS", Fy25, 2.5m);
         var r = FundamentalsHistory.Merge(7, "Yahoo", [revenue, eps],
-            [new("TotalRevenue", "FY", Fy25, 1010m, "USD"), new("DilutedEPS", "FY", Fy25, 2.5m, "EUR")], Now);
+            [new("TotalRevenue", "FY", Fy25, 1010m, "USD"), new("DilutedEPS", "FY", Fy25, 2.5m, "EUR")], Now, _ => LastFetch);
         Assert.Equal(2, r.Superseded);
         Assert.Equal(Now, revenue.SupersededAtUtc);
-        Assert.Equal(Before, revenue.RetrievedAtUtc); // the old value keeps its own dates
+        // The old value was returned unchanged until the previous fetch; that is written once, when it is closed.
+        Assert.Equal(LastFetch, revenue.RetrievedAtUtc);
+        Assert.Equal(LastFetch, FundamentalsHistory.LastConfirmed(revenue, Now));
+        Assert.Equal(Before, revenue.FirstSeenAtUtc);
         var added = r.Added.Single(f => f.Concept == "TotalRevenue");
         Assert.Equal(1010m, added.Value);
         Assert.Equal(Now, added.FirstSeenAtUtc);
@@ -266,14 +276,40 @@ public sealed class FundamentalsHistoryTests
     }
 
     [Fact]
-    public void PeriodsTheSourceNoLongerReturns_AreLeftAsTheyAre()
+    public void PeriodsTheSourceNoLongerReturns_AreKept_AndMarkedMissingOnce()
     {
         var old = Stored("TotalRevenue", Fy21, 700m);
-        var r = FundamentalsHistory.Merge(7, "Yahoo", [old], [new("TotalRevenue", "FY", Fy25, 1000m, "USD")], Now);
+        var r = FundamentalsHistory.Merge(7, "Yahoo", [old], [new("TotalRevenue", "FY", Fy25, 1000m, "USD")], Now, _ => LastFetch);
         Assert.Single(r.Added);
-        Assert.Equal(0, r.Confirmed + r.Superseded);
-        Assert.Null(old.SupersededAtUtc);
-        Assert.Equal(Before, old.RetrievedAtUtc);
+        Assert.Equal(1, r.Missing);
+        Assert.Null(old.SupersededAtUtc); // still the current value of 2021
+        Assert.Equal(Now, old.MissingSinceUtc);
+        Assert.Equal(LastFetch, old.RetrievedAtUtc); // last returned by the previous fetch
+        Assert.Equal(LastFetch, FundamentalsHistory.LastConfirmed(old, Now.AddDays(3)));
+
+        // The next fetch without it writes nothing more.
+        var later = Now.AddDays(1);
+        var again = FundamentalsHistory.Merge(7, "Yahoo", [old, r.Added[0]], [new("TotalRevenue", "FY", Fy25, 1000m, "USD")], later, _ => Now);
+        Assert.False(again.Changed);
+        Assert.Equal((Now, LastFetch), (old.MissingSinceUtc!.Value, old.RetrievedAtUtc));
+    }
+
+    [Fact]
+    public void APeriodThatComesBack_IsOpenAgain_OrSupersededIfItsValueChanged()
+    {
+        var back = Stored("TotalRevenue", Fy21, 700m);
+        back.MissingSinceUtc = LastFetch;
+        var changed = Stored("NetIncome", Fy21, 70m);
+        changed.MissingSinceUtc = LastFetch;
+        changed.RetrievedAtUtc = Before;
+        var r = FundamentalsHistory.Merge(7, "Yahoo", [back, changed],
+            [new("TotalRevenue", "FY", Fy21, 700m, "USD"), new("NetIncome", "FY", Fy21, 71m, "USD")], Now, _ => LastFetch);
+        Assert.Equal((1, 1), (r.Returned, r.Superseded));
+        Assert.Null(back.MissingSinceUtc);
+        Assert.Equal(Now, back.RetrievedAtUtc);
+        Assert.Equal(Now, changed.SupersededAtUtc);
+        Assert.Equal(Before, changed.RetrievedAtUtc); // missing since its last confirmation: not moved forward
+        Assert.Equal(71m, r.Added.Single().Value);
     }
 
     [Fact]
@@ -281,8 +317,10 @@ public sealed class FundamentalsHistoryTests
     {
         var eps = Stored("DilutedEPS", Fy25, 6.08123457m); // stored with 8 decimals
         var r = FundamentalsHistory.Merge(7, "Yahoo", [eps], [new("DilutedEPS", "FY", Fy25, 6.081234567891m, "USD")], Now);
-        Assert.Equal(1, r.Confirmed);
-        Assert.Empty(r.Added);
+        Assert.Equal(1, r.Unchanged);
+        Assert.False(r.Changed);
+        Assert.Equal(FundamentalsHistory.Fingerprint([new("DilutedEPS", "FY", Fy25, 6.08123457m, "USD")]),
+            FundamentalsHistory.Fingerprint([new("DilutedEPS", "FY", Fy25, 6.081234567891m, "USD")]));
     }
 
     [Fact]
@@ -290,10 +328,12 @@ public sealed class FundamentalsHistoryTests
     {
         var fy = Stored("TotalRevenue", Fy25, 1000m);
         var r = FundamentalsHistory.Merge(7, "Yahoo", [fy],
-            [new("TotalRevenue", "Q", Fy25, 290m, "USD"), new("TotalRevenue", "Q", Fy25, 291m, "USD"), new("TotalRevenue", "TTM", Fy25, 1000m, "USD")], Now);
+            [new("TotalRevenue", "FY", Fy25, 1000m, "USD"), new("TotalRevenue", "Q", Fy25, 290m, "USD"), new("TotalRevenue", "Q", Fy25, 291m, "USD"),
+             new("TotalRevenue", "TTM", Fy25, 1000m, "USD")], Now);
         Assert.Equal(2, r.Added.Count);
         Assert.Equal(291m, r.Added.Single(f => f.PeriodType == "Q").Value); // the source's last value of the period
         Assert.Null(fy.SupersededAtUtc);
+        Assert.Null(fy.MissingSinceUtc);
     }
 
     [Fact]
@@ -302,9 +342,23 @@ public sealed class FundamentalsHistoryTests
         var closed = Stored("TotalRevenue", Fy25, 900m);
         closed.SupersededAtUtc = Before;
         var current = Stored("TotalRevenue", Fy25, 1000m);
-        var r = FundamentalsHistory.Merge(7, "Yahoo", [closed, current], [new("TotalRevenue", "FY", Fy25, 1000m, "USD")], Now);
-        Assert.Equal(1, r.Confirmed);
-        Assert.Equal(Before, closed.RetrievedAtUtc);
+        var r = FundamentalsHistory.Merge(7, "Yahoo", [closed, current], [new("TotalRevenue", "FY", Fy25, 1000m, "USD")], Now, _ => LastFetch);
+        Assert.Equal(1, r.Unchanged);
+        Assert.Equal(0, r.Missing);
+        Assert.Equal((Before, (DateTime?)null), (closed.RetrievedAtUtc, closed.MissingSinceUtc));
+    }
+
+    [Fact]
+    public void Fingerprint_IgnoresOrder_ButSeesEveryValueCurrencyAndPeriod()
+    {
+        ProviderFundamentalFact a = new("TotalRevenue", "FY", Fy25, 1000m, "USD"), b = new("NetIncome", "FY", Fy25, 100m, "USD");
+        var fp = FundamentalsHistory.Fingerprint([a, b]);
+        Assert.Equal(64, fp.Length);
+        Assert.Equal(fp, FundamentalsHistory.Fingerprint([b, a]));
+        Assert.NotEqual(fp, FundamentalsHistory.Fingerprint([a, b with { Value = 101m }]));
+        Assert.NotEqual(fp, FundamentalsHistory.Fingerprint([a, b with { Currency = "EUR" }]));
+        Assert.NotEqual(fp, FundamentalsHistory.Fingerprint([a, b with { PeriodEnd = Fy21 }]));
+        Assert.NotEqual(fp, FundamentalsHistory.Fingerprint([a]));
     }
 }
 

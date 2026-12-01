@@ -25,6 +25,11 @@ public sealed class MarketDataService(
     private const int OverlapDays = 7;
     /// <summary>Relative change of the adjustment factor on an overlapping date that indicates a new split/dividend adjustment.</summary>
     public const decimal AdjustmentTolerance = 0.0005m;
+    /// <summary>
+    /// Download logs are kept this long (about 170k rows a month on the full catalogue, 2026-12-01); older ones are removed
+    /// after each download job, except every instrument's latest attempt, which the data status page shows.
+    /// </summary>
+    public const int SyncLogRetentionDays = 30;
 
     /// <summary>
     /// Whether a re-downloaded bar shows a new dividend or split adjustment: its adjustment factor (adjusted close ÷ close)
@@ -249,6 +254,21 @@ public sealed class MarketDataService(
         job.CompletedAtUtc = clock.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Market data sync {JobId} from {Source} finished: {Message}", job.Id, job.Source, job.Message);
+        var pruned = await PruneSyncLogsAsync(ct);
+        if (pruned > 0) logger.LogInformation("Removed {Count} download logs older than {Days} days.", pruned, SyncLogRetentionDays);
+    }
+
+    /// <summary>
+    /// Removes download logs older than <see cref="SyncLogRetentionDays"/> unless a log is its instrument's latest for that
+    /// source (index Source, AssetId, CompletedAtUtc). Jobs stay; an old job's detail then lists no per-instrument logs.
+    /// </summary>
+    public async Task<int> PruneSyncLogsAsync(CancellationToken ct)
+    {
+        var cutoff = clock.GetUtcNow().UtcDateTime.AddDays(-SyncLogRetentionDays);
+        return await db.SyncLogs
+            .Where(l => l.CompletedAtUtc < cutoff && db.SyncLogs.Any(n => n.Source == l.Source && n.AssetId == l.AssetId
+                && (n.CompletedAtUtc > l.CompletedAtUtc || (n.CompletedAtUtc == l.CompletedAtUtc && n.Id > l.Id))))
+            .ExecuteDeleteAsync(ct);
     }
 
     /// <summary>What to download for one symbol: its asset and the date ranges missing from the stored history.</summary>

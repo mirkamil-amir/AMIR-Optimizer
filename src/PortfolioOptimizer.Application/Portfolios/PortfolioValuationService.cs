@@ -44,33 +44,90 @@ public sealed record PortfolioValuation(
 /// </summary>
 public sealed class PortfolioValuationService(IApplicationDbContext db, PriceQueryService prices, FxService fx, TimeProvider clock)
 {
-    public async Task<PortfolioValuation> ValueAsync(Portfolio portfolio, string? currency, CancellationToken ct, IReadOnlyCollection<int>? additionalAssetIds = null)
+    public async Task<PortfolioValuation> ValueAsync(Portfolio portfolio, string? currency, CancellationToken ct, IReadOnlyCollection<int>? additionalAssetIds = null) =>
+        (await ValueManyAsync([portfolio], currency, ct, additionalAssetIds))[0];
+
+    /// <summary>
+    /// Values several portfolios with one query each for assets and latest prices and one FX table per rate source, instead
+    /// of a round of queries per portfolio (portfolio list and overview). Each result equals <see cref="ValueAsync"/> for that
+    /// portfolio: a combined table only adds rates outside a portfolio's own window, and if it cannot be built (a currency
+    /// without reference rates) every portfolio of that source falls back to its own table and its own error message.
+    /// </summary>
+    /// <param name="currency">Valuation currency for all portfolios; null values each in its own base currency.</param>
+    public async Task<IReadOnlyList<PortfolioValuation>> ValueManyAsync(IReadOnlyList<Portfolio> portfolios, string? currency, CancellationToken ct,
+        IReadOnlyCollection<int>? additionalAssetIds = null)
     {
-        var target = currency is null ? portfolio.BaseCurrency : Currencies.Normalize(currency);
+        if (portfolios.Count == 0) return [];
         var app = await prices.SettingsAsync(ct);
-        var held = portfolio.Holdings.Where(h => h.Quantity > 0).ToDictionary(h => h.AssetId, h => h.Quantity);
-        var ids = held.Keys.Union(additionalAssetIds ?? []).ToList();
-        var assets = await db.Assets.AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id, ct);
-        var latest = await prices.GetLatestPricesAsync(ids, app.ActiveProvider, app.StalePriceDays, ct);
-        var simulated = latest.Values.Any(l => l.IsSimulated) || await fx.ActiveSourceIsSimulatedAsync(ct);
+        var plans = portfolios.Select(p =>
+        {
+            var held = p.Holdings.Where(h => h.Quantity > 0).ToDictionary(h => h.AssetId, h => h.Quantity);
+            return new Plan(p, currency is null ? p.BaseCurrency : Currencies.Normalize(currency), held, held.Keys.Union(additionalAssetIds ?? []).ToList());
+        }).ToList();
+        var allIds = plans.SelectMany(p => p.Ids).Distinct().ToList();
+        var assets = await db.Assets.AsNoTracking().Where(a => allIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, ct);
+        var latest = await prices.GetLatestPricesAsync(allIds, app.ActiveProvider, app.StalePriceDays, ct);
+        var sourceSimulated = await fx.ActiveSourceIsSimulatedAsync(ct);
         var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
 
-        var currencies = assets.Values.Select(a => a.Currency).Append(portfolio.BaseCurrency).Append(target).Distinct().ToList();
-        FxTable? table = null;
-        string? tableError = null;
-        if (currencies.Any(c => c != target))
+        foreach (var plan in plans)
         {
+            plan.Simulated = sourceSimulated || plan.Ids.Any(id => latest.TryGetValue(id, out var l) && l.IsSimulated);
+            plan.Currencies = plan.Ids.Where(assets.ContainsKey).Select(id => assets[id].Currency)
+                .Append(plan.Portfolio.BaseCurrency).Append(plan.Target).Distinct().ToList();
+            plan.Oldest = plan.Ids.Where(latest.ContainsKey).Select(id => latest[id].PriceDate).Append(today).Min();
+        }
+
+        // One table per rate source (simulated or reference rates) over the union of currencies and dates.
+        foreach (var group in plans.Where(p => p.Currencies.Any(c => c != p.Target)).GroupBy(p => p.Simulated))
+        {
+            FxTable? shared = null;
             try
             {
-                var oldest = latest.Values.Select(l => l.PriceDate).Append(today).Min();
-                table = await fx.GetTableAsync(currencies, oldest, today, simulated, ct);
+                shared = await fx.GetTableAsync(group.SelectMany(p => p.Currencies).Distinct(), group.Min(p => p.Oldest), today, group.Key, ct);
             }
-            catch (Common.ValidationException ex)
+            catch (Common.ValidationException)
             {
-                tableError = ex.Message;
+                // Some portfolio holds a currency without rates: build each table alone so every portfolio keeps its own outcome.
+            }
+            foreach (var plan in group)
+            {
+                if (shared is not null)
+                {
+                    plan.Table = shared;
+                    continue;
+                }
+                try
+                {
+                    plan.Table = await fx.GetTableAsync(plan.Currencies, plan.Oldest, today, plan.Simulated, ct);
+                }
+                catch (Common.ValidationException ex)
+                {
+                    plan.TableError = ex.Message;
+                }
             }
         }
 
+        return plans.Select(p => Value(p, assets, latest, today)).ToList();
+    }
+
+    private sealed class Plan(Portfolio portfolio, string target, Dictionary<int, decimal> held, List<int> ids)
+    {
+        public Portfolio Portfolio { get; } = portfolio;
+        public string Target { get; } = target;
+        public Dictionary<int, decimal> Held { get; } = held;
+        public List<int> Ids { get; } = ids;
+        public bool Simulated { get; set; }
+        public List<string> Currencies { get; set; } = [];
+        public DateOnly Oldest { get; set; }
+        public FxTable? Table { get; set; }
+        public string? TableError { get; set; }
+    }
+
+    private static PortfolioValuation Value(Plan plan, IReadOnlyDictionary<int, Asset> assets, IReadOnlyDictionary<int, LatestPrice> latest, DateOnly today)
+    {
+        var (portfolio, target, held, ids, simulated, table, tableError) =
+            (plan.Portfolio, plan.Target, plan.Held, plan.Ids, plan.Simulated, plan.Table, plan.TableError);
         var problems = new List<string>();
         var warnings = new List<string>();
         var positions = new Dictionary<int, HoldingValue>();
