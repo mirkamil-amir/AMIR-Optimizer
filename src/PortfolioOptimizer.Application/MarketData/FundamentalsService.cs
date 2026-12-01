@@ -54,7 +54,8 @@ public sealed record StockFinancialsDto(
 /// <summary>
 /// Serves reported figures (<see cref="FundamentalFact"/>) and the metrics computed from them for a page of the stock list.
 /// Reads never wait for the provider: missing or due listings are queued for <see cref="IFundamentalsRefreshScheduler"/>,
-/// which calls <see cref="RefreshAsync"/> one listing at a time. Figures are refreshed after a day, "not found" after 7 days,
+/// which calls <see cref="RefreshAsync"/> one listing at a time. Valuation figures are refreshed after a day, statements after
+/// 7 days (<see cref="StatementsTtl"/>), "not found" after 7 days,
 /// errors after 15 minutes. A refresh never removes figures (history is kept, <see cref="FundamentalsHistory"/>), and a
 /// failed one never yields invented ones.
 /// </summary>
@@ -67,6 +68,11 @@ public sealed class FundamentalsService(
 {
     public const int MaxSymbols = 200;
     public static readonly TimeSpan AvailableTtl = TimeSpan.FromDays(1);
+    /// <summary>
+    /// Statements change once a quarter: refetched weekly, while the daily refresh asks only for valuation figures (one
+    /// request instead of four per listing: ~8,900 → ~3,100 provider requests a day for ~2,200 companies, AMIR-49).
+    /// </summary>
+    public static readonly TimeSpan StatementsTtl = TimeSpan.FromDays(7);
     public static readonly TimeSpan NotFoundTtl = TimeSpan.FromDays(7);
     public static readonly TimeSpan ErrorRetry = TimeSpan.FromMinutes(15);
     /// <summary>One listing needs several provider requests (one per statement plus valuation).</summary>
@@ -211,7 +217,11 @@ public sealed class FundamentalsService(
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(FetchTimeout);
-            var result = await provider.GetAsync(asset.Symbol, timeout.Token);
+            var statements = StatementsDue(state, provider);
+            var result = await provider.GetAsync(asset.Symbol, statements, timeout.Token);
+            // No valuation figures although statements are stored: fetch everything before concluding the source has none.
+            if (!statements && !(result.Found && result.Facts.Count > 0))
+                result = await provider.GetAsync(asset.Symbol, statements = true, timeout.Token);
             if (result.Found && result.Facts.Count > 0)
             {
                 // History is kept: stored figures are confirmed, superseded or left as they are – never deleted.
@@ -224,14 +234,14 @@ public sealed class FundamentalsService(
                     await using var tx = await db.Database.BeginTransactionAsync(ct);
                     await db.SaveChangesAsync(ct);
                     db.FundamentalFacts.AddRange(merge.Added);
-                    SetAvailable(state, now);
+                    SetAvailable(state, now, statements);
                     await db.SaveChangesAsync(ct);
                     await tx.CommitAsync(ct);
                     logger.LogInformation("Fundamentals for {Symbol}: {Superseded} values changed by the source.", asset.Symbol, merge.Superseded);
                     return;
                 }
                 db.FundamentalFacts.AddRange(merge.Added);
-                SetAvailable(state, now);
+                SetAvailable(state, now, statements);
             }
             else
             {
@@ -253,12 +263,21 @@ public sealed class FundamentalsService(
         await db.SaveChangesAsync(ct);
     }
 
-    private static void SetAvailable(FundamentalsFetchState state, DateTime now)
+    private static void SetAvailable(FundamentalsFetchState state, DateTime now, bool statements)
     {
         state.Status = FundamentalsFetchStatus.Available;
         state.RetrievedAtUtc = now;
+        if (statements) state.StatementsRetrievedAtUtc = now;
         state.LastError = null;
     }
+
+    /// <summary>
+    /// Statements are fetched when never retrieved, older than <see cref="StatementsTtl"/>, from another source, the
+    /// listing had no figures, or the provider's concepts changed since; otherwise the refresh asks for valuation only.
+    /// </summary>
+    private bool StatementsDue(FundamentalsFetchState s, IFundamentalsProvider provider) =>
+        s.Status != FundamentalsFetchStatus.Available || s.StatementsRetrievedAtUtc is not { } at
+        || at < provider.ConceptsChangedAtUtc || clock.GetUtcNow().UtcDateTime - at >= StatementsTtl;
 
     /// <summary>Banks, insurers and other financials: EBIT/EBITDA and ROIC are not meaningful for them.</summary>
     public static bool IsFinancial(string? sector) => string.Equals(sector, "Financials", StringComparison.OrdinalIgnoreCase);

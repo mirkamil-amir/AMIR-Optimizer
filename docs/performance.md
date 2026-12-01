@@ -133,6 +133,29 @@ function) vs 0.4 ms (LATERAL with index).
 production-like concurrency; external provider request counts (unchanged by design – fetch windows and quote cooldowns
 were not modified; the news change does not add fetches, it moves them out of the request).
 
+### Quick wins (AMIR-49, 2026-12-01)
+
+In-process (`PERF_BENCH=1`, same conditions as above, 2 portfolios):
+
+| Request | SQL commands | Median |
+|---|---|---|
+| `/portfolios` | 13 → 10 | 8.5 → 7.1 ms |
+| `/portfolios/overview` | 17 → 11 | 15.7 → 7.7 ms |
+| `/holdings` | 17 → 16 | 21.9 → 10.2 ms (noisy) |
+| `/risk` | 25 → 23 | 20.7 → 19.2 ms |
+
+* **Portfolio list and overview:** `PortfolioValuationService.ValueManyAsync` loads assets, latest prices and one FX table
+  for all portfolios together. Before, each portfolio cost its own round of queries, so the count grew with the number of
+  portfolios; now it does not. Results equal valuing each portfolio alone (`MultiPortfolioTests.BatchedValuation_…`). If
+  the combined table cannot be built (a currency without rates), each portfolio falls back to its own table and message.
+* **Settings row:** read once per scope instead of 2–6 times per request.
+* **`SyncLogs`:** logs older than 30 days are removed after each download job, except every instrument's latest attempt,
+  which the status page shows. Dry run on the development database: 54,348 of 217,723 rows, 61 ms.
+* **Company figures:** the daily refresh asks only for valuation figures (1 request), and statements are fetched weekly
+  (`FundamentalsService.StatementsTtl`, 3 more requests). For ~2,200 companies that is about 3,100 instead of 8,900 Yahoo
+  requests a day (computed from the request counts, not measured against the provider). An empty valuation answer
+  triggers a full fetch before a listing is marked "not found".
+
 ## Remaining work (prioritized)
 
 Open after AMIR-43…48 (2026-11-30). Each item says what is known and what was **not yet checked**; measure before fixing.
@@ -171,11 +194,10 @@ limits (#22, AMIR-48).
 
 8. PostgreSQL memory: `shared_buffers` is the default 128 MB for a 1.8 GB database (cache hit ratio 96.1 %) – measure
    page and query latency before/after a larger value; not changed.
-9. Company figures: 3.3M rows (727 MB) and a daily refresh of ~8,900 Yahoo requests although statements change quarterly –
-   refresh statements weekly/after reporting dates, valuation daily (AMIR-41 follow-up).
-10. Table growth: `SyncLogs` 202k rows (39 MB) – check whether old logs are ever removed; review other append-only tables.
-11. `PortfolioService.ListAsync` values each portfolio separately (~6 queries each; `/portfolios` ~380 ms for 4 portfolios
-    in the browser): batch prices/FX across portfolios.
+9. **Done (AMIR-49):** company figures – statements weekly, valuation daily (one request instead of four per listing). Still
+   open: the 3.3M rows (727 MB) themselves.
+10. **Done for `SyncLogs` (AMIR-49):** 30-day retention. Other append-only tables not reviewed.
+11. **Done (AMIR-49):** the portfolio list and overview value all portfolios in one batch.
 12. Queries that still read every price: the universe import (`UniverseService`, only when a constituents file changed)
     and the coverage rebuild after the start (#13/#16, ~1.5–6 s, in the background since AMIR-43). Never add a query whose
     cost grows with the number of stored prices to a request every page makes.
@@ -195,7 +217,7 @@ limits (#22, AMIR-48).
 
 **Low value / later**
 
-19. The settings row is read 2–3 times per request (≈1 ms each); a per-request memo is possible.
+19. **Done (AMIR-49):** the settings row is read once per scope (`PriceQueryService.SettingsAsync`).
 20. Multi-instance deployment: distributed rate limits, news single-flight and job queue (then Redis becomes reasonable).
 
 ## How to measure
