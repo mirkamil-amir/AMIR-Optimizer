@@ -156,6 +156,17 @@ In-process (`PERF_BENCH=1`, same conditions as above, 2 portfolios):
   requests a day (computed from the request counts, not measured against the provider). An empty valuation answer
   triggers a full fetch before a listing is marked "not found".
 
+### Company figures as changes only (AMIR-53, 2026-12-01)
+
+On the development database `FundamentalFacts` held 3.33M rows in 919 MB (727 MB a week earlier) with 551k dead tuples:
+every refresh rewrote `RetrievedAtUtc` on every returned row (5.96M updates, of which 184k HOT), a value nothing in the
+app reads. Now an unchanged figure is not written at all, a period the source stops returning is marked once
+(`MissingSinceUtc`), and an identical weekly statements answer is skipped by its fingerprint without reading the stored
+rows. The integration test `UnchangedRefresh_WritesNoFigureRow_AndTheFetchStateCarriesTheConfirmation` checks every
+row's `xmin` before and after three unchanged refreshes. Expected writes per company and day: the new valuation dates
+(a few rows) instead of ~1,500 updates. The existing 919 MB do not shrink by themselves: autovacuum makes the dead space
+reusable, only a `VACUUM FULL "FundamentalFacts"` (locks the table, needs a yes) returns it to the disk.
+
 ## Remaining work (prioritized)
 
 Open after AMIR-43…48 (2026-11-30). Each item says what is known and what was **not yet checked**; measure before fixing.
@@ -194,8 +205,8 @@ limits (#22, AMIR-48).
 
 8. PostgreSQL memory: `shared_buffers` is the default 128 MB for a 1.8 GB database (cache hit ratio 96.1 %) – measure
    page and query latency before/after a larger value; not changed.
-9. **Done (AMIR-49):** company figures – statements weekly, valuation daily (one request instead of four per listing). Still
-   open: the 3.3M rows (727 MB) themselves.
+9. **Done (AMIR-49):** company figures – statements weekly, valuation daily (one request instead of four per listing). The rows
+   are no longer rewritten (AMIR-53); a one-time `VACUUM FULL` to return the space is open (needs a yes).
 10. **Done for `SyncLogs` (AMIR-49):** 30-day retention. Other append-only tables not reviewed.
 11. **Done (AMIR-49):** the portfolio list and overview value all portfolios in one batch.
 12. Queries that still read every price: the universe import (`UniverseService`, only when a constituents file changed)

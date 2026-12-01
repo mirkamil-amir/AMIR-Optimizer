@@ -224,10 +224,27 @@ public sealed class FundamentalsService(
                 result = await provider.GetAsync(asset.Symbol, statements = true, timeout.Token);
             if (result.Found && result.Facts.Count > 0)
             {
-                // History is kept: stored figures are confirmed, superseded or left as they are – never deleted.
+                // History is kept and only changes are written (AMIR-53): unchanged figures are not touched, restated ones
+                // superseded, periods the source stopped returning marked missing – never deleted. Only the fetched parts
+                // are compared, and an identical statements answer (same fingerprint) is not compared at all.
+                var valuation = provider.ValuationConcepts.ToArray();
+                var fingerprint = statements
+                    ? FundamentalsHistory.Fingerprint(result.Facts.Where(f => !provider.ValuationConcepts.Contains(f.Concept)))
+                    : null;
+                var compareStatements = statements && fingerprint != state.StatementsFingerprint;
+                var incoming = compareStatements ? result.Facts : result.Facts.Where(f => provider.ValuationConcepts.Contains(f.Concept)).ToList();
+                var (valuationConfirmed, statementsConfirmed) = (state.RetrievedAtUtc, state.StatementsRetrievedAtUtc);
                 var current = await db.FundamentalFacts
-                    .Where(f => f.AssetId == assetId && f.Source == provider.Name && f.SupersededAtUtc == null).ToListAsync(ct);
-                var merge = FundamentalsHistory.Merge(assetId, provider.Name, current, result.Facts, now);
+                    .Where(f => f.AssetId == assetId && f.Source == provider.Name && f.SupersededAtUtc == null
+                                && (compareStatements || valuation.Contains(f.Concept)))
+                    .ToListAsync(ct);
+                var merge = FundamentalsHistory.Merge(assetId, provider.Name, current, incoming, now,
+                    row => provider.ValuationConcepts.Contains(row.Concept) ? valuationConfirmed : statementsConfirmed);
+                if (statements) state.StatementsFingerprint = fingerprint;
+                if (merge.Changed)
+                    logger.LogInformation("Fundamentals for {Symbol}: {Added} new, {Superseded} restated, {Missing} no longer returned, {Returned} back, {Unchanged} unchanged{Skipped}.",
+                        asset.Symbol, merge.Added.Count - merge.Superseded, merge.Superseded, merge.Missing, merge.Returned, merge.Unchanged,
+                        statements && !compareStatements ? " (statements identical, not compared)" : "");
                 if (merge.Superseded > 0)
                 {
                     // Close the superseded rows first: the new current rows share their period (one current row per period).
@@ -237,7 +254,6 @@ public sealed class FundamentalsService(
                     SetAvailable(state, now, statements);
                     await db.SaveChangesAsync(ct);
                     await tx.CommitAsync(ct);
-                    logger.LogInformation("Fundamentals for {Symbol}: {Superseded} values changed by the source.", asset.Symbol, merge.Superseded);
                     return;
                 }
                 db.FundamentalFacts.AddRange(merge.Added);

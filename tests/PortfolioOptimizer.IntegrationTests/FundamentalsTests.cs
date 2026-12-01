@@ -149,6 +149,8 @@ public sealed class FundamentalsTests : IAsyncLifetime
             var state = await db.FundamentalsFetchStates.SingleAsync(s => s.AssetId == assetId);
             state.AttemptedAtUtc = DateTime.UtcNow.AddDays(-8); // due, statements included (older than a week)
             state.StatementsRetrievedAtUtc = DateTime.UtcNow.AddDays(-8);
+            // The rows were edited here, not by the source: forget the last answer's fingerprint so it is compared again.
+            state.StatementsFingerprint = null;
             await db.SaveChangesAsync();
         }
         using (var scope = _factory.Services.CreateScope())
@@ -163,6 +165,8 @@ public sealed class FundamentalsTests : IAsyncLifetime
             Assert.Equal(reported - 1m, y25.Single(f => f.SupersededAtUtc is not null).Value);
             Assert.Equal(reported, y25.Single(f => f.SupersededAtUtc is null).Value);
             Assert.Null(rows.Single(f => f.PeriodEnd == fy19).SupersededAtUtc); // kept although the source no longer returns it
+            Assert.NotNull(rows.Single(f => f.PeriodEnd == fy19).MissingSinceUtc); // … and marked as no longer returned
+            Assert.All(rows.Where(f => f.PeriodEnd != fy19), f => Assert.Null(f.MissingSinceUtc));
             Assert.Equal(2, rows.Count(f => f.PeriodType == "Q")); // quarters are stored
             Assert.Single(rows, f => f.PeriodType == "TTM");
             Assert.All(rows, f => Assert.True(f.FirstSeenAtUtc > DateTime.MinValue));
@@ -208,6 +212,63 @@ public sealed class FundamentalsTests : IAsyncLifetime
             await scope.ServiceProvider.GetRequiredService<FundamentalsService>().RefreshAsync(assetId, CancellationToken.None);
         Assert.Equal((calls + 2, valuationOnly + 1), (mock.Calls, mock.ValuationOnlyCalls));
         Assert.Equal(0.1, (await Get("MSFT")).Single().RevenueGrowth!.Value!.Value, 9);
+    }
+
+    /// <summary>
+    /// AMIR-53: a refresh whose figures are all unchanged writes no figure row – checked through PostgreSQL's <c>xmin</c>
+    /// (the transaction that last wrote each row) – whether the statements are skipped by their fingerprint or compared.
+    /// </summary>
+    [Fact]
+    public async Task UnchangedRefresh_WritesNoFigureRow_AndTheFetchStateCarriesTheConfirmation()
+    {
+        Assert.Equal("Available", (await Settled("NVDA")).Single().Status);
+        int assetId;
+        using (var scope = _factory.Services.CreateScope())
+            assetId = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Assets.Where(a => a.Symbol == "NVDA").Select(a => a.Id).SingleAsync();
+
+        async Task<List<string>> RowVersions()
+        {
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            return await db.Database.SqlQuery<string>(
+                    $"""SELECT "Id"::text || ':' || xmin::text AS "Value" FROM "FundamentalFacts" WHERE "AssetId" = {assetId} ORDER BY "Id" """)
+                .ToListAsync();
+        }
+        async Task RefreshDue(int daysSinceStatements, bool forgetFingerprint = false)
+        {
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var state = await db.FundamentalsFetchStates.SingleAsync(s => s.AssetId == assetId);
+                state.AttemptedAtUtc = DateTime.UtcNow.AddDays(-daysSinceStatements);
+                state.StatementsRetrievedAtUtc = DateTime.UtcNow.AddDays(-daysSinceStatements);
+                if (forgetFingerprint) state.StatementsFingerprint = null;
+                await db.SaveChangesAsync();
+            }
+            using (var scope = _factory.Services.CreateScope())
+                await scope.ServiceProvider.GetRequiredService<FundamentalsService>().RefreshAsync(assetId, CancellationToken.None);
+        }
+
+        var before = await RowVersions();
+        Assert.NotEmpty(before);
+        await RefreshDue(2);                          // valuation only
+        await RefreshDue(8);                          // statements identical to the stored ones: skipped by fingerprint
+        await RefreshDue(8, forgetFingerprint: true); // statements compared row by row, all unchanged
+        Assert.Equal(before, await RowVersions());
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var state = await db.FundamentalsFetchStates.AsNoTracking().SingleAsync(s => s.AssetId == assetId);
+            Assert.NotNull(state.StatementsFingerprint);
+            Assert.True(state.StatementsRetrievedAtUtc > DateTime.UtcNow.AddMinutes(-5));
+            // Every open figure counts as confirmed by the last fetch of its part.
+            var revenue = await db.FundamentalFacts.AsNoTracking()
+                .SingleAsync(f => f.AssetId == assetId && f.Concept == "TotalRevenue" && f.PeriodType == "FY" && f.PeriodEnd == new DateOnly(2025, 12, 31));
+            Assert.True(revenue.RetrievedAtUtc < state.StatementsRetrievedAtUtc);
+            Assert.Equal(state.StatementsRetrievedAtUtc, FundamentalsHistory.LastConfirmed(revenue, state.StatementsRetrievedAtUtc));
+            Assert.Equal(0, await db.FundamentalFacts.CountAsync(f => f.AssetId == assetId && (f.SupersededAtUtc != null || f.MissingSinceUtc != null)));
+        }
     }
 
     [Fact]
