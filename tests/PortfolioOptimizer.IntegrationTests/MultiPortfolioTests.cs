@@ -98,6 +98,43 @@ public sealed class MultiPortfolioTests(MultiPortfolioTests.Shared shared) : ICl
     }
 
     [Fact]
+    public async Task BatchedValuation_EqualsValuingEachPortfolioAlone()
+    {
+        // Different base currencies, holdings and cash: the list and overview value them together (one table of rates).
+        var usd = await CreateAsync(_alice, "Batch USD", ["AAPL", "MSFT"], cash: 20_000m);
+        await BookAsync(_alice, usd.Id, new RecordTransactionRequest { Type = PortfolioTransactionType.Buy, Symbol = "AAPL", Quantity = 10, Price = 150m });
+        await BookAsync(_alice, usd.Id, new RecordTransactionRequest { Type = PortfolioTransactionType.Buy, Symbol = "MSFT", Quantity = 5, Price = 300m });
+        var eur = await CreateAsync(_alice, "Batch EUR", ["SAP.DE"], currency: "EUR", cash: 10_000m);
+        var cashOnly = await CreateAsync(_alice, "Batch cash", ["JPM"], cash: 5_000m);
+        Guid[] ids = [usd.Id, eur.Id, cashOnly.Id];
+
+        foreach (var currency in new string?[] { null, "EUR", "GBP" })
+        {
+            List<Portfolio> portfolios;
+            using (var scope = _factory.Services.CreateScope())
+                portfolios = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Portfolios.AsNoTracking().Include(p => p.Holdings)
+                    .Where(p => ids.Contains(p.Id)).OrderBy(p => p.CreatedAtUtc).ToListAsync();
+            IReadOnlyList<Application.Portfolios.PortfolioValuation> together;
+            using (var scope = _factory.Services.CreateScope())
+                together = await scope.ServiceProvider.GetRequiredService<Application.Portfolios.PortfolioValuationService>()
+                    .ValueManyAsync(portfolios, currency, CancellationToken.None);
+            for (var i = 0; i < portfolios.Count; i++)
+            {
+                using var scope = _factory.Services.CreateScope();
+                var alone = await scope.ServiceProvider.GetRequiredService<Application.Portfolios.PortfolioValuationService>()
+                    .ValueAsync(portfolios[i], currency, CancellationToken.None);
+                var t = together[i];
+                Assert.Equal((alone.Currency, alone.Cash, alone.MarketValue, alone.TotalValue, alone.CashFx?.Rate, alone.FxSource, alone.UsesSimulatedData),
+                    (t.Currency, t.Cash, t.MarketValue, t.TotalValue, t.CashFx?.Rate, t.FxSource, t.UsesSimulatedData));
+                Assert.Equal(alone.Problems, t.Problems);
+                Assert.Equal(alone.Positions.Values.Select(p => (p.AssetId, p.Quantity, p.UnitValue, p.Fx?.Rate, p.Fx?.ObservationDate, p.Problem)),
+                    t.Positions.Values.Select(p => (p.AssetId, p.Quantity, p.UnitValue, p.Fx?.Rate, p.Fx?.ObservationDate, p.Problem)));
+            }
+            if (currency is not null) Assert.NotNull(together[0].TotalValue); // converted, not left out
+        }
+    }
+
+    [Fact]
     public async Task Overview_ConvertsPortfoliosInOtherCurrencies_WithADatedRate()
     {
         await CreateAsync(_alice, "USD", ["AAPL", "MSFT"]);

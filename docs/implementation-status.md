@@ -401,6 +401,10 @@
 * Accounting card in the stock-detail panel (2026-11-25, AMIR-41): beside the price history, years or quarters of income
   statement, balance sheet, cash flow and ratios plus valuation, from `GET /stocks/{symbol}/financials`; company overview
   and key facts moved under the two cards. See market-data.md › Company figures.
+* Company figures written as changes only (2026-12-01, AMIR-53): unchanged figures are no longer rewritten on every
+  refresh; periods the source stops returning are marked `MissingSinceUtc`; identical weekly statements are skipped by
+  fingerprint; "last confirmed" stays derivable. Existing dead rows are only reclaimed by a `VACUUM FULL` (not run). See
+  market-data.md › Company figures.
 * Company-figure history and every concept (2026-11-25, AMIR-41): refreshes keep stored figures (restatements superseded,
   old periods kept, `FirstSeenAtUtc`); every Yahoo statement concept for fiscal years, quarters and trailing twelve months
   (four requests per listing). The stock list reads only its 13 concepts. See market-data.md › Company figures.

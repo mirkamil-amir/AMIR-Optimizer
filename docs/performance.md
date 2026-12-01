@@ -133,6 +133,29 @@ function) vs 0.4 ms (LATERAL with index).
 production-like concurrency; external provider request counts (unchanged by design – fetch windows and quote cooldowns
 were not modified; the news change does not add fetches, it moves them out of the request).
 
+### Quick wins (AMIR-49, 2026-12-01)
+
+In-process (`PERF_BENCH=1`, same conditions as above, 2 portfolios):
+
+| Request | SQL commands | Median |
+|---|---|---|
+| `/portfolios` | 13 → 10 | 8.5 → 7.1 ms |
+| `/portfolios/overview` | 17 → 11 | 15.7 → 7.7 ms |
+| `/holdings` | 17 → 16 | 21.9 → 10.2 ms (noisy) |
+| `/risk` | 25 → 23 | 20.7 → 19.2 ms |
+
+* **Portfolio list and overview:** `PortfolioValuationService.ValueManyAsync` loads assets, latest prices and one FX table
+  for all portfolios together. Before, each portfolio cost its own round of queries, so the count grew with the number of
+  portfolios; now it does not. Results equal valuing each portfolio alone (`MultiPortfolioTests.BatchedValuation_…`). If
+  the combined table cannot be built (a currency without rates), each portfolio falls back to its own table and message.
+* **Settings row:** read once per scope instead of 2–6 times per request.
+* **`SyncLogs`:** logs older than 30 days are removed after each download job, except every instrument's latest attempt,
+  which the status page shows. Dry run on the development database: 54,348 of 217,723 rows, 61 ms.
+* **Company figures:** the daily refresh asks only for valuation figures (1 request), and statements are fetched weekly
+  (`FundamentalsService.StatementsTtl`, 3 more requests). For ~2,200 companies that is about 3,100 instead of 8,900 Yahoo
+  requests a day (computed from the request counts, not measured against the provider). An empty valuation answer
+  triggers a full fetch before a listing is marked "not found".
+
 ### Optimization wait (AMIR-50, 2026-12-01)
 
 Every optimization now logs its phases (`PhaseTimer`: "Optimization run … (228 stocks) phases: setup, prices, returns,
@@ -166,10 +189,21 @@ was measured and left as it is, with the reason.
 * **Found:** `FundamentalFacts` grew from 727 to 919 MB without new figures (all 3.33M rows date from the 2026-11-25
   fetch; 123 new since). Every refresh confirms each unchanged row by updating its `RetrievedAtUtc`: 5.96M row updates
   since then, only 184k in place (HOT), 551k dead rows. Nothing reads the per-row time (the stock list and the
-  accounting card use `FundamentalsFetchStates`). Not changed: dropping the confirmation changes what the AMIR-41
-  history records, which is the owner's decision. AMIR-49's weekly statements reduce it from daily to weekly.
+  accounting card use `FundamentalsFetchStates`). Fixed in AMIR-53 (owner's decision, see the next section).
 * `scripts/bench/api_bench.py`: `/market-data/status` is only the admin Market Data page (the navigation uses
   `/market-data/summary`); its label said "every page".
+
+### Company figures as changes only (AMIR-53, 2026-12-01)
+
+On the development database `FundamentalFacts` held 3.33M rows in 919 MB (727 MB a week earlier) with 551k dead tuples:
+every refresh rewrote `RetrievedAtUtc` on every returned row (5.96M updates, of which 184k HOT), a value nothing in the
+app reads. Now an unchanged figure is not written at all, a period the source stops returning is marked once
+(`MissingSinceUtc`), and an identical weekly statements answer is skipped by its fingerprint without reading the stored
+rows. The integration test `UnchangedRefresh_WritesNoFigureRow_AndTheFetchStateCarriesTheConfirmation` checks every
+row's `xmin` before and after three unchanged refreshes. Expected writes per company and day: the new valuation dates
+(a few rows) instead of ~1,500 updates. The dead space does not shrink by itself (autovacuum only makes it reusable); a
+one-time `VACUUM FULL "FundamentalFacts"` on the development database (2026-12-01, owner's yes, after a backup) took it
+from 919 MB to 635 MB with all 3,332,042 rows kept.
 
 ## Remaining work (prioritized)
 
@@ -215,11 +249,10 @@ limits (#22, AMIR-48).
 
 8. **Measured (AMIR-52), not changed:** 512 MB instead of 128 MB `shared_buffers` (2.0 GB database, hit ratio 96.3 %):
    sum of 23 endpoint medians 600 → 571 ms, within noise – the VM's page cache (7 GB free) already holds the database.
-9. Company figures: 3.3M rows (727 MB) and a daily refresh of ~8,900 Yahoo requests although statements change quarterly –
-   refresh statements weekly/after reporting dates, valuation daily (AMIR-41 follow-up).
-10. Table growth: `SyncLogs` 202k rows (39 MB) – check whether old logs are ever removed; review other append-only tables.
-11. `PortfolioService.ListAsync` values each portfolio separately (~6 queries each; `/portfolios` ~380 ms for 4 portfolios
-    in the browser): batch prices/FX across portfolios.
+9. **Done (AMIR-49):** company figures – statements weekly, valuation daily (one request instead of four per listing). The rows
+   are no longer rewritten (AMIR-53); the one-time `VACUUM FULL` was run on 2026-12-01 (919 → 635 MB).
+10. **Done for `SyncLogs` (AMIR-49):** 30-day retention. Other append-only tables not reviewed.
+11. **Done (AMIR-49):** the portfolio list and overview value all portfolios in one batch.
 12. Queries that still read every price: the universe import (`UniverseService`, only when a constituents file changed)
     and the coverage rebuild after the start (#13/#16, ~1.5–6 s, in the background since AMIR-43). Never add a query whose
     cost grows with the number of stored prices to a request every page makes. **Accepted (AMIR-52):** both run in the
@@ -244,7 +277,7 @@ limits (#22, AMIR-48).
 
 **Low value / later**
 
-19. The settings row is read 2–3 times per request (≈1 ms each); a per-request memo is possible.
+19. **Done (AMIR-49):** the settings row is read once per scope (`PriceQueryService.SettingsAsync`).
 20. Multi-instance deployment: distributed rate limits, news single-flight and job queue (then Redis becomes reasonable).
     **Not planned (AMIR-52):** one instance by design.
 

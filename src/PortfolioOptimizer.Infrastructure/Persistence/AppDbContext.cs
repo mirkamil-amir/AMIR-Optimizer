@@ -195,6 +195,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasKey(x => x.AssetId);
             e.Property(x => x.Source).HasMaxLength(40);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.StatementsFingerprint).HasMaxLength(64);
             e.Property(x => x.LastError).HasMaxLength(300);
             e.HasOne(x => x.Asset).WithOne().HasForeignKey<FundamentalsFetchState>(x => x.AssetId).OnDelete(DeleteBehavior.Cascade);
         });
