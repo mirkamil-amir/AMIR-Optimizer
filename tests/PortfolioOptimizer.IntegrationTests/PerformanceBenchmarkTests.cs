@@ -148,6 +148,8 @@ public sealed class PerformanceBenchmarkTests(ITestOutputHelper output) : IAsync
 public sealed class LargeOptimizationBenchmarkTests(ITestOutputHelper output) : IAsyncLifetime
 {
     private static readonly bool Enabled = Environment.GetEnvironmentVariable("PERF_BENCH") == "1";
+    /// <summary>Universe size (PERF_BENCH_STOCKS, default 228; up to MaxUniverse 500).</summary>
+    private static readonly int Stocks = int.TryParse(Environment.GetEnvironmentVariable("PERF_BENCH_STOCKS"), out var s) ? s : 228;
     private ApiFactory _factory = null!;
     private HttpClient _client = null!;
     private List<string> _universe = [];
@@ -159,8 +161,20 @@ public sealed class LargeOptimizationBenchmarkTests(ITestOutputHelper output) : 
         var admin = await _factory.CreateAdminSessionAsync();
         using (var scope = _factory.Services.CreateScope())
             _universe = await scope.ServiceProvider.GetRequiredService<Infrastructure.Persistence.AppDbContext>().Assets
-                .Where(a => a.AssetType == AssetType.Equity && a.Currency == "USD").OrderBy(a => a.Symbol).Select(a => a.Symbol).Take(228).ToListAsync();
-        await admin.SyncAndWaitAsync(new SyncRequest { Symbols = [.. _universe], StartDate = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(-3) });
+                .Where(a => a.AssetType == AssetType.Equity && a.Currency == "USD").OrderBy(a => a.Symbol).Select(a => a.Symbol).Take(Stocks).ToListAsync();
+        // Own wait: 500 simulated histories take longer than SyncAndWaitAsync waits.
+        var job = await (await admin.PostJsonAsync("/api/v1/market-data/sync",
+            new SyncRequest { Symbols = [.. _universe], StartDate = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(-3) })).ReadAsync<SyncJobDto>();
+        for (var i = 0; i < 1200; i++)
+        {
+            var status = await (await admin.GetAsync($"/api/v1/market-data/jobs/{job.Id}")).ReadAsync<SyncJobDto>();
+            if (status.Status is not (JobStatus.Queued or JobStatus.Running))
+            {
+                Assert.Equal(JobStatus.Succeeded, status.Status);
+                break;
+            }
+            await Task.Delay(500);
+        }
         (_client, _) = await _factory.CreateApprovedUserAsync(admin);
     }
 
@@ -176,15 +190,16 @@ public sealed class LargeOptimizationBenchmarkTests(ITestOutputHelper output) : 
     public async Task Optimization_Of228Stocks()
     {
         if (!Enabled) return;
-        Assert.Equal(228, _universe.Count);
-        var p = await (await _client.PostJsonAsync("/api/v1/portfolios", new CreatePortfolioRequest { Name = "Bench 228", Universe = [.. _universe] })).ReadAsync<PortfolioDto>();
+        Assert.Equal(Stocks, _universe.Count);
+        var p = await (await _client.PostJsonAsync("/api/v1/portfolios", new CreatePortfolioRequest { Name = $"Bench {Stocks}", Universe = [.. _universe] })).ReadAsync<PortfolioDto>();
         var settings = new PortfolioSettingsDto { Universe = [.. _universe], Objective = ObjectiveKind.MaximumSharpe, MaxWeight = 0.1, LookbackDays = 504 };
         for (var i = 0; i < 4; i++)
         {
             var sw = Stopwatch.StartNew();
             var response = await _client.PostJsonAsync($"/api/v1/portfolios/{p.Id}/optimization-runs", new RunOptimizationRequest { Settings = settings });
             var bytes = (await response.Content.ReadAsByteArrayAsync()).Length;
-            output.WriteLine($"run {i}: {sw.Elapsed.TotalMilliseconds:0} ms end to end, {bytes:N0} B, HTTP {(int)response.StatusCode}");
+            output.WriteLine($"run {i}: {sw.Elapsed.TotalMilliseconds:0} ms end to end, {bytes:N0} B, HTTP {(int)response.StatusCode}, " +
+                $"working set {Environment.WorkingSet / 1_048_576} MB");
             response.EnsureSuccessStatusCode();
         }
     }

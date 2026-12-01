@@ -598,12 +598,13 @@
       ],
       "tests": [
         "OptimizerTests.MaxReturnForRisk_RespectsVolatilityLimitAndBinds",
-        "OptimizerTests.MaxReturnForRisk_BelowMinimumVolatility_IsInfeasible"
+        "OptimizerTests.MaxReturnForRisk_BelowMinimumVolatility_IsInfeasible",
+        "LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid"
       ],
       "skills": [
         "optimization-backtesting"
       ],
-      "verified": "2026-10-28"
+      "verified": "2026-12-01"
     },
     {
       "id": "F-OPT-006",
@@ -666,12 +667,13 @@
         "src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#EfficientFrontier"
       ],
       "tests": [
-        "OptimizerTests.EfficientFrontier_IsMonotone"
+        "OptimizerTests.EfficientFrontier_IsMonotone",
+        "LargeUniverseTests.Universe120_MaxSharpeAndFrontier_ArePinned_AndEveryPointIsValid"
       ],
       "skills": [
         "optimization-backtesting"
       ],
-      "verified": "2026-10-28"
+      "verified": "2026-12-01"
     },
     {
       "id": "F-OPT-010",
