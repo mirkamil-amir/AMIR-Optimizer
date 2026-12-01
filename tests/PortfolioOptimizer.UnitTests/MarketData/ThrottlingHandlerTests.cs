@@ -3,6 +3,11 @@ using PortfolioOptimizer.Infrastructure.MarketData;
 
 namespace PortfolioOptimizer.UnitTests.MarketData;
 
+/// <summary>
+/// Timing tests: run alone (not beside CPU-heavy tests such as the optimizer's randomized checks, which slowed them past
+/// their limit on CI runners – AMIR-54).
+/// </summary>
+[Collection(nameof(ThrottlingHandlerTests))]
 public class ThrottlingHandlerTests
 {
     /// <summary>Answers after a fixed delay and records how many requests were in flight at once.</summary>
@@ -37,8 +42,9 @@ public class ThrottlingHandlerTests
         Assert.Equal(3, inner.MaxInFlight);                                   // never more than allowed
         var starts = inner.Starts.Order().ToList();
         Assert.All(starts.Zip(starts.Skip(1)), p => Assert.True(p.Second - p.First >= TimeSpan.FromMilliseconds(40), "starts spaced"));
-        // One at a time would take 6 × 300 ms; overlapping answers finish in about two rounds.
-        Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(1300), $"took {watch.Elapsed}");
+        // One at a time would take at least 6 × 300 ms; overlapping answers finish in about two rounds (~0.7 s). The limit
+        // is the one-at-a-time time, so a slow machine cannot fail it while one-at-a-time behaviour still would.
+        Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(6 * 300), $"took {watch.Elapsed}");
     }
 
     [Fact]
@@ -54,3 +60,6 @@ public class ThrottlingHandlerTests
         Assert.All(starts.Zip(starts.Skip(1)), p => Assert.True(p.Second - p.First >= TimeSpan.FromMilliseconds(180), "pause after answer"));
     }
 }
+
+[CollectionDefinition(nameof(ThrottlingHandlerTests), DisableParallelization = true)]
+public sealed class ThrottlingHandlerTestsCollection;
