@@ -574,6 +574,9 @@ namespace PortfolioOptimizer.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("FirstSeenAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("MissingSinceUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateOnly>("PeriodEnd")
                         .HasColumnType("date");
 
@@ -625,6 +628,10 @@ namespace PortfolioOptimizer.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
+
+                    b.Property<string>("StatementsFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<DateTime?>("StatementsRetrievedAtUtc")
                         .HasColumnType("timestamp with time zone");

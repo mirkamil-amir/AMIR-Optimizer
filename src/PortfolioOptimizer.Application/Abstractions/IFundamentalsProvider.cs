@@ -22,6 +22,11 @@ public interface IFundamentalsProvider
     /// fetched again once (must lie in the past, otherwise a listing would be re-fetched until then).
     /// </summary>
     DateTime ConceptsChangedAtUtc { get; }
+    /// <summary>
+    /// Concepts of the valuation part (what <c>GetAsync(symbol, statements: false)</c> returns, e.g. market capitalization);
+    /// every other concept belongs to the statements.
+    /// </summary>
+    IReadOnlySet<string> ValuationConcepts { get; }
     /// <param name="statements">
     /// False: only the trailing valuation figures (market capitalization, ratios), which change daily; the statements change
     /// once a quarter and are fetched weekly (<see cref="MarketData.FundamentalsService.StatementsTtl"/>).

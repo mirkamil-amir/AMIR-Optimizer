@@ -48,6 +48,8 @@ public sealed class YahooFundamentalsProvider(HttpClient http, IOptions<YahooFun
         "MarketCap", "EnterpriseValue", "PeRatio", "ForwardPeRatio", "PbRatio", "PsRatio", "EnterprisesValueEBITDARatio",
     ];
 
+    public IReadOnlySet<string> ValuationConcepts { get; } = TrailingConcepts.ToHashSet(StringComparer.Ordinal);
+
     public string Name => ProviderName;
     public string SourceName => "Yahoo Finance (unofficial fundamentals API)";
     public bool IsConfigured => options.Value.Enabled;
@@ -177,6 +179,7 @@ public sealed class MockFundamentalsProvider(IOptions<MockFundamentalsOptions> o
     public bool IsSimulated => true;
     public DateTime ConceptsChangedAtUtc => DateTime.MinValue;
     public int Calls => _calls;
+    public IReadOnlySet<string> ValuationConcepts { get; } = new HashSet<string>(StringComparer.Ordinal) { "MarketCap", "PeRatio" };
 
     /// <summary>Calls that asked for valuation figures only.</summary>
     public int ValuationOnlyCalls => _valuationOnlyCalls;
@@ -222,7 +225,7 @@ public sealed class MockFundamentalsProvider(IOptions<MockFundamentalsOptions> o
             facts.Add(new("PeRatio", FundamentalMetrics.Trailing, new DateOnly(2026, 1, 15), 25m, null));
         }
         // Valuation only: the trailing valuation figures, like the source's valuation request.
-        if (!statements) facts = facts.Where(f => f.Concept is "MarketCap" or "PeRatio").ToList();
+        if (!statements) facts = facts.Where(f => ValuationConcepts.Contains(f.Concept)).ToList();
         return Task.FromResult(new ProviderFundamentals(true, facts));
     }
 }

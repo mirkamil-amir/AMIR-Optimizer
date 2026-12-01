@@ -39,12 +39,22 @@ public class FundamentalFact
     /// <summary>Value in ISO major units of <see cref="Currency"/> (ratios such as a tax rate have no currency).</summary>
     public decimal Value { get; set; }
     public string? Currency { get; set; }
-    /// <summary>When the source last reported this value (updated by every refresh that returns it unchanged).</summary>
+    /// <summary>
+    /// Last confirmation written to the row: its first retrieval, and once the row is superseded or missing, the last fetch
+    /// that returned it unchanged. Unchanged values are not rewritten (AMIR-53); for an open row the last confirmation is
+    /// the later of this and its part's retrieval in the fetch state (<c>FundamentalsHistory.LastConfirmed</c>). Before
+    /// 2026-12-01 every refresh rewrote it.
+    /// </summary>
     public DateTime RetrievedAtUtc { get; set; }
     /// <summary>When this value was first retrieved here (point in time for later analyses; not the publication date).</summary>
     public DateTime FirstSeenAtUtc { get; set; }
     /// <summary>When the source reported a different value for the same period (null = current value).</summary>
     public DateTime? SupersededAtUtc { get; set; }
+    /// <summary>
+    /// When the source stopped returning this period (null = returned by the last fetch of its part). The row stays current
+    /// and is still shown; the mark is cleared if the period comes back (AMIR-53).
+    /// </summary>
+    public DateTime? MissingSinceUtc { get; set; }
 }
 
 /// <summary>Last fetch attempt of a listing's figures (one row per listing); drives refresh timing and error reporting.</summary>
@@ -62,5 +72,10 @@ public class FundamentalsFetchState
     /// valuation figures daily. Null: never, or not since this column was added for a listing without figures.
     /// </summary>
     public DateTime? StatementsRetrievedAtUtc { get; set; }
+    /// <summary>
+    /// Fingerprint of the statement figures last merged (<c>FundamentalsHistory.Fingerprint</c>): an identical weekly answer
+    /// skips reading and comparing the stored statements (AMIR-53).
+    /// </summary>
+    public string? StatementsFingerprint { get; set; }
     public string? LastError { get; set; }
 }
