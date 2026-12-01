@@ -168,7 +168,14 @@ public sealed class LargeUniverseTests(ITestOutputHelper output)
         sw.Restart();
         var frontier = optimizer.EfficientFrontier(input with { Objective = OptimizationObjective.MinimumVariance }, 30);
         var frontierMs = sw.Elapsed.TotalMilliseconds;
-        output.WriteLine($"230 stocks × 378 days: estimate {estimate:F0} ms, max Sharpe {solve:F0} ms ({best.SolverIterations} iterations), frontier {frontierMs:F0} ms ({frontier.Count} points)");
+        sw.Restart();
+        var capped = optimizer.Optimize(input with
+        {
+            Objective = OptimizationObjective.MaximumReturnForRisk, Constraints = input.Constraints with { MaxVolatility = 0.15 },
+        });
+        var cappedMs = sw.Elapsed.TotalMilliseconds;
+        output.WriteLine($"230 stocks × 378 days: estimate {estimate:F0} ms, max Sharpe {solve:F0} ms ({best.SolverIterations} iterations), frontier {frontierMs:F0} ms ({frontier.Count} points), " +
+                         $"σ ≤ 15 % {cappedMs:F0} ms ({capped.SolverCalls} solves, {capped.SolverIterations} iterations, {capped.Status})");
     }
 
     private static readonly (double ExpectedReturn, double Volatility) PinnedSharpe = (0.8106104471125165, 0.13082123528076248);
