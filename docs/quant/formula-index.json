@@ -542,6 +542,9 @@
         "OptimizerTests.TurnoverLimit_IsRespectedAgainstCurrentWeights",
         "OptimizerTests.TurnoverLimit_WithHeldAndUnheldAssets_BindsExactly_AndBeatsABruteForceSearch",
         "OptimizerTests.TurnoverLimit_BelowWhatInvestingTheRestRequires_IsInfeasibleAtOnce",
+        "OptimizerTests.SectorCapAndTurnoverLimit_ThatCannotBothHold_AreInfeasibleAtOnce",
+        "OptimizerTests.MaxWeightAndTurnoverLimit_ThatCannotBothHold_AreInfeasibleAtOnce",
+        "OptimizerTests.TurnoverBound_NeverRejectsAFeasibleProblem",
         "LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid",
         "OptimizerTests.MaxWeightTooSmall_IsInfeasibleWithExplanation",
         "OptimizerTests.ConflictingSectorLimits_AreInfeasible"
@@ -549,7 +552,7 @@
       "skills": [
         "optimization-backtesting"
       ],
-      "verified": "2026-11-30"
+      "verified": "2026-12-01"
     },
     {
       "id": "F-OPT-003",

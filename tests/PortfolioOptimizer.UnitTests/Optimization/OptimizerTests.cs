@@ -1,6 +1,7 @@
 using MathNet.Numerics.LinearAlgebra;
 using PortfolioOptimizer.Optimization.Portfolio;
 using PortfolioOptimizer.Optimization.Solvers;
+using PortfolioOptimizer.Optimization.Statistics;
 
 namespace PortfolioOptimizer.UnitTests.Optimization;
 
@@ -335,6 +336,100 @@ public class OptimizerTests
 
         var atTheBound = Run(0.40);
         Assert.True(atTheBound.Succeeded, atTheBound.Message);
+    }
+
+    [Fact]
+    public void SectorCapAndTurnoverLimit_ThatCannotBothHold_AreInfeasibleAtOnce()
+    {
+        // Tech (B, C) is 80 % now and capped at 50 %: 30 % must be sold and, fully invested, bought elsewhere – a turnover
+        // ≥ 30 %. Before AMIR-51 this went to the solver, which could not certify infeasibility within its iteration limit.
+        string[] symbols = ["A", "B", "C", "D"];
+        var cov = BuildCov([0.2, 0.25, 0.3, 0.22], new double[,] { { 1, 0.2, 0.2, 0.1 }, { 0.2, 1, 0.5, 0.1 }, { 0.2, 0.5, 1, 0.1 }, { 0.1, 0.1, 0.1, 1 } });
+        OptimizationResult Run(double limit, OptimizationObjective objective) => _optimizer.Optimize(Input(objective,
+            new PortfolioConstraints
+            {
+                MaxTurnover = limit,
+                Sectors = new Dictionary<string, string> { ["A"] = "Health", ["B"] = "Tech", ["C"] = "Tech", ["D"] = "Energy" },
+                SectorMaxWeights = new Dictionary<string, double> { ["Tech"] = 0.5 },
+            }, symbols: symbols, mu: [0.10, 0.12, 0.15, 0.05], cov: cov, current: [0.1, 0.4, 0.4, 0.1]));
+
+        foreach (var objective in new[] { OptimizationObjective.MinimumVariance, OptimizationObjective.MaximumSharpe })
+        {
+            var conflict = Run(0.25, objective);
+            Assert.Equal(OptimizationStatus.Infeasible, conflict.Status);
+            Assert.Contains("Tech", conflict.Message);
+            Assert.Contains("30.00", conflict.Message);
+            Assert.Equal(0, conflict.SolverCalls);
+
+            var atTheBound = Run(0.30, objective);
+            Assert.True(atTheBound.Succeeded, atTheBound.Message);
+            Assert.True(PerformanceMetrics.Turnover([0.1, 0.4, 0.4, 0.1], atTheBound.Weights!) <= 0.30 + 1e-6);
+        }
+    }
+
+    [Fact]
+    public void MaxWeightAndTurnoverLimit_ThatCannotBothHold_AreInfeasibleAtOnce()
+    {
+        // A is 70 % and may hold at most 50 %: 20 % must move to B or C – a turnover ≥ 20 %.
+        OptimizationResult Run(double limit) => _optimizer.Optimize(Input(OptimizationObjective.MinimumVariance,
+            new PortfolioConstraints { MaxWeight = 0.5, MaxTurnover = limit }, current: [0.7, 0.2, 0.1]));
+        var conflict = Run(0.15);
+        Assert.Equal(OptimizationStatus.Infeasible, conflict.Status);
+        Assert.Contains("maximum weight", conflict.Message);
+        Assert.Contains("20.00", conflict.Message);
+        Assert.Equal(0, conflict.SolverCalls);
+        Assert.True(Run(0.20).Succeeded);
+    }
+
+    [Fact]
+    public void TurnoverBound_NeverRejectsAFeasibleProblem()
+    {
+        // Random problems with max weight, a cash reserve and sector caps; the limit is exactly the turnover of a random allowed
+        // portfolio, so every problem is feasible and must not be rejected by the pre-check.
+        var rng = new Random(51);
+        var checkedProblems = 0;
+        var sectorNames = new[] { "S1", "S2", "S3" };
+        for (var trial = 0; trial < 300; trial++)
+        {
+            const int n = 6;
+            var symbols = Enumerable.Range(0, n).Select(i => $"X{i}").ToArray();
+            var sectors = symbols.ToDictionary(s => s, _ => sectorNames[rng.Next(3)]);
+            var maxWeight = 0.3 + 0.5 * rng.NextDouble();
+            var cash = rng.Next(3) == 0 ? 0.1 : 0.0;
+            var caps = new Dictionary<string, double> { ["S1"] = 0.3 + 0.5 * rng.NextDouble(), ["S2"] = 0.4 + 0.5 * rng.NextDouble() };
+            var c = new PortfolioConstraints { MaxWeight = maxWeight, CashReserve = cash, Sectors = sectors, SectorMaxWeights = caps };
+
+            // A random allowed portfolio (rejection sampling).
+            double[]? w = null;
+            for (var attempt = 0; attempt < 1000 && w is null; attempt++)
+            {
+                var raw = Enumerable.Range(0, n).Select(_ => rng.NextDouble()).ToArray();
+                var cand = raw.Select(v => v / raw.Sum() * c.InvestedFraction).ToArray();
+                if (cand.All(v => v <= maxWeight) && caps.All(kv => symbols.Where((s, i) => sectors[s] == kv.Key).Sum(s => cand[Array.IndexOf(symbols, s)]) <= kv.Value))
+                    w = cand;
+            }
+            if (w is null) continue;
+            // Current weights: anything, including above the max weight, over a sector cap or not fully invested.
+            var w0 = Enumerable.Range(0, n).Select(_ => rng.Next(4) == 0 ? 0 : rng.NextDouble()).ToArray();
+            var scale = (0.5 + 0.5 * rng.NextDouble()) / Math.Max(1e-9, w0.Sum());
+            w0 = w0.Select(v => v * scale).ToArray();
+            if (!w0.Any(v => v > 0)) continue;
+            var limit = PerformanceMetrics.Turnover(w0, w) + 1e-9;
+            checkedProblems++;
+
+            var result = _optimizer.Optimize(Input(OptimizationObjective.MinimumVariance, c with { MaxTurnover = limit },
+                symbols: symbols, mu: Enumerable.Repeat(0.08, n).ToArray(), cov: BuildCov(Enumerable.Repeat(0.2, n).ToArray(), Identity(n)), current: w0));
+            Assert.True(result.Status != OptimizationStatus.Infeasible || result.SolverCalls > 0,
+                $"trial {trial}: a feasible problem was rejected by the pre-check: {result.Message}");
+        }
+        Assert.True(checkedProblems >= 200, $"only {checkedProblems} problems checked");
+    }
+
+    private static double[,] Identity(int n)
+    {
+        var m = new double[n, n];
+        for (var i = 0; i < n; i++) m[i, i] = 1;
+        return m;
     }
 
     [Theory]

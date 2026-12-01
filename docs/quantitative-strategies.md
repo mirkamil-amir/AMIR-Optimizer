@@ -92,7 +92,9 @@ Constraints (all linear): `Σw = 1 − cash reserve`, per-asset bounds `[min, ma
 supported), sector caps `Σ_{i∈s} wᵢ ≤ cap`, and an optional turnover limit `½Σ|w − w₀| ≤ T` (linearized with one
 auxiliary variable per held asset; an asset not held enters with its weight, since |w − 0| = w for long-only weights;
 ignored when the portfolio holds only cash). Excluded symbols and assets with zero sample variance are
-fixed at 0.
+fixed at 0. Before any solve, a turnover limit that the other limits make impossible (positions that must be
+closed, the holdings count, stocks above the maximum weight, sectors above their caps, cash to invest) is reported as
+infeasible with the minimum turnover it would need.
 
 | Objective | Formulation | Exactness |
 |---|---|---|
