@@ -156,6 +156,30 @@ In-process (`PERF_BENCH=1`, same conditions as above, 2 portfolios):
   requests a day (computed from the request counts, not measured against the provider). An empty valuation answer
   triggers a full fetch before a listing is marked "not found".
 
+### Optimization wait (AMIR-50, 2026-12-01)
+
+Every optimization now logs its phases (`PhaseTimer`: "Optimization run … (228 stocks) phases: setup, prices, returns,
+estimate, holdings, solve, benchmark, frontier, analytics, json, store, response"). Benchmark: `PERF_BENCH=1 dotnet test
+tests/PortfolioOptimizer.IntegrationTests -c Release --filter LargeOptimizationBenchmarkTests` (228 simulated USD stocks,
+maximum Sharpe, 2 years, 27 frontier points, in-process, Release, 4 runs).
+
+* **Where the time goes** (warm run, ms): frontier 900, solve 80, prices 90, returns 45, estimate 45, store 75 (1.15 MB
+  analytics), JSON and response 10–20, the rest under 10. Outside the solver and frontier: about 0.4 s.
+* **The first run after a start was twice as slow** (2.6 s vs 1.3–1.4 s; frontier 1,757 vs 900 ms): tiered compilation runs
+  methods with loops unoptimized first. Optimizations are rare, so many runs in the app are likely such first runs (not
+  counted). With
+  `TieredCompilationQuickJitForLoops=false` (API project) the first run takes 1.7 s; later runs unchanged (1.24–1.34 s).
+  Tiering off entirely gave the same (1.68 s) but affects every method. Start-up time of a test host: 8–9 s either way.
+* **On the development stack** (the October run's settings: 407 stocks, 228 usable, 25 currencies, maximum Sharpe, 3 years;
+  `PersistSettings=false`, each run deleted afterwards, API restarted before the cold run): cold 4,167 → **3,793 ms**, warm
+  2,480 → 2,584 ms (noise). Phases after the change, cold / warm: prices 1,119 / 647, returns 267 / 239, frontier 1,659 /
+  1,468, store 184 / 59, solve 118 / 46, the rest under 100 ms each. The JIT setting helps far less here than in-process
+  (−9 % instead of −35 %) because real data cost more elsewhere:
+  * **prices**: the query itself takes 62 ms warm for 304,582 rows (read-only `EXPLAIN ANALYZE`; 310 ms with reads from
+    disk). The rest is loading the rows and converting them from 25 currencies, spread over all of them. In-process with
+    4 currencies: load 82–132 ms and conversion 27–58 ms for 115,140 points. No single step to remove; not changed.
+  * **frontier**: 1.5 s on real data vs 0.9 s on simulated data – solver work (#7, AMIR-52).
+
 ### Company figures as changes only (AMIR-53, 2026-12-01)
 
 On the development database `FundamentalFacts` held 3.33M rows in 919 MB (727 MB a week earlier) with 551k dead tuples:
@@ -164,8 +188,9 @@ app reads. Now an unchanged figure is not written at all, a period the source st
 (`MissingSinceUtc`), and an identical weekly statements answer is skipped by its fingerprint without reading the stored
 rows. The integration test `UnchangedRefresh_WritesNoFigureRow_AndTheFetchStateCarriesTheConfirmation` checks every
 row's `xmin` before and after three unchanged refreshes. Expected writes per company and day: the new valuation dates
-(a few rows) instead of ~1,500 updates. The existing 919 MB do not shrink by themselves: autovacuum makes the dead space
-reusable, only a `VACUUM FULL "FundamentalFacts"` (locks the table, needs a yes) returns it to the disk.
+(a few rows) instead of ~1,500 updates. The dead space does not shrink by itself (autovacuum only makes it reusable); a
+one-time `VACUUM FULL "FundamentalFacts"` on the development database (2026-12-01, owner's yes, after a backup) took it
+from 919 MB to 635 MB with all 3,332,042 rows kept.
 
 ## Remaining work (prioritized)
 
@@ -178,9 +203,8 @@ limits (#22, AMIR-48).
 1. **Infeasibility the turnover bound cannot see** – the bound of #22 covers holdings limits and removed positions; other
    infeasible combinations with a turnover limit (e.g. a sector cap below the sector's current weight minus the limit)
    still go to ADMM, which may not certify infeasibility within 100,000 iterations. Not measured.
-2. **Optimizations through the API** – the 228-stock run takes 4.1 s through the API but 1.7 s in the engine (#21): the
-   other ~2.4 s (data loading, FX conversion, analytics JSON, storage) are not profiled, nor why runs of ~14 stocks took
-   2–8 s in October (the solver needs milliseconds for them – profile `GetSeriesInCurrencyAsync`/`CommonWindow`/benchmark series).
+2. **Done (AMIR-50), see "Optimization wait" above:** cold runs 4.2 → 3.8 s on the development stack. What is left is
+   mostly the frontier (#7) and loading/converting ~300k prices (no single slow step).
 3. **Universes up to 500 stocks** (`MaxUniverse`) – only 228 measured; check time and memory of the dense KKT and frontier.
 4. **Dropped frontier points** – 3 of 30 points are left out because their solve stops at the 1,500-iteration cap
    (`FrontierSettings`, `if (!sol.IsOptimal) continue` in `EfficientFrontier`). Raising the cap for those points or
@@ -206,7 +230,7 @@ limits (#22, AMIR-48).
 8. PostgreSQL memory: `shared_buffers` is the default 128 MB for a 1.8 GB database (cache hit ratio 96.1 %) – measure
    page and query latency before/after a larger value; not changed.
 9. **Done (AMIR-49):** company figures – statements weekly, valuation daily (one request instead of four per listing). The rows
-   are no longer rewritten (AMIR-53); a one-time `VACUUM FULL` to return the space is open (needs a yes).
+   are no longer rewritten (AMIR-53); the one-time `VACUUM FULL` was run on 2026-12-01 (919 → 635 MB).
 10. **Done for `SyncLogs` (AMIR-49):** 30-day retention. Other append-only tables not reviewed.
 11. **Done (AMIR-49):** the portfolio list and overview value all portfolios in one batch.
 12. Queries that still read every price: the universe import (`UniverseService`, only when a constituents file changed)

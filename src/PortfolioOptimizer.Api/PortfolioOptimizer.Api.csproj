@@ -7,6 +7,10 @@
     <NoWarn>$(NoWarn);1591</NoWarn>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>portfolio-optimizer-api</UserSecretsId>
+    <!-- Methods with loops (solver, covariance, frontier) are compiled optimized at their first call instead of running
+         unoptimized until tiering catches up: the first 228-stock optimization after a start took 2.6 s instead of 1.4 s
+         (1.7 s with this; AMIR-50, docs/performance.md). Optimizations are rare, so many runs are such first runs. -->
+    <TieredCompilationQuickJitForLoops>false</TieredCompilationQuickJitForLoops>
   </PropertyGroup>
 
   <ItemGroup>

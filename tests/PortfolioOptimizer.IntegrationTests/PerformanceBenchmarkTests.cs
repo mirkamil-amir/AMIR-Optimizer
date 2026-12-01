@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using PortfolioOptimizer.Application.Dtos;
 using PortfolioOptimizer.Domain;
 using Xunit.Abstractions;
@@ -136,5 +137,55 @@ public sealed class PerformanceBenchmarkTests(ITestOutputHelper output) : IAsync
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(rows, new JsonSerializerOptions { WriteIndented = true }));
         Assert.Equal(OptimizationRunStatus.Succeeded, runs.Items[0].Status);
         _ = run;
+    }
+}
+
+/// <summary>
+/// Opt-in (<c>PERF_BENCH=1</c>): one Math Optimization of 228 simulated stocks through the API, the size of the largest
+/// stored real run. The API logs the phases ("… phases: setup …, prices …, solve …, frontier …"); this test reports the
+/// end-to-end time and the response size next to them (docs/performance.md, AMIR-50).
+/// </summary>
+public sealed class LargeOptimizationBenchmarkTests(ITestOutputHelper output) : IAsyncLifetime
+{
+    private static readonly bool Enabled = Environment.GetEnvironmentVariable("PERF_BENCH") == "1";
+    private ApiFactory _factory = null!;
+    private HttpClient _client = null!;
+    private List<string> _universe = [];
+
+    public async Task InitializeAsync()
+    {
+        if (!Enabled) return;
+        _factory = await ApiFactory.CreateAsync();
+        var admin = await _factory.CreateAdminSessionAsync();
+        using (var scope = _factory.Services.CreateScope())
+            _universe = await scope.ServiceProvider.GetRequiredService<Infrastructure.Persistence.AppDbContext>().Assets
+                .Where(a => a.AssetType == AssetType.Equity && a.Currency == "USD").OrderBy(a => a.Symbol).Select(a => a.Symbol).Take(228).ToListAsync();
+        await admin.SyncAndWaitAsync(new SyncRequest { Symbols = [.. _universe], StartDate = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(-3) });
+        (_client, _) = await _factory.CreateApprovedUserAsync(admin);
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (!Enabled) return;
+        _client.Dispose();
+        await _factory.DisposeAsync();
+        await _factory.DeleteDatabaseAsync();
+    }
+
+    [Fact]
+    public async Task Optimization_Of228Stocks()
+    {
+        if (!Enabled) return;
+        Assert.Equal(228, _universe.Count);
+        var p = await (await _client.PostJsonAsync("/api/v1/portfolios", new CreatePortfolioRequest { Name = "Bench 228", Universe = [.. _universe] })).ReadAsync<PortfolioDto>();
+        var settings = new PortfolioSettingsDto { Universe = [.. _universe], Objective = ObjectiveKind.MaximumSharpe, MaxWeight = 0.1, LookbackDays = 504 };
+        for (var i = 0; i < 4; i++)
+        {
+            var sw = Stopwatch.StartNew();
+            var response = await _client.PostJsonAsync($"/api/v1/portfolios/{p.Id}/optimization-runs", new RunOptimizationRequest { Settings = settings });
+            var bytes = (await response.Content.ReadAsByteArrayAsync()).Length;
+            output.WriteLine($"run {i}: {sw.Elapsed.TotalMilliseconds:0} ms end to end, {bytes:N0} B, HTTP {(int)response.StatusCode}");
+            response.EnsureSuccessStatusCode();
+        }
     }
 }
