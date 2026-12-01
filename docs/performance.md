@@ -141,20 +141,24 @@ limits (#22, AMIR-48).
 
 **Next (correctness and the biggest unknowns)**
 
-1. **Infeasibility the turnover bound cannot see** – the bound of #22 covers holdings limits and removed positions; other
-   infeasible combinations with a turnover limit (e.g. a sector cap below the sector's current weight minus the limit)
-   still go to ADMM, which may not certify infeasibility within 100,000 iterations. Not measured.
+1. **Done (AMIR-51):** the turnover pre-check also covers per-stock bounds and sector caps – the exact smallest
+   Σ|w − w0| over budget, bounds and caps (F-OPT-002). A sector over its cap or a stock above the maximum weight that the
+   limit cannot absorb is infeasible at once, without a solve (before: decided by the solver). Not measured on
+   a large universe. Not covered: a volatility limit or target return together with a turnover limit (not linear in
+   the turnover; still decided by the solver).
 2. **Optimizations through the API** – the 228-stock run takes 4.1 s through the API but 1.7 s in the engine (#21): the
    other ~2.4 s (data loading, FX conversion, analytics JSON, storage) are not profiled, nor why runs of ~14 stocks took
    2–8 s in October (the solver needs milliseconds for them – profile `GetSeriesInCurrencyAsync`/`CommonWindow`/benchmark series).
 3. **Universes up to 500 stocks** (`MaxUniverse`) – only 228 measured; check time and memory of the dense KKT and frontier.
 4. **Dropped frontier points** – 3 of 30 points are left out because their solve stops at the 1,500-iteration cap
    (`FrontierSettings`, `if (!sol.IsOptimal) continue` in `EfficientFrontier`). Raising the cap for those points or
-   keeping the unpolished point changes what users see – needs a decision. With a turnover limit an unpolished point
+   keeping the unpolished point changes what users see. **Decided (AMIR-51): unchanged** – a point whose solve does not
+   converge is left out. With a turnover limit an unpolished point
    can also exceed the limit slightly (frontier points are display-only and not validated): up to 3.5·10⁻⁴ on the real
    universe after AMIR-48 (1.5·10⁻⁴ on most points before), all polished points exact. With a turnover limit that does
    not bind (4 held stocks, 60 %), no solve of the run is polished (cause not found; an ε·t² curvature did not help)
-   and 6 of 30 frontier points hit the cap; the run's own solve converges to 1e-9 and passes validation.
+   and 6 of 30 frontier points hit the cap; the run's own solve converges to 1e-9 and passes validation. These excesses
+   stay (AMIR-51): frontier points are drawn, never traded, and dropping them could leave a turnover frontier nearly empty.
 5. **Other constraint paths with many solves** – σ ≤ 15 % (32 solves, 1.8 s; with turnover 6.0 s on the seeded
    120-stock universe) and ≤ 10 holdings with minimum variance (144 solves, 6.1 s) on the real universe (#21, #22):
    warm starts between the bisection/elimination solves not examined.

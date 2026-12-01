@@ -450,9 +450,9 @@ period of Σ (annual). Weights are fractions of total value; cash $1-\sum w$ has
 |---|---|
 | Status | Verified correct |
 | Code | `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#SolveMinVariance`; `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#ProblemSpec`; `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#PreCheckFeasibility`; `src/PortfolioOptimizer.Optimization/Portfolio/OptimizationModels.cs#PortfolioConstraints` |
-| Tests | `OptimizerTests.MinimumVariance_InteriorSolution_MatchesAnalyticalGmv`; `OptimizerTests.SectorLimit_IsRespected`; `OptimizerTests.TurnoverLimit_IsRespectedAgainstCurrentWeights`; `OptimizerTests.TurnoverLimit_WithHeldAndUnheldAssets_BindsExactly_AndBeatsABruteForceSearch`; `OptimizerTests.TurnoverLimit_BelowWhatInvestingTheRestRequires_IsInfeasibleAtOnce`; `LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid`; `OptimizerTests.MaxWeightTooSmall_IsInfeasibleWithExplanation`; `OptimizerTests.ConflictingSectorLimits_AreInfeasible` |
+| Tests | `OptimizerTests.MinimumVariance_InteriorSolution_MatchesAnalyticalGmv`; `OptimizerTests.SectorLimit_IsRespected`; `OptimizerTests.TurnoverLimit_IsRespectedAgainstCurrentWeights`; `OptimizerTests.TurnoverLimit_WithHeldAndUnheldAssets_BindsExactly_AndBeatsABruteForceSearch`; `OptimizerTests.TurnoverLimit_BelowWhatInvestingTheRestRequires_IsInfeasibleAtOnce`; `OptimizerTests.SectorCapAndTurnoverLimit_ThatCannotBothHold_AreInfeasibleAtOnce`; `OptimizerTests.MaxWeightAndTurnoverLimit_ThatCannotBothHold_AreInfeasibleAtOnce`; `OptimizerTests.TurnoverBound_NeverRejectsAFeasibleProblem`; `LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid`; `OptimizerTests.MaxWeightTooSmall_IsInfeasibleWithExplanation`; `OptimizerTests.ConflictingSectorLimits_AreInfeasible` |
 | Skills | optimization-backtesting |
-| Verified | 2026-11-30 |
+| Verified | 2026-12-01 |
 
 $\min \mathbf w^\top\Sigma\mathbf w$ s.t. $\sum w = 1-c$, $\ell_i \le w_i \le u_i$ (long only, $\ell \ge 0$), sector caps
 $\sum_{i\in s} w_i \le \kappa_s$, turnover $\tfrac12\sum|w-w_0| \le \tau$ linearized with $t_i \ge \pm(w_i - w_{0,i})$ for
@@ -467,6 +467,11 @@ $\text{sells} \ge \max(\sum_{i\in F} w_{0,i} + \text{smallest}_{H'-k}(w_0),\ \su
 forced to 0, $H'$ the other held assets, $k$ the holdings limit (only a complete sale reduces the count). Above $\tau$
 → infeasible with the minimum turnover named, without a solve (AMIR-48; ADMM could not certify it within its iteration
 limit). Every term is a lower bound, so a feasible problem is never rejected.
+Second bound (AMIR-51, `MinimumMove`): with $v = \mathrm{clamp}(w_0, \ell, u)$, the smallest $\sum|w-w_0|$ over budget, bounds and
+non-overlapping sector caps is at least $\sum|v-w_0| + \sum_s (\sum_{i\in s} v_i - \kappa_s)^+ + |(1-c) - S'|$, $S'$ = $\sum v$ minus the sector
+excesses – each step is forced, and no unit of the budget step can undo one of the first two (buying is impossible where
+they lowered a weight, selling where they raised one). The turnover bound is the larger of the two (half of this one).
+With a volatility limit or a target return the remaining infeasibility is still decided by the solver.
 
 ### F-OPT-003 · Maximum Sharpe (homogenized QP)
 

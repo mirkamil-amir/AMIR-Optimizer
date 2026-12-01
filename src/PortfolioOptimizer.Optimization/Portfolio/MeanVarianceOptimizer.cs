@@ -54,7 +54,7 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
             var (lbA, ubA) = (lb.ToArray(), ub.ToArray());
             foreach (var i in forcedZero) { lbA[i] = 0; ubA[i] = 0; }
 
-            if (TurnoverConflict(input, forcedZero) is { } conflict)
+            if (TurnoverConflict(input, lbA, ubA, forcedZero) is { } conflict)
             {
                 var msg = attempt == 0
                     ? conflict
@@ -494,8 +494,12 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
     /// above the limit proves that no portfolio meets both, so the problem is infeasible – said at once instead of after
     /// an ADMM solve that cannot certify it within its iteration limit (31.6 s on 228 stocks, docs/performance.md #22).
     /// Never rejects a feasible problem: every term is a lower bound.
+    /// <para>
+    /// A second bound (AMIR-51) covers weight bounds and sector caps: the smallest Σ|w − w0| over budget, bounds and
+    /// (non-overlapping) sector caps, see <see cref="MinimumMove"/>. Turnover is half of it.
+    /// </para>
     /// </summary>
-    private static string? TurnoverConflict(OptimizationInput input, IReadOnlySet<int> forcedZero)
+    private static string? TurnoverConflict(OptimizationInput input, double[] lb, double[] ub, IReadOnlySet<int> forcedZero)
     {
         var c = input.Constraints;
         if (c.MaxTurnover is not { } limit || input.CurrentWeights is not { } w0 || !w0.Any(v => v > 0)) return null;
@@ -503,7 +507,8 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
         var kept = Enumerable.Range(0, w0.Length).Where(i => w0[i] > 0 && !forcedZero.Contains(i)).Select(i => w0[i]).Order().ToList();
         var mustSell = c.MaxHoldings is { } k && kept.Count > k ? kept.Take(kept.Count - k).Sum() : 0;
         var held = w0.Sum();
-        var bound = Math.Max(forcedSells + mustSell, held - c.InvestedFraction) + 0.5 * (c.InvestedFraction - held);
+        var move = MinimumMove(input, w0, lb, ub);
+        var bound = Math.Max(Math.Max(forcedSells + mustSell, held - c.InvestedFraction) + 0.5 * (c.InvestedFraction - held), move.Total / 2);
         if (bound <= limit + WeightTolerance) return null;
 
         var reasons = new List<string>();
@@ -511,9 +516,54 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
             reasons.Add($"the stocks of this optimization make up {held:P2} of the portfolio now and {c.InvestedFraction:P2} after it, so " +
                         $"{Math.Abs(c.InvestedFraction - held):P2} must be {(c.InvestedFraction > held ? "bought" : "sold")}");
         if (forcedSells > 0) reasons.Add($"held positions that must be closed make up {forcedSells:P2} of the portfolio");
+        if (move.OutOfBounds - forcedSells > WeightTolerance)
+            reasons.Add($"current weights outside the allowed range per stock (e.g. above the maximum weight) must change by {move.OutOfBounds - forcedSells:P2}");
+        if (move.SectorExcess > WeightTolerance)
+            reasons.Add($"sectors above their limits ({string.Join(", ", move.Sectors)}) must be reduced by {move.SectorExcess:P2} – bought back elsewhere where the budget requires it");
         if (mustSell > 0) reasons.Add($"staying within {c.MaxHoldings} holdings means selling at least {kept.Count - c.MaxHoldings!.Value} of the {kept.Count} held positions ({mustSell:P2} of the portfolio)");
         return $"The turnover limit of {limit:P2} cannot be met: {string.Join("; ", reasons)} – a turnover of at least {bound:P2}. " +
                "Raise the turnover limit, or change the holdings limit, the cash reserve or the universe.";
+    }
+
+    /// <summary>
+    /// The smallest Σ|w − w0| of any w with ℓ ≤ w ≤ u, Σ over each capped sector ≤ its cap and Σw = invested fraction
+    /// (sectors do not overlap: one per asset). Three forced steps, none of which another can undo:
+    /// <list type="number">
+    /// <item>each weight into its own bounds: c = clamp(w0, ℓ, u), cost Σ|c − w0| (per asset, no cheaper way);</item>
+    /// <item>each capped sector with Σc above its cap must lose the excess (cost 1 per unit; it cannot come from an asset
+    /// already at ℓ, and Σℓ ≤ cap is pre-checked);</item>
+    /// <item>the remaining gap |invested − Σ| is bought or sold (cost 1 per unit): buying is only possible where an asset
+    /// has room – never an asset that steps 1–2 lowered (at u, or in a sector now at its cap) – and selling only above ℓ,
+    /// never an asset step 1 raised (at ℓ); so no unit of step 3 undoes a unit of steps 1–2.</item>
+    /// </list>
+    /// The sum is a lower bound of the distance of every allowed portfolio (exact when the pre-checked capacities hold), so
+    /// half of it is a lower bound of the turnover – a check against it never rejects a feasible problem.
+    /// </summary>
+    private static (double Total, double OutOfBounds, double SectorExcess, List<string> Sectors) MinimumMove(
+        OptimizationInput input, double[] w0, double[] lb, double[] ub)
+    {
+        var c = input.Constraints;
+        var clamped = new double[w0.Length];
+        var outOfBounds = 0d;
+        for (var i = 0; i < w0.Length; i++)
+        {
+            clamped[i] = Math.Clamp(w0[i], lb[i], Math.Max(lb[i], ub[i]));
+            outOfBounds += Math.Abs(clamped[i] - w0[i]);
+        }
+        var sum = clamped.Sum();
+        var excess = 0d;
+        var sectors = new List<string>();
+        foreach (var (sector, cap) in c.SectorMaxWeights)
+        {
+            var inSector = Enumerable.Range(0, w0.Length)
+                .Where(i => string.Equals(c.Sectors.GetValueOrDefault(input.Symbols[i]), sector, StringComparison.OrdinalIgnoreCase))
+                .Sum(i => clamped[i]);
+            if (inSector <= cap + 1e-12) continue;
+            excess += inSector - cap;
+            sum -= inSector - cap;
+            sectors.Add(sector);
+        }
+        return (outOfBounds + excess + Math.Abs(c.InvestedFraction - sum), outOfBounds, excess, sectors);
     }
 
     private static double[] EqualWeights(double[] lb, double[] ub, double invested)
