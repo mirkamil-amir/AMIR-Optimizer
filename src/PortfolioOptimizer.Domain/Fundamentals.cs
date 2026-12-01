@@ -57,5 +57,10 @@ public class FundamentalsFetchState
     public DateTime AttemptedAtUtc { get; set; }
     /// <summary>When the stored figures were retrieved (set once a fetch succeeded).</summary>
     public DateTime? RetrievedAtUtc { get; set; }
+    /// <summary>
+    /// When the statements (income, balance sheet, cash flow) were last retrieved; they are fetched again after a week, the
+    /// valuation figures daily. Null: never, or not since this column was added for a listing without figures.
+    /// </summary>
+    public DateTime? StatementsRetrievedAtUtc { get; set; }
     public string? LastError { get; set; }
 }

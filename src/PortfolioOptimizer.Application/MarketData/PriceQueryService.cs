@@ -20,8 +20,15 @@ public sealed record LatestPrice(int AssetId, string Symbol, decimal Price, Date
 /// </summary>
 public sealed class PriceQueryService(IApplicationDbContext db, TimeProvider clock)
 {
+    private ApplicationSettings? _settings;
+
+    /// <summary>
+    /// The settings row, read once per scope (a request or one background job) – it was read 2–6 times per request. Settings
+    /// changes go through <c>SettingsService</c>, which never reads them back through this service; a later request sees the
+    /// change, a running job keeps the settings it started with (one price source per job).
+    /// </summary>
     public async Task<ApplicationSettings> SettingsAsync(CancellationToken ct) =>
-        await db.Settings.AsNoTracking().SingleAsync(s => s.Id == 1, ct);
+        _settings ??= await db.Settings.AsNoTracking().SingleAsync(s => s.Id == 1, ct);
 
     /// <summary>
     /// Ids of the instruments that have stored daily prices from <paramref name="source"/>: the newest price of every instrument

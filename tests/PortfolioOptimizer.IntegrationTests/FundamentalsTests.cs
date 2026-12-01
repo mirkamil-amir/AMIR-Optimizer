@@ -146,7 +146,9 @@ public sealed class FundamentalsTests : IAsyncLifetime
                 AssetId = assetId, Source = revenue.Source, Concept = "TotalRevenue", PeriodType = "FY", PeriodEnd = fy19, Value = 1m,
                 Currency = "USD", RetrievedAtUtc = revenue.RetrievedAtUtc, FirstSeenAtUtc = revenue.RetrievedAtUtc,
             });
-            (await db.FundamentalsFetchStates.SingleAsync(s => s.AssetId == assetId)).AttemptedAtUtc = DateTime.UtcNow.AddDays(-2); // due
+            var state = await db.FundamentalsFetchStates.SingleAsync(s => s.AssetId == assetId);
+            state.AttemptedAtUtc = DateTime.UtcNow.AddDays(-8); // due, statements included (older than a week)
+            state.StatementsRetrievedAtUtc = DateTime.UtcNow.AddDays(-8);
             await db.SaveChangesAsync();
         }
         using (var scope = _factory.Services.CreateScope())
@@ -167,6 +169,45 @@ public sealed class FundamentalsTests : IAsyncLifetime
         }
         // The list reads current values only: growth is still 1100/1000 − 1 (the 2019 year and the old value change nothing).
         Assert.Equal(0.1, (await Get("AAPL")).Single().RevenueGrowth!.Value!.Value, 9);
+    }
+
+    [Fact]
+    public async Task DailyRefresh_AsksForValuationOnly_StatementsWeekly()
+    {
+        Assert.Equal("Available", (await Settled("MSFT")).Single().Status);
+        var mock = _factory.Services.GetRequiredService<MockFundamentalsProvider>();
+        int assetId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            assetId = await db.Assets.Where(a => a.Symbol == "MSFT").Select(a => a.Id).SingleAsync();
+            var state = await db.FundamentalsFetchStates.SingleAsync(s => s.AssetId == assetId);
+            Assert.Equal(state.RetrievedAtUtc, state.StatementsRetrievedAtUtc); // the first fetch included the statements
+            state.AttemptedAtUtc = DateTime.UtcNow.AddDays(-2); // valuation due, statements fetched 2 days ago
+            state.StatementsRetrievedAtUtc = DateTime.UtcNow.AddDays(-2);
+            await db.SaveChangesAsync();
+        }
+        var (calls, valuationOnly) = (mock.Calls, mock.ValuationOnlyCalls);
+        using (var scope = _factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<FundamentalsService>().RefreshAsync(assetId, CancellationToken.None);
+        Assert.Equal((calls + 1, valuationOnly + 1), (mock.Calls, mock.ValuationOnlyCalls));
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var state = await db.FundamentalsFetchStates.SingleAsync(s => s.AssetId == assetId);
+            Assert.True(state.RetrievedAtUtc > DateTime.UtcNow.AddMinutes(-5));
+            Assert.True(state.StatementsRetrievedAtUtc < DateTime.UtcNow.AddDays(-1)); // unchanged
+            // Statements are untouched by a valuation-only fetch: every statement row is still current.
+            Assert.Equal(0, await db.FundamentalFacts.CountAsync(f => f.AssetId == assetId && f.SupersededAtUtc != null));
+            state.AttemptedAtUtc = DateTime.UtcNow.AddDays(-8); // now the statements are due too
+            state.StatementsRetrievedAtUtc = DateTime.UtcNow.AddDays(-8);
+            await db.SaveChangesAsync();
+        }
+        using (var scope = _factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<FundamentalsService>().RefreshAsync(assetId, CancellationToken.None);
+        Assert.Equal((calls + 2, valuationOnly + 1), (mock.Calls, mock.ValuationOnlyCalls));
+        Assert.Equal(0.1, (await Get("MSFT")).Single().RevenueGrowth!.Value!.Value, 9);
     }
 
     [Fact]
