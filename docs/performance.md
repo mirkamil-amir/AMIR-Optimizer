@@ -133,6 +133,24 @@ function) vs 0.4 ms (LATERAL with index).
 production-like concurrency; external provider request counts (unchanged by design – fetch windows and quote cooldowns
 were not modified; the news change does not add fetches, it moves them out of the request).
 
+### Optimization wait (AMIR-50, 2026-12-01)
+
+Every optimization now logs its phases (`PhaseTimer`: "Optimization run … (228 stocks) phases: setup, prices, returns,
+estimate, holdings, solve, benchmark, frontier, analytics, json, store, response"). Benchmark: `PERF_BENCH=1 dotnet test
+tests/PortfolioOptimizer.IntegrationTests -c Release --filter LargeOptimizationBenchmarkTests` (228 simulated USD stocks,
+maximum Sharpe, 2 years, 27 frontier points, in-process, Release, 4 runs).
+
+* **Where the time goes** (warm run, ms): frontier 900, solve 80, prices 90, returns 45, estimate 45, store 75 (1.15 MB
+  analytics), JSON and response 10–20, the rest under 10. Outside the solver and frontier: about 0.4 s.
+* **The first run after a start was twice as slow** (2.6 s vs 1.3–1.4 s; frontier 1,757 vs 900 ms): tiered compilation runs
+  methods with loops unoptimized first. Optimizations are rare, so many runs in the app are likely such first runs (not
+  counted). With
+  `TieredCompilationQuickJitForLoops=false` (API project) the first run takes 1.7 s; later runs unchanged (1.24–1.34 s).
+  Tiering off entirely gave the same (1.68 s) but affects every method. Start-up time of a test host: 8–9 s either way.
+* **Real data:** the 228-stock price query (real run, 13.8M prices, read-only `EXPLAIN ANALYZE`) takes 310 ms, partly from
+  disk – not the gap. The rest of the earlier 4.1 s (container CPU, currency conversion of KRW/HKD stocks, the cold JIT)
+  was not measured separately.
+
 ## Remaining work (prioritized)
 
 Open after AMIR-43…48 (2026-11-30). Each item says what is known and what was **not yet checked**; measure before fixing.
@@ -144,9 +162,8 @@ limits (#22, AMIR-48).
 1. **Infeasibility the turnover bound cannot see** – the bound of #22 covers holdings limits and removed positions; other
    infeasible combinations with a turnover limit (e.g. a sector cap below the sector's current weight minus the limit)
    still go to ADMM, which may not certify infeasibility within 100,000 iterations. Not measured.
-2. **Optimizations through the API** – the 228-stock run takes 4.1 s through the API but 1.7 s in the engine (#21): the
-   other ~2.4 s (data loading, FX conversion, analytics JSON, storage) are not profiled, nor why runs of ~14 stocks took
-   2–8 s in October (the solver needs milliseconds for them – profile `GetSeriesInCurrencyAsync`/`CommonWindow`/benchmark series).
+2. **Done (AMIR-50), see "Optimization wait" above.** Not checked: the time on the development stack after the change
+   (needs a run in a real portfolio, deleted afterwards).
 3. **Universes up to 500 stocks** (`MaxUniverse`) – only 228 measured; check time and memory of the dense KKT and frontier.
 4. **Dropped frontier points** – 3 of 30 points are left out because their solve stops at the 1,500-iteration cap
    (`FrontierSettings`, `if (!sol.IsOptimal) continue` in `EfficientFrontier`). Raising the cap for those points or
