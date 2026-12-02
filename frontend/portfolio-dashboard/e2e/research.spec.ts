@@ -109,10 +109,12 @@ test('watchlist: a row opens the stock; previous/next step through the watchlist
   await expect(page.getByRole('heading', { name: new RegExp(`^${second} ·`) })).toBeVisible()
   await expect(nav.getByText('2 of 2')).toBeVisible()
   await onlyRadar() // stepping keeps the area
+  await expect(page.getByRole('table', { name: new RegExp(`^Income statement of ${second}, fiscal years`) })).toBeVisible({ timeout: 30_000 })
   await page.reload()
   await onlyRadar() // and so does a reload
   await expect(nav.getByRole('button', { name: 'Next stock' })).toBeDisabled()
-  await expect(page.getByRole('table', { name: new RegExp(`^Income statement of ${second}, fiscal years`) })).toBeVisible({ timeout: 30_000 })
+  // The chosen tab lives in the page, so a reload starts again on the price history.
+  await expect(page.getByRole('tab', { name: 'Price history' })).toHaveAttribute('aria-selected', 'true')
 
   await nav.getByRole('link', { name: `Previous stock: ${first}` }).click()
   await expect(page).toHaveURL(new RegExp(`/stocks/${first}$`))
