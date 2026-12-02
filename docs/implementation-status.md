@@ -1,5 +1,11 @@
 # Implementation status
 
+## 2026-12-02 (6): "No rating changes from the source" for European listings (AMIR-64)
+
+* European listings without rating changes say "No rating changes from the source: it lists them almost only for US
+  companies, hardly ever for European listings" (`noRatingChangesMessage`); others keep the general message. Tests:
+  `analyst.test.ts`, e2e `stock-detail.spec.ts`.
+
 ## 2026-12-02 (5): Outlier price targets marked in the rating changes (AMIR-63)
 
 * Each firm's latest price target (last twelve months) outside the source's current consensus range is tagged

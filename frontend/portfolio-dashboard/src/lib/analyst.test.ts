@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ANALYST_HINT, actionLabel, consensusLabel, gradeChange, isEarlierMonth, monthLabel, outlierChanges, ratingShares, targetOutlier } from './analyst'
+import { ANALYST_HINT, actionLabel, consensusLabel, gradeChange, isEarlierMonth, monthLabel, noRatingChangesMessage, outlierChanges, ratingShares, targetOutlier } from './analyst'
 
 describe('analyst labels (AMIR-59)', () => {
   it('words the source\'s codes without changing their meaning', () => {
@@ -66,5 +66,17 @@ describe('outlierChanges (AMIR-63)', () => {
     const noTarget = c('Mizuho', '2026-11-30T12:00:00Z', null)
     const marked = outlierChanges([ubs, glj, gljOld, ubsOld, noTarget], targets, today)
     expect([...marked.entries()]).toEqual([[glj, 'below']])
+  })
+})
+
+describe('noRatingChangesMessage (AMIR-64)', () => {
+  it('says so explicitly for European listings', () => {
+    expect(noRatingChangesMessage('ALV.DE')).toMatch(/^No rating changes from the source: .*European listings/)
+    expect(noRatingChangesMessage('HSBA.L')).toMatch(/^No rating changes from the source/)
+    expect(noRatingChangesMessage('NESN.SW')).toMatch(/^No rating changes from the source/)
+  })
+  it('keeps the general message elsewhere', () => {
+    expect(noRatingChangesMessage('7203.T')).toBe('The source reports no rating changes for this listing.')
+    expect(noRatingChangesMessage('AAPL')).toBe('The source reports no rating changes for this listing.')
   })
 })

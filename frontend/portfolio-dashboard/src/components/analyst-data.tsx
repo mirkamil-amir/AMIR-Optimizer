@@ -3,7 +3,7 @@ import { SearchableTable, type Column } from '@/components/data-table'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   ANALYST_EXPLANATIONS, OUTLIER_LABEL, RATING_LEVELS, actionLabel, consensusLabel, gradeChange, isEarlierMonth, monthLabel,
-  ratingShares, outlierChanges, type TargetOutlier,
+  noRatingChangesMessage, ratingShares, outlierChanges, type TargetOutlier,
 } from '@/lib/analyst'
 import { date, money, num } from '@/lib/format'
 import { useStockAnalyst } from '@/lib/queries'
@@ -175,7 +175,7 @@ function Changes({ a }: { a: StockAnalyst }) {
     <section aria-label="Rating changes" className="border-t pt-3">
       <Heading label="Rating changes" tip={ANALYST_EXPLANATIONS.changes} />
       {a.changes.length === 0 ? (
-        <p className="text-sm text-muted-foreground">The source reports no rating changes for this listing.</p>
+        <p className="text-sm text-muted-foreground">{noRatingChangesMessage(a.symbol)}</p>
       ) : (
         <>
           <SearchableTable label="rating changes" caption="Analyst rating changes" rows={a.changes} columns={columns}

@@ -65,7 +65,7 @@ test('detail panel: large layout, Previous/Next/Close, ranges, description and s
   await expect(dialog.getByText(/not a recommendation by Matrix/)).toBeVisible({ timeout: 30_000 })
   await expect(dialog.getByRole('table', { name: /^Analyst ratings, / })).toBeVisible()
   await expect(dialog.getByRole('region', { name: 'Price targets' })).toContainText('Average')
-  await expect(dialog.getByText('The source reports no rating changes for this listing.')).toBeVisible()
+  await expect(dialog.getByText(/^No rating changes from the source: .*European listings/)).toBeVisible() // AMIR-64
 
   await dialog.getByRole('button', { name: 'Next' }).click()
   await expect(dialog.getByRole('heading', { name: new RegExp(`· ${second.replace('.', '\\.')}$`) })).toBeVisible()
