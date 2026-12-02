@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/common'
 import { CompanyOverview } from '@/components/company-overview'
 import { StockDataCard, type StockDataTab } from '@/components/stock-data-card'
+import { ValuationFacts } from '@/components/valuation-facts'
 import { QuoteProvenance, RefreshQuoteButton } from '@/components/stock-selection'
 import { ChangeText, PriceHistoryCard, WatchToggle } from '@/components/watchlist'
 import { errorMessage } from '@/lib/api'
@@ -157,6 +158,7 @@ function StockDetailBody({ symbol, listItem, markets, position, range, onRangeCh
                 {selection.has(symbol) ? 'Remove from selection' : 'Add to selection'}
               </Button>
             </div>
+            <ValuationFacts symbol={symbol} className="basis-full" />
           </div>
         )}
       </header>
