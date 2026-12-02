@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cellTitle, filledPeriods, financialValue, periodHeader, periodTitle } from './financials'
+import { cellTitle, filledPeriods, financialValue, periodHeader, periodTitle, ROW_EXPLANATIONS } from './financials'
 import type { FinancialRow } from './types'
 
 describe('financials formatting', () => {
@@ -32,5 +32,17 @@ describe('financials formatting', () => {
     expect(cellTitle(row, 0)).toBe('Not meaningful: the denominator is negative.')
     expect(cellTitle(row, 1)).toBe('Not reported by the source for this period.')
     expect(cellTitle(row, 2)).toBeUndefined()
+  })
+})
+
+describe('explanations of the financial companies\' ratios (AMIR-56)', () => {
+  it.each(['rote', 'roa', 'pretaxMargin', 'netInterestShare', 'claimsRevenue', 'expensesRevenue', 'equityAssets', 'payout', 'shareholderReturn',
+    'NetPolicyholderBenefitsAndClaims', 'TotalExpenses'])('%s is explained', (key) => {
+    expect(ROW_EXPLANATIONS[key]).toBeTruthy()
+  })
+
+  it('says the insurance ratios are approximations, not the industry ratios', () => {
+    expect(ROW_EXPLANATIONS.claimsRevenue).toMatch(/approximation, not the loss ratio/)
+    expect(ROW_EXPLANATIONS.expensesRevenue).toMatch(/approximation, not the combined ratio/)
   })
 })

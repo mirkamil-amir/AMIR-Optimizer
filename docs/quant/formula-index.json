@@ -1172,6 +1172,73 @@
       "verified": "2026-11-25"
     },
     {
+      "id": "F-FUN-015",
+      "name": "ROTE and ROA of financials per period (accounting card)",
+      "status": "Correct under documented assumptions",
+      "severity": null,
+      "code": [
+        "src/PortfolioOptimizer.Application/MarketData/FinancialStatements.cs#Ratios"
+      ],
+      "tests": [
+        "FinancialStatementsTests.Bank_Ratios_HandComputed_WithoutDebtEquity",
+        "FinancialStatementsTests.FinancialRatios_NotMeaningful_HaveANote_AndQuartersShowNoPayout"
+      ],
+      "skills": [
+        "market-data-fx"
+      ],
+      "verified": "2026-12-02"
+    },
+    {
+      "id": "F-FUN-016",
+      "name": "Payout ratio and shareholder return of financials (accounting card)",
+      "status": "Correct under documented assumptions",
+      "severity": null,
+      "code": [
+        "src/PortfolioOptimizer.Application/MarketData/FinancialStatements.cs#Ratios"
+      ],
+      "tests": [
+        "FinancialStatementsTests.Bank_Ratios_HandComputed_WithoutDebtEquity",
+        "FinancialStatementsTests.FinancialRatios_NotMeaningful_HaveANote_AndQuartersShowNoPayout"
+      ],
+      "skills": [
+        "market-data-fx"
+      ],
+      "verified": "2026-12-02"
+    },
+    {
+      "id": "F-FUN-017",
+      "name": "Pre-tax margin, equity/assets and net interest share of financials (accounting card)",
+      "status": "Correct under documented assumptions",
+      "severity": null,
+      "code": [
+        "src/PortfolioOptimizer.Application/MarketData/FinancialStatements.cs#Ratios"
+      ],
+      "tests": [
+        "FinancialStatementsTests.Bank_Ratios_HandComputed_WithoutDebtEquity",
+        "FinancialStatementsTests.Insurer_GetsClaimsAndExpensesOverRevenue_NotTheBankRatios"
+      ],
+      "skills": [
+        "market-data-fx"
+      ],
+      "verified": "2026-12-02"
+    },
+    {
+      "id": "F-FUN-018",
+      "name": "Claims and expenses over revenue of insurers (accounting card)",
+      "status": "Correct under documented assumptions",
+      "severity": null,
+      "code": [
+        "src/PortfolioOptimizer.Application/MarketData/FinancialStatements.cs#Ratios"
+      ],
+      "tests": [
+        "FinancialStatementsTests.Insurer_GetsClaimsAndExpensesOverRevenue_NotTheBankRatios"
+      ],
+      "skills": [
+        "market-data-fx"
+      ],
+      "verified": "2026-12-02"
+    },
+    {
       "id": "F-TRD-001",
       "name": "Trade proposal sizing",
       "status": "Verified correct",

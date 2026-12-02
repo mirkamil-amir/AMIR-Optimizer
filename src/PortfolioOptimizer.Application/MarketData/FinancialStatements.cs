@@ -31,6 +31,9 @@ public static class FinancialStatements
 {
     private sealed record Line(string Concept, string Label, string Kind = FinancialRowKind.Amount);
 
+    /// <summary>Policyholder benefits and claims: reported by insurers only, so it tells them apart from banks (AMIR-56).</summary>
+    private const string ClaimsConcept = "NetPolicyholderBenefitsAndClaims";
+
     private static readonly Line[] Income =
     [
         new("TotalRevenue", "Revenue"), new("CostOfRevenue", "Cost of revenue"), new("GrossProfit", "Gross profit"),
@@ -44,6 +47,8 @@ public static class FinancialStatements
     [
         new("TotalRevenue", "Revenue"), new("NetInterestIncome", "Net interest income"), new("NonInterestIncome", "Non-interest income"),
         new("NonInterestExpense", "Non-interest expense"), new("CreditLossesProvision", "Credit-loss provisions"),
+        // Insurers (AMIR-56): the inputs of claims/revenue and expenses/revenue.
+        new(ClaimsConcept, "Policyholder benefits and claims"), new("TotalExpenses", "Total expenses"),
         new("PretaxIncome", "EBT"), new("TaxProvision", "Tax provision"), new("NetIncome", "Net income"),
         new("DilutedEPS", "Diluted EPS", FinancialRowKind.PerShare), new("DilutedAverageShares", "Diluted shares", FinancialRowKind.Shares),
     ];
@@ -128,8 +133,10 @@ public static class FinancialStatements
 
     /// <summary>
     /// Ratios per period: F-FUN-009 margins (gross, EBIT, net, FCF ÷ revenue), F-FUN-010 revenue growth over the year before
-    /// (fiscal years) or the previous quarter (quarters), F-FUN-014 ROE and ROIC of a quarter (not annualised), F-FUN-011 debt/equity, F-FUN-012 current ratio, F-FUN-013 cost/income (financials), and per fiscal year
-    /// ROE (F-FUN-008) and ROIC (F-FUN-004, not for financials).
+    /// (fiscal years) or the previous quarter (quarters), F-FUN-014 ROE and ROIC of a quarter (not annualised), F-FUN-011 debt/equity, F-FUN-012 current ratio, and per fiscal year
+    /// ROE (F-FUN-008) and ROIC (F-FUN-004). Financials (AMIR-56) instead: ROE, F-FUN-015 ROTE and ROA, F-FUN-017 pre-tax
+    /// margin, equity/assets and (banks) net interest share, F-FUN-013 cost/income (banks), F-FUN-018 claims and expenses
+    /// over revenue (insurers), F-FUN-016 payout and shareholder return (fiscal years).
     /// </summary>
     private static List<FinancialRow> Ratios(IReadOnlyList<FactPoint> all, List<FactPoint> own, List<DateOnly> ends, string periodType, bool financial)
     {
@@ -160,9 +167,10 @@ public static class FinancialStatements
             return (latest.Value / prior.Value - 1, null);
         }
 
-        // Profit of the quarter ÷ average capital at the previous quarter end (60–120 days earlier) and this one, or the
-        // quarter-end value alone; EBIT is taxed at the quarter's effective rate, clamped to [0, 1] (0 for a pre-tax loss).
-        (double?, string?) QuarterReturn(DateOnly end, string profitConcept, string capitalConcept, bool taxed, string capitalName)
+        // Profit of the period ÷ average capital at the previous period end (fiscal years 300–430 days earlier, quarters
+        // 60–120 days) and this one, or the period-end value alone; a quarter's own return, not annualised. EBIT is taxed
+        // at the period's effective rate, clamped to [0, 1] (0 for a pre-tax loss).
+        (double?, string?) PeriodReturn(DateOnly end, string profitConcept, string capitalConcept, bool taxed, string capitalName)
         {
             var profit = Get(profitConcept, end);
             var close = Get(capitalConcept, end);
@@ -176,11 +184,26 @@ public static class FinancialStatements
                 if (pretax is null || tax is null) return (null, "Pre-tax income or tax provision is not reported, so the tax rate is unknown.");
                 rate = pretax.Value <= 0 ? 0 : Math.Clamp(tax.Value / pretax.Value, 0, 1);
             }
-            var open = own.Where(f => f.Concept == capitalConcept && end.DayNumber - f.PeriodEnd.DayNumber >= 60 && end.DayNumber - f.PeriodEnd.DayNumber <= 120)
+            var (min, max) = annual ? (FundamentalMetrics.MinYearGapDays, FundamentalMetrics.MaxYearGapDays) : (60, 120);
+            var open = own.Where(f => f.Concept == capitalConcept && end.DayNumber - f.PeriodEnd.DayNumber >= min && end.DayNumber - f.PeriodEnd.DayNumber <= max)
                 .OrderBy(f => f.PeriodEnd).LastOrDefault();
             var average = open is not null && open.Currency == close.Currency ? (open.Value + close.Value) / 2 : close.Value;
             if (average <= 0) return (null, $"{capitalName} is zero or negative.");
             return (profit.Value * (1 - rate) / average, null);
+        }
+
+        // Cash paid to shareholders in the fiscal year ÷ net income attributable to them (F-FUN-016); the source reports
+        // dividends and buybacks as cash outflows (negative), so their amounts are added up.
+        (double?, string?) Payout(DateOnly end, bool buybacks)
+        {
+            var income = Get("NetIncomeCommonStockholders", end);
+            var dividends = Get("CashDividendsPaid", end);
+            var repurchases = buybacks ? Get("RepurchaseOfCapitalStock", end) : null;
+            if (income is null || dividends is null || (buybacks && repurchases is null)) return (null, null);
+            if (dividends.Currency != income.Currency || (repurchases is not null && repurchases.Currency != income.Currency))
+                return (null, "The inputs are reported in different currencies.");
+            if (income.Value <= 0) return (null, "Not meaningful: net income is zero or negative.");
+            return ((Math.Abs(dividends.Value) + Math.Abs(repurchases?.Value ?? 0)) / income.Value, null);
         }
 
         FinancialRow? Row(string key, string label, Func<DateOnly, (double?, string?)> f, string kind = FinancialRowKind.Ratio)
@@ -200,31 +223,53 @@ public static class FinancialStatements
             : new List<FinancialRow?> { Row("revenueGrowthQoq", "Revenue growth", e => Growth(e, 60, 120, "of the previous quarter")) };
         if (financial)
         {
-            rows.Add(Row("costIncome", "Cost/income", e => Divide("NonInterestExpense", "OperatingRevenue", e)));
+            // Banks, insurers and exchanges (AMIR-56): returns on equity, tangible equity and assets, margins, capital and
+            // payouts; an insurer (reports policyholder claims) gets claims and expenses over revenue, a bank cost/income and
+            // its interest share. Debt/equity is left out – debt is their raw material, so it says little about risk.
+            var insurer = all.Any(f => f.Concept == ClaimsConcept);
+            rows.Add(annual
+                ? Row("roe", "ROE", e => FundamentalMetrics.RoeAt(all, e) is { } m ? (m.Value, m.Limitation) : (null, null))
+                : Row("roeQuarter", "ROE", e => PeriodReturn(e, "NetIncome", "StockholdersEquity", taxed: false, "Shareholders' equity")));
+            rows.Add(Row("rote", "ROTE", e => PeriodReturn(e, "NetIncomeCommonStockholders", "TangibleBookValue", taxed: false, "Tangible book value")));
+            rows.Add(Row("roa", "ROA", e => PeriodReturn(e, "NetIncome", "TotalAssets", taxed: false, "Total assets")));
+            rows.Add(Row("pretaxMargin", "Pre-tax margin", e => Divide("PretaxIncome", "TotalRevenue", e)));
             rows.Add(Row("netMargin", "Net margin", e => Divide("NetIncome", "TotalRevenue", e)));
+            if (insurer)
+            {
+                rows.Add(Row("claimsRevenue", "Claims/revenue", e => Divide(ClaimsConcept, "TotalRevenue", e)));
+                rows.Add(Row("expensesRevenue", "Expenses/revenue", e => Divide("TotalExpenses", "TotalRevenue", e)));
+            }
+            else
+            {
+                rows.Add(Row("costIncome", "Cost/income", e => Divide("NonInterestExpense", "OperatingRevenue", e)));
+                rows.Add(Row("netInterestShare", "Net interest share", e => Divide("NetInterestIncome", "TotalRevenue", e)));
+            }
+            rows.Add(Row("equityAssets", "Equity/assets", e => Divide("StockholdersEquity", "TotalAssets", e)));
+            // Dividends are paid once or twice a year, so a quarter's payout says little: fiscal years only.
+            if (annual)
+            {
+                rows.Add(Row("payout", "Payout ratio", e => Payout(e, buybacks: false)));
+                rows.Add(Row("shareholderReturn", "Shareholder return", e => Payout(e, buybacks: true)));
+            }
+            return rows.OfType<FinancialRow>().ToList();
         }
-        else
-        {
-            rows.Add(Row("grossMargin", "Gross margin", e => Divide("GrossProfit", "TotalRevenue", e)));
+        rows.Add(Row("grossMargin", "Gross margin", e => Divide("GrossProfit", "TotalRevenue", e)));
             rows.Add(Row("ebitMargin", "EBIT margin", e => Divide("EBIT", "TotalRevenue", e)));
             rows.Add(Row("netMargin", "Net margin", e => Divide("NetIncome", "TotalRevenue", e)));
             rows.Add(Row("fcfMargin", "FCF margin", e => Divide("FreeCashFlow", "TotalRevenue", e)));
-        }
         if (annual)
         {
             rows.Add(Row("roe", "ROE", e => FundamentalMetrics.RoeAt(all, e) is { } m ? (m.Value, m.Limitation) : (null, null)));
-            if (!financial)
-                rows.Add(Row("roic", "ROIC", e => FundamentalMetrics.RoicAt(all, e) is { } m ? (m.Value, m.Limitation) : (null, null)));
+            rows.Add(Row("roic", "ROIC", e => FundamentalMetrics.RoicAt(all, e) is { } m ? (m.Value, m.Limitation) : (null, null)));
         }
         else
         {
             // F-FUN-014: the quarter's own return, not annualised (annual figures are in the Years view).
-            rows.Add(Row("roeQuarter", "ROE", e => QuarterReturn(e, "NetIncome", "StockholdersEquity", taxed: false, "Shareholders' equity")));
-            if (!financial)
-                rows.Add(Row("roicQuarter", "ROIC", e => QuarterReturn(e, "EBIT", "InvestedCapital", taxed: true, "Invested capital")));
+            rows.Add(Row("roeQuarter", "ROE", e => PeriodReturn(e, "NetIncome", "StockholdersEquity", taxed: false, "Shareholders' equity")));
+            rows.Add(Row("roicQuarter", "ROIC", e => PeriodReturn(e, "EBIT", "InvestedCapital", taxed: true, "Invested capital")));
         }
         rows.Add(Row("debtEquity", "Debt/equity", e => Divide("TotalDebt", "StockholdersEquity", e), FinancialRowKind.Multiple));
-        if (!financial) rows.Add(Row("currentRatio", "Current ratio", e => Divide("CurrentAssets", "CurrentLiabilities", e), FinancialRowKind.Multiple));
+        rows.Add(Row("currentRatio", "Current ratio", e => Divide("CurrentAssets", "CurrentLiabilities", e), FinancialRowKind.Multiple));
         return rows.OfType<FinancialRow>().ToList();
     }
 }

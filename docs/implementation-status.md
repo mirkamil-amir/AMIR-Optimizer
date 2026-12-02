@@ -396,6 +396,9 @@
   span on hover, "too short" below 61 prices). See market-data.md › Company figures.
 * Stock list "Sector/Industry" column right after Company (2026-11-23): the GICS-style sector with the source's own
   industry under it (e.g. Information Technology / Semiconductors); the Company cell shows only the name.
+* Ratios for banks and insurers (2026-12-02, AMIR-56): ROTE, ROA, pre-tax margin, equity/assets, payout and shareholder
+  return for every financial company; net interest share for banks; claims/revenue and expenses/revenue (approximations)
+  for insurers; no debt/equity for financials. Allianz: 4 → 11 rows. See market-data.md › Company figures.
 * Accounting card on the stock page opened from Radar (2026-11-25, AMIR-42): the same card and draggable edge as in the
   stock-detail panel, beside the price history; overview and news below.
 * Accounting card in the stock-detail panel (2026-11-25, AMIR-41): beside the price history, years or quarters of income
