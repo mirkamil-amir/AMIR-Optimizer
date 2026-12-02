@@ -21,6 +21,7 @@ import { indexName, sectorAndIndices } from '@/lib/markets'
 import { fitColumns } from '@/lib/column-fit'
 import { useElementWidth } from '@/lib/use-element-width'
 import { cn } from '@/lib/utils'
+import { useStockLink } from '@/lib/stock-link'
 
 const listRanges: HistoryRange[] = ['1M', '3M', '6M', '1Y', '5Y']
 
@@ -131,6 +132,7 @@ function WatchList({ items, range, note }: { items: WatchlistItem[]; range: Hist
 }
 
 function WatchRow({ item, range, handle, layout }: { item: WatchlistItem; range: HistoryRange; handle: ReactNode; layout: WatchLayout }) {
+  const stockLink = useStockLink()
   const s = item.stock
   const remove = useRemoveFromWatchlist()
   const navigate = useNavigate()
@@ -150,7 +152,8 @@ function WatchRow({ item, range, handle, layout }: { item: WatchlistItem; range:
   const openDetail = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement
     if (!e.currentTarget.contains(target) || target.closest('a, button, input, [role="button"]')) return
-    navigate(`/stocks/${encodeURIComponent(s.symbol)}`)
+    const link = stockLink(s.symbol)
+    navigate(link.to, { state: link.state })
   }
   const { stacked } = layout
 
@@ -179,12 +182,14 @@ function WatchRow({ item, range, handle, layout }: { item: WatchlistItem; range:
         : 'col-span-full grid grid-cols-subgrid items-center px-3'}>
         {handle}
         <div className="min-w-0">
-          {/* Symbol and name on one line; a long name is cut with "…" instead of running into the price. */}
+          {/* Company name (bold, the link) before the ticker on one line (AMIR-57); a long name is cut with "…" so the
+              ticker and the price stay visible. Without a stored name the ticker is the link. */}
           <div className="flex min-w-0 items-baseline gap-2">
-            <Link to={`/stocks/${encodeURIComponent(s.symbol)}`} className="shrink-0 font-medium hover:underline">
-              {s.symbol}
+            <Link {...stockLink(s.symbol)} className="min-w-0 truncate font-semibold hover:underline" title={s.name ?? undefined}
+              aria-label={s.name ? `${s.name} (${s.symbol})` : s.symbol}>
+              {s.name ?? s.symbol}
             </Link>
-            <span className="min-w-0 truncate text-sm text-muted-foreground" title={s.name ?? undefined}>{s.name ?? ''}</span>
+            {s.name && <span className="shrink-0 text-sm text-muted-foreground">{s.symbol}</span>}
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             <span>{[s.exchange, s.currency].filter(Boolean).join(' · ')}</span>

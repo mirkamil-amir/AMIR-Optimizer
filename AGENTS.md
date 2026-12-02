@@ -179,6 +179,8 @@ approval is per change).
 
 * Repo in iCloud-synced `~/Desktop`: `node_modules` is a symlink to `node_modules.nosync`; after `npm ci` restore it
   (docs/testing.md). Prefer `./node_modules/.bin/<tool>` over `npx`. Use `git grep` – `grep -r` over `bin/obj` can hang.
+  iCloud can also leave byte-identical untracked copies ("PilotEngine 2.cs") after branch switches; they break the build
+  with duplicate types (CS0101) – compare with the original (`cmp`) and move them out, never commit them.
 * FX history arrives through `FxDownloader` (2-year chunks, background, contiguous per currency – D-35); never store FX rates
   that leave a hole, since coverage is judged by first/last date. ML panels use only the benchmark's stored span.
 * A local API on :5080 blocks the container API; the Vite dev server proxies to whichever owns :5080.

@@ -23,7 +23,7 @@ test('watchlist: add, inspect history and news, persist across sign-in, remove',
   await page.getByLabel('Search stocks to add').fill('Apple')
   await page.getByRole('listitem').filter({ hasText: 'AAPL' }).getByRole('button', { name: 'Add' }).click()
   await expect(page.getByText('AAPL added to your watchlist')).toBeVisible()
-  const row = page.getByRole('link', { name: 'AAPL', exact: true })
+  const row = page.getByRole('link', { name: /\(AAPL\)$/ })
   await expect(row).toBeVisible()
   await expect(page.getByText(/of 100 slots used/)).toBeVisible()
 
@@ -56,7 +56,7 @@ test('watchlist: add, inspect history and news, persist across sign-in, remove',
   await signOut(page)
   await signIn(page, email, strongPassword)
   await page.goto('/watchlist')
-  await expect(page.getByRole('link', { name: 'AAPL', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: /\(AAPL\)$/ })).toBeVisible()
 
   await page.getByRole('button', { name: 'Remove AAPL from watchlist' }).click()
   await expect(page.getByText('Your watchlist is empty')).toBeVisible()
@@ -84,6 +84,14 @@ test('watchlist: a row opens the stock; previous/next step through the watchlist
   // A click on the row itself (its exchange/currency line) opens the stock page.
   await page.getByTestId(`watch-row-${first}`).getByText(/ · USD$/).first().click()
   await expect(page).toHaveURL(new RegExp(`/stocks/${first}$`))
+  // Opened from Radar, only Radar is highlighted – not View and its Forge section (AMIR-55, D-69).
+  const primary = page.getByRole('navigation', { name: 'Primary' })
+  const onlyRadar = async () => {
+    await expect(primary.getByRole('link', { name: 'Radar' })).toHaveAttribute('aria-current', 'true')
+    await expect(primary.getByRole('link', { name: 'View' })).not.toHaveAttribute('aria-current')
+    await expect(page.getByRole('navigation', { name: 'View sections' }).first().locator('[aria-current]')).toHaveCount(0)
+  }
+  await onlyRadar()
   const nav = page.getByRole('navigation', { name: 'Watchlist navigation' })
   await expect(nav.getByText('1 of 2')).toBeVisible()
   await expect(nav.getByRole('button', { name: 'Previous stock' })).toBeDisabled()
@@ -100,6 +108,9 @@ test('watchlist: a row opens the stock; previous/next step through the watchlist
   await expect(page).toHaveURL(new RegExp(`/stocks/${second}$`))
   await expect(page.getByRole('heading', { name: new RegExp(`^${second} ·`) })).toBeVisible()
   await expect(nav.getByText('2 of 2')).toBeVisible()
+  await onlyRadar() // stepping keeps the area
+  await page.reload()
+  await onlyRadar() // and so does a reload
   await expect(nav.getByRole('button', { name: 'Next stock' })).toBeDisabled()
   await expect(page.getByRole('table', { name: new RegExp(`^Income statement of ${second}, fiscal years`) })).toBeVisible({ timeout: 30_000 })
 

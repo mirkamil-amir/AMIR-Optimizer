@@ -14,6 +14,17 @@ changes are events stored once. Daily refresh on the company-figure worker, one 
 reads them, and the tab is named "Analyst data" (a description, not an advisor). The source is unofficial (session
 cookie and crumb) and may break; failures keep the earlier data with a note. See market-data.md › Analyst data.
 
+## D-69 A stock page highlights the area it was opened from (2026-12-02)
+**Context:** a stock page (`/stocks/:symbol`) opened from Radar lit up View and Forge (D-29: the most specific prefix of
+the address wins). The owner found that misleading – it suggested the watchlist's stocks belong to View and Forge – and
+wants only Radar highlighted.
+**Decision:** links to a stock page carry the area they were opened from in the router state (`useStockLink`,
+`NavOriginState.navFrom`); top bar and sidebar highlight that area (`navPath` in `lib/navigation.ts`). Radar, Wire, a
+portfolio and Forge's stock list each keep their own highlight; links on the stock page (watchlist stepper) keep the
+original area; a reload keeps it (the browser stores the state with the history entry). **Consequences:** no URL changed;
+a stock page opened directly (typed, bookmarked, a new tab) has no origin and stays with Forge's stock list, its address.
+Supersedes the stock-page consequence of D-29.
+
 ## D-68 Matrix Pilot: fallback models, one model per decision (2026-11-20)
 **Context:** on Gemini's free tier 18 of 20 cycles (2026-11-13 – 11-19) failed: HTTP 503 (overload), 429 (quota) and
 answers cut off because thinking used up the output limit; retries waited only 0.5 s and 1 s. The owner wants to use
@@ -552,7 +563,7 @@ Optimize (optimize, history incl. reality checks), Test & compare (backtest, str
 Paper portfolio – and, for administrators only, the unchanged Administration group with Admin settings. One typed
 model (`lib/navigation.ts`) drives both bars and the active state (most specific prefix wins). **Consequences:** no URL
 changed; Optimizer links to the overview from other areas and does nothing inside its own workspace, so an open section
-keeps its inputs; stock pages (`/stocks/:symbol`) count as Optimizer even when opened from the watchlist; the
+keeps its inputs; stock pages (`/stocks/:symbol`) count as Optimizer even when opened from the watchlist (changed by D-69: they highlight the area they were opened from); the
 administration area has no primary item. Visibility stays cosmetic – the API enforces the `Administrator` policy.
 
 ## D-30 Data-provider names are shown to administrators only (2026-10-16)

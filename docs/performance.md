@@ -277,7 +277,9 @@ limits (#22, AMIR-48).
     sizing (.NET 9+). No leak signal; not changed.
 17. **Measured (AMIR-52):** API restart to `/health/ready` 2.1–2.7 s (8.4 s before AMIR-43).
 18. **Measured (AMIR-52):** 12 old worktrees of merged branches 2.9 GB (all clean), Podman images 7.2 GB of which 6.9 GB
-    unused, VM disk file 22 GB, `node_modules` 420 MB. Removing worktrees and unused images needs the owner's yes.
+    unused, VM disk file 22 GB, `node_modules` 420 MB. **Done (2026-12-01, owner's yes):** the 12 worktrees and 63 untagged
+    image layers removed (images 7.2 → 3.1 GB), `fstrim` – Mac free space 13 → 26 GB. Branch switches in the iCloud folder
+    can leave byte-identical "… 2.cs" copies that break the build; check `git status` for them (AMIR-54).
 
 **Low value / later**
 

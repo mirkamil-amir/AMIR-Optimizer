@@ -18,6 +18,7 @@ import { stockPosition } from '@/lib/stock-navigation'
 import { useChartHeight } from '@/lib/use-chart-height'
 import type { HistoryRange, Market, StockListItem } from '@/lib/types'
 import { MatrixLoader } from '@/components/matrix-loader'
+import { useStockLink } from '@/lib/stock-link'
 
 /**
  * Large stock-detail panel opened from the stock list (about two thirds of the screen on desktop, full screen on
@@ -193,6 +194,7 @@ function KeyFacts({ symbol, s, d, markets }: {
   d: ReturnType<typeof useStock>['data']
   markets: Market[] | undefined
 }) {
+  const stockLink = useStockLink()
   if (!s) return <Skeleton className="h-64 w-full rounded-xl" />
   const indexName = (code: string) => markets?.flatMap((m) => m.indices).find((i) => i.code === code)?.name ?? code
   return (
@@ -212,7 +214,7 @@ function KeyFacts({ symbol, s, d, markets }: {
         <Badge variant="outline" className="border-warn/50 text-warn">Fewer than 61 daily prices – excluded from analyses</Badge>
       )}
       {d?.metadataSource && <p className="text-xs text-muted-foreground">Classification source: {d.metadataSource}.</p>}
-      <Button size="sm" variant="ghost" className="-ml-2" render={<Link to={`/stocks/${encodeURIComponent(symbol)}`} />}>
+      <Button size="sm" variant="ghost" className="-ml-2" render={<Link {...stockLink(symbol)} />}>
         Open full page 
       </Button>
     </aside>

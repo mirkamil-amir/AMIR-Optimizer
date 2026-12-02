@@ -921,7 +921,7 @@ Net income includes minority interests as reported by the source.
 
 Gross, EBIT, net and FCF margin of each fiscal year or quarter: $m = X_p / R_p$ with $X$ = gross profit, EBIT, net
 income or free cash flow and $R$ = revenue of the same period. Null with a note when an input is missing, the two are
-reported in different currencies, or $R_p \le 0$. Banks and insurers: net margin only (with cost/income, F-FUN-013).
+reported in different currencies, or $R_p \le 0$. Banks and insurers: net and pre-tax margin only (F-FUN-017), with their own ratios (F-FUN-013, 015–018).
 
 ### F-FUN-010 · Revenue growth per period (accounting card)
 
@@ -966,7 +966,7 @@ reason when capital ≤ 0, the tax inputs are missing or the currencies differ. 
 | Verified | 2026-11-25 |
 
 $D/E = \text{total debt}_p / \text{shareholders' equity}_p$ at the period end, shown as a multiple ("0.5×"). Null with a
-note when equity ≤ 0. Total debt as reported (may include leases).
+note when equity ≤ 0. Total debt as reported (may include leases). Not shown for banks and insurers since AMIR-56 (borrowing is their raw material; equity/assets instead, F-FUN-017).
 
 ### F-FUN-012 · Current ratio per period (accounting card)
 
@@ -992,8 +992,74 @@ Not shown for banks and insurers (their balance sheets are not split into curren
 | Verified | 2026-11-25 |
 
 $\text{non-interest expense}_p / \text{operating revenue}_p$ for Financials-sector companies; null when operating
-revenue ≤ 0 or not reported (usual for insurers). Per fiscal year the card also shows ROE (F-FUN-008, `RoeAt`) and, for
+revenue ≤ 0 or not reported. Banks only since AMIR-56: insurers (policyholder claims reported) get claims/revenue and expenses/revenue instead (F-FUN-018). Per fiscal year the card also shows ROE (F-FUN-008, `RoeAt`) and, for
 non-financials, ROIC (F-FUN-004, `RoicAt`) of every year, with the same formulas as the stock list.
+
+### F-FUN-015 · ROTE and ROA of financials per period (accounting card)
+
+| Field | Value |
+|---|---|
+| Status | Correct under documented assumptions |
+| Code | `src/PortfolioOptimizer.Application/MarketData/FinancialStatements.cs#Ratios` |
+| Tests | `FinancialStatementsTests.Bank_Ratios_HandComputed_WithoutDebtEquity`; `FinancialStatementsTests.FinancialRatios_NotMeaningful_HaveANote_AndQuartersShowNoPayout` |
+| Skills | market-data-fx |
+| Verified | 2026-12-02 |
+
+For Financials-sector companies (AMIR-56): $\text{ROTE}_p = \text{net income to common shareholders}_p / \overline{TBV}$ and
+$\text{ROA}_p = \text{net income}_p / \overline{A}$, with $\overline{X}$ = mean of the previous period end (fiscal years
+300–430 days earlier, quarters 60–120 days) and this one, or the period-end value alone – the averaging of F-FUN-008/014.
+TBV = tangible book value (equity without goodwill and other intangibles), $A$ = total assets. Quarters: the quarter's own
+return, not annualised. Null with the reason when the average capital ≤ 0; null when an input is missing or the currencies
+differ. ROTE uses income to common shareholders because tangible book value belongs to them; ROA uses net income as
+reported (incl. minority interests), like ROE.
+
+### F-FUN-016 · Payout ratio and shareholder return of financials (accounting card)
+
+| Field | Value |
+|---|---|
+| Status | Correct under documented assumptions |
+| Code | `src/PortfolioOptimizer.Application/MarketData/FinancialStatements.cs#Ratios` |
+| Tests | `FinancialStatementsTests.Bank_Ratios_HandComputed_WithoutDebtEquity`; `FinancialStatementsTests.FinancialRatios_NotMeaningful_HaveANote_AndQuartersShowNoPayout` |
+| Skills | market-data-fx |
+| Verified | 2026-12-02 |
+
+Fiscal years only: $\text{payout}_y = |D_y| / NI^{c}_y$ and $\text{shareholder return}_y = (|D_y| + |B_y|) / NI^{c}_y$ with
+$D$ = dividends paid and $B$ = share buybacks from the cash-flow statement (reported as outflows, i.e. negative – the
+absolute amounts are used) and $NI^c$ = net income to common shareholders. Null with a note when $NI^c \le 0$; shareholder
+return null when no buybacks are reported for the year. Cash paid in a year against that year's income (dividends usually
+relate to the previous year's profit). Quarters show neither: dividends are paid once or twice a year.
+
+### F-FUN-017 · Pre-tax margin, equity/assets and net interest share of financials (accounting card)
+
+| Field | Value |
+|---|---|
+| Status | Correct under documented assumptions |
+| Code | `src/PortfolioOptimizer.Application/MarketData/FinancialStatements.cs#Ratios` |
+| Tests | `FinancialStatementsTests.Bank_Ratios_HandComputed_WithoutDebtEquity`; `FinancialStatementsTests.Insurer_GetsClaimsAndExpensesOverRevenue_NotTheBankRatios` |
+| Skills | market-data-fx |
+| Verified | 2026-12-02 |
+
+Per period: pre-tax margin = pre-tax income ÷ revenue; equity/assets = shareholders' equity ÷ total assets at the period
+end (a simple capital buffer, not a regulatory ratio such as CET1 or Solvency II, which the source does not provide);
+banks only (no policyholder claims reported): net interest share = net interest income ÷ revenue. Null when the
+denominator ≤ 0, an input is missing or the currencies differ. Debt/equity (F-FUN-011) is not shown for financials.
+
+### F-FUN-018 · Claims and expenses over revenue of insurers (accounting card)
+
+| Field | Value |
+|---|---|
+| Status | Correct under documented assumptions |
+| Code | `src/PortfolioOptimizer.Application/MarketData/FinancialStatements.cs#Ratios` |
+| Tests | `FinancialStatementsTests.Insurer_GetsClaimsAndExpensesOverRevenue_NotTheBankRatios` |
+| Skills | market-data-fx |
+| Verified | 2026-12-02 |
+
+For Financials-sector companies that report policyholder benefits and claims in any period (insurers; no bank in the
+catalogue reports it – 90 of 367 financials did on 2026-12-02): claims/revenue = net policyholder benefits and claims ÷
+revenue and expenses/revenue = total expenses ÷ revenue, per period. **Approximations, not the industry ratios:** the loss
+and combined ratio divide by earned premiums, which the source does not provide; revenue also contains investment income,
+so both read lower than the official ratios, and changes in accounting (IFRS 17 from 2023) shift them. Insurers get no
+cost/income or net interest share (their net interest income may be negative).
 
 ---
 

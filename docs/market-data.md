@@ -407,9 +407,13 @@ allows and always in Full screen), served by `GET /api/v1/stocks/fundamentals?sy
   Ratios, plus the latest valuation figures (market cap, EV, P/E, forward P/E – analyst estimates –, P/B, P/S,
   EV/EBITDA) with their date. Amounts stay in the company's reporting currency (no conversion: rates of different years
   would mix); a figure reported in another currency than its row is shown as "—" with the reason. Reported rows are as
-  published; rows never reported are left out; ratios (F-FUN-009..013, per-year ROE/ROIC) are null with the reason on
-  hover. Financials get bank lines (net interest income, non-interest expense, credit-loss provisions) and cost/income
-  instead of gross/EBIT margins, ROIC and the current ratio. One "Revenue growth" row: against the year before in
+  published; rows never reported are left out; ratios (F-FUN-009..018, per-year ROE/ROIC) are null with the reason on
+  hover. Financials get bank lines (net interest income, non-interest expense, credit-loss provisions; insurers:
+  policyholder benefits and claims, total expenses) and their own ratios instead of gross/EBIT/FCF margins, ROIC, debt/equity
+  and the current ratio (AMIR-56): ROE, ROTE, ROA, pre-tax and net margin, equity/assets, payout and shareholder return
+  (fiscal years only); banks also cost/income and net interest share; insurers – recognised by reporting policyholder
+  claims – claims/revenue and expenses/revenue, approximations because the source has no earned premiums (no loss or
+  combined ratio, no CET1 or Solvency II ratio). One "Revenue growth" row: against the year before in
   the Years view, against the previous quarter in the Quarters view (seasonal swings included). ROE and ROIC
   in the Quarters view are the quarter's own return, not annualised (F-FUN-014). Period columns empty in the chosen statement are hidden. Pending figures are asked for again every 2 s.
 * **Stock card (AMIR-59, owner 2026-12-02):** price history, accounting and analyst data are one card with a tab bar on

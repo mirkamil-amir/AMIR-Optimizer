@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  adminSection, optimizerSections, PILOT_SECTIONS, pilotPath, primaryForPath, primaryNav, sidebarEntryForPath, sidebarSections,
+  adminSection, navPath, optimizerSections, PILOT_SECTIONS, pilotPath, primaryForPath, primaryNav, sidebarEntryForPath, sidebarSections,
 } from './navigation'
 
 const sidebarPaths = (admin: boolean) => sidebarSections(admin).flatMap((s) => s.items.map((i) => i.to))
@@ -97,5 +97,37 @@ describe('Pilot in View (D-67)', () => {
     ])
     // Without a portfolio in the URL the sub-tab opens the current portfolio (resolved by the page, like View).
     expect(pilotPath('decisions')).toBe('/pilot/decisions')
+  })
+})
+
+describe('stock pages highlight the area they were opened from (AMIR-55)', () => {
+  const from = (navFrom: string) => ({ navFrom })
+
+  it('opened from Radar: only Radar is highlighted, no View sidebar entry', () => {
+    const path = navPath('/stocks/ALV.DE', from('/watchlist'))
+    expect(primaryForPath(path)?.label).toBe('Radar')
+    expect(sidebarEntryForPath(path, false)).toBeUndefined()
+  })
+
+  it.each([
+    ['/news', 'Wire', undefined], ['/stocks', 'View', '/stocks'], ['/portfolios/p1/holdings', 'View', '/'],
+  ])('opened from %s: %s', (origin, primary, sidebar) => {
+    const path = navPath('/stocks/MSFT', from(origin))
+    expect(primaryForPath(path)?.label).toBe(primary)
+    expect(sidebarEntryForPath(path, false)?.to).toBe(sidebar)
+  })
+
+  it('opened directly (no state) it stays with Forge\'s stock list', () => {
+    expect(navPath('/stocks/MSFT', null)).toBe('/stocks/MSFT')
+    expect(navPath('/stocks/MSFT', undefined)).toBe('/stocks/MSFT')
+    expect(sidebarEntryForPath(navPath('/stocks/MSFT', null), false)?.label).toBe('Forge')
+  })
+
+  it('ignores the origin on other pages and invalid origins', () => {
+    expect(navPath('/watchlist', from('/news'))).toBe('/watchlist')
+    expect(navPath('/stocks', from('/news'))).toBe('/stocks')
+    expect(navPath('/stocks/MSFT', from('https://example.test'))).toBe('/stocks/MSFT')
+    expect(navPath('/stocks/MSFT', from('/stocks/AAPL'))).toBe('/stocks/MSFT')
+    expect(navPath('/stocks/MSFT', { navFrom: 42 })).toBe('/stocks/MSFT')
   })
 })
