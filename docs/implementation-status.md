@@ -3,7 +3,7 @@
 ## 2026-12-02 (2): Valuation figures beside the price (AMIR-60)
 
 * Market cap, EV, P/E, forward P/E, P/B, P/S and EV/EBITDA moved from the bottom of the Accounting panel to their own
-  line in the price card (stock page) and below the key facts (stock-detail panel), larger labels and bold values (`ValuationFacts`); nothing shown for ETFs,
+  line right under the price (stock page price card, stock-detail panel header), larger labels and bold values (`ValuationFacts`); nothing shown for ETFs,
   indices or before the figures arrive. Tests: `valuation-facts.test.tsx`, `accounting-card.test.tsx`.
 
 ## 2026-12-02: One stock card with price history, accounting and analyst data (AMIR-59, D-70)

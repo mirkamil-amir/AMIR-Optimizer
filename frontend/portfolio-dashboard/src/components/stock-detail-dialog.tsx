@@ -157,6 +157,7 @@ function StockDetailBody({ symbol, listItem, markets, position, range, onRangeCh
                 {selection.has(symbol) ? 'Remove from selection' : 'Add to selection'}
               </Button>
             </div>
+            <ValuationFacts symbol={symbol} className="basis-full" />
           </div>
         )}
       </header>
@@ -209,7 +210,6 @@ function KeyFacts({ symbol, s, d, markets }: {
         <Fact label="Stored history" value={s.observations > 0 ? `${num(s.observations, 0)} days (${date(s.firstDate)} – ${date(s.lastDate)})` : 'None yet'} />
         {d && s.observations > 0 && <Fact label="Price basis" value={d.hasAdjustedCloses ? 'Adjusted closes (splits and dividends)' : 'Raw closes only'} />}
       </dl>
-      <ValuationFacts symbol={symbol} />
       {s.observations > 0 && s.observations < 61 && (
         <Badge variant="outline" className="border-warn/50 text-warn">Fewer than 61 daily prices – excluded from analyses</Badge>
       )}
