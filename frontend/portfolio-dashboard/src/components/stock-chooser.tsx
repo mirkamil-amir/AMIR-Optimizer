@@ -189,34 +189,40 @@ export function StockChooser({ trayActions, priceCurrency, onPriceCurrencyChange
             aria-label={`Select ${s.symbol}`}
           />
         ),
-        // Pinned with the ticker while the list scrolls sideways (opaque surface, so scrolled cells never show through).
+        // Pinned with the company name while the list scrolls sideways (opaque surface, so scrolled cells never show through).
         className: STICKY_SELECT,
       },
     },
     {
-      priority: 1, minWidth: 96,
+      // Company first and in bold, pinned with the checkbox while the list scrolls sideways (AMIR-58); a name the
+      // source does not have shows the ticker instead.
+      priority: 1, minWidth: 176,
       column: {
-        key: 'symbol',
-        header: 'Ticker',
-        className: STICKY_TICKER,
+        key: 'name',
+        header: 'Company',
+        className: STICKY_COMPANY,
         cell: (s) => (
           <div>
-            <div className="font-semibold">{s.symbol}</div>
-            {/* The name sits here whenever the Company column does not fit. */}
-            {!shown(full).has('name') && <div className="max-w-[4.5rem] truncate text-[11px] text-foreground sm:max-w-28">{s.name}</div>}
-            <div className="text-[11px] text-muted-foreground">{s.exchange ?? '—'}</div>
+            <div className="line-clamp-2 whitespace-normal font-semibold" title={s.name ?? undefined}>{s.name ?? s.symbol}</div>
+            {/* Ticker and exchange sit here whenever the Ticker column does not fit. */}
+            {!shown(full).has('symbol') && (
+              <div className="truncate text-[11px] text-muted-foreground">{[s.symbol, s.exchange].filter(Boolean).join(' · ')}</div>
+            )}
           </div>
         ),
       },
     },
     {
-      priority: 3, minWidth: 168,
+      priority: 3, minWidth: 88,
       column: {
-        key: 'name',
-        header: 'Company',
-        className: 'min-w-[10rem]',
+        key: 'symbol',
+        header: 'Ticker',
+        className: 'min-w-[5.5rem]',
         cell: (s) => (
-          <div className="max-w-[22rem] whitespace-normal">{s.name ?? '—'}</div>
+          <div>
+            <div>{s.symbol}</div>
+            <div className="text-[11px] text-muted-foreground">{s.exchange ?? '—'}</div>
+          </div>
         ),
       },
     },
@@ -540,7 +546,7 @@ const MIN_ANALYSIS_PRICES = 61
 // opaque background (the header's with its row tint) and a divider, so the columns sliding underneath stay hidden.
 const STICKY_BG = '[[data-scrolled-x=true]_&]:bg-popover [[data-scrolled-x=true]_&]:[&:is(th)]:bg-[color-mix(in_oklch,var(--muted)_40%,var(--popover))]'
 const STICKY_SELECT = `sticky left-0 z-[1] w-9 min-w-9 px-1.5 sm:w-10 sm:min-w-10 sm:px-2 ${STICKY_BG}`
-const STICKY_TICKER = `sticky left-9 z-[1] w-20 min-w-20 px-1.5 [[data-scrolled-x=true]_&]:shadow-[1px_0_0_var(--border)] sm:left-10 sm:w-28 sm:min-w-28 sm:px-2 ${STICKY_BG}`
+const STICKY_COMPANY = `sticky left-9 z-[1] w-32 min-w-32 px-1.5 [[data-scrolled-x=true]_&]:shadow-[1px_0_0_var(--border)] sm:left-10 sm:w-44 sm:min-w-44 sm:px-2 ${STICKY_BG}`
 // Phones: a little less padding in the price columns, so both prices fit next to the ticker.
 const PHONE_PAD = 'px-1.5 sm:px-2'
 // Chart columns: at least wide enough for the change and a readable line; the line stretches with the column.
