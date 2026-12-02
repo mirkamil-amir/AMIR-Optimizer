@@ -1,3 +1,4 @@
+import { countryOfSymbol, regionOf } from './markets'
 import type { AnalystRatingChange, StockAnalyst } from './types'
 
 /** The five rating levels in the source's order (1 = strong buy … 5 = strong sell). */
@@ -118,4 +119,15 @@ export function outlierChanges<C extends Pick<AnalystRatingChange, 'firm' | 'pri
 export const OUTLIER_LABEL: Record<TargetOutlier, string> = {
   below: 'below consensus range',
   above: 'above consensus range',
+}
+
+/**
+ * Why a listing shows no rating changes (AMIR-64, owner 2026-12-02): the source lists them almost only for US companies,
+ * so European listings (e.g. Allianz, ALV.DE: none at all) say so explicitly.
+ */
+export function noRatingChangesMessage(symbol: string): string {
+  const country = countryOfSymbol(symbol)
+  return country && regionOf(country) === 'Europe'
+    ? 'No rating changes from the source: it lists them almost only for US companies, hardly ever for European listings.'
+    : 'The source reports no rating changes for this listing.'
 }

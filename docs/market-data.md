@@ -460,7 +460,9 @@ from the API (`StockAnalystDto.Disclaimer`). Nothing here feeds an optimization,
   2026-12-02; on 2026-12-02: 698 of 8,184 firms' standing targets, 286 companies – comparing every change of the year
   would have tagged 4,303 replaced targets too) – a neutral marker of one firm's view,
   e.g. GLJ Research's $24.86 on TSLA against a range of $128.11–$600; older targets are not compared with today's range. The source lists rating changes mostly for US companies (none for the
-  Frankfurt, London and Tokyo listings probed on 2026-12-02).
+  Frankfurt, London and Tokyo listings probed on 2026-12-02; only 7 of 44 German listings have any, ALV.DE none). Without
+  rating changes the tab says so; European listings say explicitly "No rating changes from the source: it lists them
+  almost only for US companies, hardly ever for European listings" (`noRatingChangesMessage`, AMIR-64).
 * **Storage:** `AnalystSnapshots` – one row per listing, replaced by every refresh (latest data only, also the fetch
   state: status, attempt, retrieval, last error); `AnalystRatingChanges` – events, inserted once (unique per listing,
   source, time and firm) and never rewritten. Shared reference data, cascade-deleted with the asset.
