@@ -748,7 +748,8 @@
 * Verified: Vitest 117 (incl. `navigation.test.ts`, `app-shell.test.tsx`), e2e 30 on the disposable stack (incl.
   `navigation.spec.ts`: order, every area, sidebar sections, back/forward, reloads, 1440/820/390 px, keyboard, regular
   user without admin area and HTTP 403 from admin APIs, no console errors), screenshots at 1440/1024/820/390 px.
-* Limitation: a stock page opened from the watchlist shows Optimizer as the active area.
+* Limitation: a stock page opened from the watchlist shows Optimizer as the active area. Fixed 2026-12-02 (AMIR-55, D-69):
+  it highlights the area it was opened from.
 
 ## 2026-10-16 (3): brand v2, ten skins, converter base selection
 

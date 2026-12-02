@@ -13,7 +13,7 @@ import { ThemeQuickToggle } from '@/components/theme-controls'
 import { SelectionOnMap, WorldMapBackdrop } from '@/components/world-map'
 import { useAuth } from '@/lib/auth'
 import {
-  adminSection, optimizerSections, primaryForPath, primaryNav, sidebarEntryForPath, type NavEntry, type NavSection,
+  adminSection, navPath, optimizerSections, primaryForPath, primaryNav, sidebarEntryForPath, type NavEntry, type NavSection,
 } from '@/lib/navigation'
 import { identityLabel } from '@/lib/identity'
 import { useMarketSummary } from '@/lib/queries'
@@ -56,8 +56,9 @@ function SidebarGroups({ sections, activeTo, onNavigate }: { sections: NavSectio
 /** Left sidebar: the Matrix's sections and, for administrators, the administration area. */
 function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const { isAdministrator } = useAuth()
-  const { pathname } = useLocation()
-  const activeTo = sidebarEntryForPath(pathname, isAdministrator)?.to
+  const location = useLocation()
+  // A stock page highlights the area it was opened from (AMIR-55).
+  const activeTo = sidebarEntryForPath(navPath(location.pathname, location.state), isAdministrator)?.to
   // Magnification follows the pointer anywhere over the sidebar, not only over the links.
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -80,8 +81,9 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
 
 /** Top navigation: the primary areas. Scrolls horizontally when the viewport is too narrow. */
 export function PrimaryNav() {
-  const { pathname } = useLocation()
-  const current = primaryForPath(pathname)
+  const location = useLocation()
+  const { pathname } = location
+  const current = primaryForPath(navPath(pathname, location.state))
   const activeRef = useRef<HTMLAnchorElement>(null)
   const navRef = useRef<HTMLElement>(null)
   useEffect(() => {

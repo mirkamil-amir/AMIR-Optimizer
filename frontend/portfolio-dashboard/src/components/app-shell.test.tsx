@@ -1,9 +1,10 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { createMemoryRouter, Link, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { SelectionProvider } from '@/lib/selection'
+import { useStockLink } from '@/lib/stock-link'
 import type { CurrentUser } from '@/lib/types'
 import { AppShell } from './app-shell'
 
@@ -106,5 +107,40 @@ describe('application shell navigation', () => {
     expect(within(primary()).queryByRole('link', { name: /admin/i })).toBeNull()
     expect(within(primary()).queryByRole('link', { current: 'page' })).toBeNull()
     expect(within(primary()).queryByRole('link', { current: true })).toBeNull()
+  })
+})
+
+describe('a stock page highlights the area it was opened from (AMIR-55)', () => {
+  beforeEach(() => {
+    auth.current = { user: user(false), isAdministrator: false, logout: async () => {} }
+  })
+
+  function StockLinkPage({ label }: { label: string }) {
+    const stockLink = useStockLink()
+    return <Link {...stockLink('ALV.DE')}>{label}</Link>
+  }
+
+  it('Allianz opened from Radar: only Radar glows, not View or Forge – also after stepping to the next stock', async () => {
+    const router = createMemoryRouter(
+      [{
+        element: <AppShell />,
+        children: [
+          { path: '/watchlist', element: <StockLinkPage label="Allianz" /> },
+          { path: '/stocks/:symbol', element: <StockLinkPage label="Next stock" /> },
+        ],
+      }],
+      { initialEntries: ['/watchlist'] },
+    )
+    render(<TooltipProvider><SelectionProvider><RouterProvider router={router} /></SelectionProvider></TooltipProvider>)
+    await userEvent.click(screen.getByRole('link', { name: 'Allianz' }))
+    expect(router.state.location.pathname).toBe('/stocks/ALV.DE')
+    const check = () => {
+      expect(link(primary(), 'Radar')).toHaveAttribute('aria-current', 'true')
+      expect(link(primary(), 'View')).not.toHaveAttribute('aria-current')
+      expect(within(optimizerNav()).queryByRole('link', { current: 'page' })).toBeNull()
+    }
+    check()
+    await userEvent.click(screen.getByRole('link', { name: 'Next stock' })) // the stock page's own links keep the origin
+    check()
   })
 })

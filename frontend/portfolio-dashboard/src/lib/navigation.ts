@@ -162,3 +162,18 @@ export function primaryForPath(pathname: string): PrimaryEntry | undefined {
 export function sidebarEntryForPath(pathname: string, isAdministrator: boolean): NavEntry | undefined {
   return activeEntry(pathname, sidebarSections(isAdministrator).flatMap((s) => s.items))
 }
+
+/** Router state of a link to a stock page: the path of the area it was opened from (AMIR-55). */
+export interface NavOriginState { navFrom?: string }
+
+const STOCK_PAGE = /^\/stocks\/[^/]+\/?$/
+
+/**
+ * The path whose area the top bar and sidebar highlight. A stock page is shared by several areas (Radar, Wire, Forge's
+ * stock list, a portfolio), so it highlights the area it was opened from (`NavOriginState.navFrom`); opened directly
+ * (typed or bookmarked, no state) it belongs to Forge's stock list, its address.
+ */
+export function navPath(pathname: string, state: unknown): string {
+  const from = (state as NavOriginState | null | undefined)?.navFrom
+  return STOCK_PAGE.test(pathname) && typeof from === 'string' && from.startsWith('/') && !STOCK_PAGE.test(from) ? from : pathname
+}

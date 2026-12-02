@@ -16,6 +16,7 @@ import type { HistoryRange } from '@/lib/types'
 import { countryOfSymbol } from '@/lib/markets'
 import { useMapSignal } from '@/lib/world-map'
 import { useChartHeight } from '@/lib/use-chart-height'
+import { useStockLink } from '@/lib/stock-link'
 
 /**
  * Security page (opened from Radar): latest price with provenance, price history and accounting side by side (the edge
@@ -106,20 +107,21 @@ function Item({ label, value }: { label: string; value: string }) {
 /** Previous / next stock in watchlist order; shown only when this stock is on the watchlist. */
 function WatchlistStepper({ symbol }: { symbol: string }) {
   const list = useWatchlist('1M')
+  // Stepping through the watchlist keeps the area the first stock page was opened from (AMIR-55).
+  const stockLink = useStockLink()
   const symbols = list.data?.items.map((i) => i.stock.symbol) ?? []
   const index = symbols.indexOf(symbol)
   if (index < 0 || symbols.length < 2) return null
   const previous = index > 0 ? symbols[index - 1] : null
   const next = index < symbols.length - 1 ? symbols[index + 1] : null
-  const to = (sym: string) => `/stocks/${encodeURIComponent(sym)}`
   return (
     <nav aria-label="Watchlist navigation" className="flex items-center gap-1.5">
       {previous
-        ? <Button variant="outline" size="sm" render={<Link to={to(previous)} />} aria-label={`Previous stock: ${previous}`}>{previous}</Button>
+        ? <Button variant="outline" size="sm" render={<Link {...stockLink(previous)} />} aria-label={`Previous stock: ${previous}`}>{previous}</Button>
         : <Button variant="outline" size="sm" disabled aria-label="Previous stock">Previous</Button>}
       <span className="px-1 text-xs text-muted-foreground tabular" aria-live="polite">{index + 1} of {symbols.length}</span>
       {next
-        ? <Button variant="outline" size="sm" render={<Link to={to(next)} />} aria-label={`Next stock: ${next}`}>{next}</Button>
+        ? <Button variant="outline" size="sm" render={<Link {...stockLink(next)} />} aria-label={`Next stock: ${next}`}>{next}</Button>
         : <Button variant="outline" size="sm" disabled aria-label="Next stock">Next</Button>}
     </nav>
   )

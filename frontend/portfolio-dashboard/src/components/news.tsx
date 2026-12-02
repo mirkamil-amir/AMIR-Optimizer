@@ -12,6 +12,7 @@ import { useEventComparison, useNews } from '@/lib/queries'
 import type { NewsArticle, NewsSourceStatus } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/lib/auth'
+import { useStockLink } from '@/lib/stock-link'
 
 const relevanceStyles = {
   High: 'border-foreground/40 text-foreground',
@@ -21,6 +22,7 @@ const relevanceStyles = {
 
 /** One story: headline linking to the original, source and time, rule-based labels with their basis, linked stocks. */
 export function NewsCard({ article, imagesEnabled, compact = false }: { article: NewsArticle; imagesEnabled: boolean; compact?: boolean }) {
+  const stockLink = useStockLink()
   const [compare, setCompare] = useState<string | null>(null)
   const href = safeExternalUrl(article.url)
   const published = new Date(article.publishedAtUtc)
@@ -63,7 +65,7 @@ export function NewsCard({ article, imagesEnabled, compact = false }: { article:
             </Badge>
             {article.assets.map((a) => (
               <span key={a.symbol} className="inline-flex items-center gap-0.5">
-                <Link to={`/stocks/${encodeURIComponent(a.symbol)}`} className={cn('rounded border px-1.5 py-0.5 font-medium hover:bg-muted', a.onWatchlist && 'border-foreground/40')}
+                <Link {...stockLink(a.symbol)} className={cn('rounded border px-1.5 py-0.5 font-medium hover:bg-muted', a.onWatchlist && 'border-foreground/40')}
                   title={`${a.name ?? a.symbol} – linked via ${a.matchMethod}${a.onWatchlist ? ' · on your watchlist' : ''}`}>
                   {a.symbol}
                 </Link>
