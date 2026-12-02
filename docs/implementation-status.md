@@ -1,5 +1,11 @@
 # Implementation status
 
+## 2026-12-02 (5): Outlier price targets marked in the rating changes (AMIR-63)
+
+* Each firm's latest price target (last twelve months) outside the source's current consensus range is tagged
+  "below/above consensus range" (range on hover, count under the table; `targetOutlier`). Tests: `analyst.test.ts`,
+  `stock-data-card.test.tsx`.
+
 ## 2026-12-02 (4): Yahoo Finance descriptions for listings without an article (AMIR-62, D-71)
 
 * About 330 companies without a Wikipedia article in the catalogue (e.g. 4IG.BD) get the business summary of their Yahoo
