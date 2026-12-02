@@ -2,7 +2,7 @@ import { DataBadge, ErrorState, InfoTip } from '@/components/common'
 import { SearchableTable, type Column } from '@/components/data-table'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
-  ANALYST_EXPLANATIONS, RATING_LEVELS, actionLabel, consensusLabel, gradeChange, monthLabel, ratingShares,
+  ANALYST_EXPLANATIONS, RATING_LEVELS, actionLabel, consensusLabel, gradeChange, isEarlierMonth, monthLabel, ratingShares,
 } from '@/lib/analyst'
 import { date, money, num } from '@/lib/format'
 import { useStockAnalyst } from '@/lib/queries'
@@ -66,6 +66,9 @@ function Ratings({ a }: { a: StockAnalyst }) {
   return (
     <section aria-label="Ratings">
       <Heading label={`Ratings, ${monthLabel(r.month)}`} tip={ANALYST_EXPLANATIONS.ratings} />
+      {isEarlierMonth(r.month) && (
+        <p className="text-xs text-muted-foreground">The latest month with ratings; the source reports none since.</p>
+      )}
       <table className="w-full text-sm">
         <caption className="sr-only">{`Analyst ratings, ${monthLabel(r.month)}: ${r.total} in total`}</caption>
         <tbody>

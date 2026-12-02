@@ -1,7 +1,13 @@
 namespace PortfolioOptimizer.Application.Abstractions;
 
-/// <summary>Rating counts of the source's current month.</summary>
-public sealed record ProviderRatingCounts(int StrongBuy, int Buy, int Hold, int Sell, int StrongSell);
+/// <summary>
+/// Rating counts of one month: <paramref name="MonthsAgo"/> 0 is the current month, 1 the month before (the latest month
+/// with ratings when the current one has none, AMIR-61).
+/// </summary>
+public sealed record ProviderRatingCounts(int StrongBuy, int Buy, int Hold, int Sell, int StrongSell, int MonthsAgo = 0)
+{
+    public int Total => StrongBuy + Buy + Hold + Sell + StrongSell;
+}
 
 /// <summary>One rating change by a named firm; price targets in major units of the listing's currency.</summary>
 public sealed record ProviderRatingChange(

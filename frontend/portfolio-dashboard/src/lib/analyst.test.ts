@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ANALYST_HINT, actionLabel, consensusLabel, gradeChange, monthLabel, ratingShares } from './analyst'
+import { ANALYST_HINT, actionLabel, consensusLabel, gradeChange, isEarlierMonth, monthLabel, ratingShares } from './analyst'
 
 describe('analyst labels (AMIR-59)', () => {
   it('words the source\'s codes without changing their meaning', () => {
@@ -13,6 +13,10 @@ describe('analyst labels (AMIR-59)', () => {
     expect(gradeChange({ fromGrade: 'Buy', toGrade: 'Buy' })).toBe('Buy')
     expect(gradeChange({ fromGrade: null, toGrade: 'Hold' })).toBe('Hold')
     expect(monthLabel('2026-12-01')).toBe('December 2026')
+    const today = new Date(Date.UTC(2026, 11, 2))
+    expect(isEarlierMonth('2026-12-01', today)).toBe(false)
+    expect(isEarlierMonth('2026-10-01', today)).toBe(true)
+    expect(isEarlierMonth('2025-12-01', today)).toBe(true)
   })
 
   it('computes each level\'s share of the month\'s total', () => {

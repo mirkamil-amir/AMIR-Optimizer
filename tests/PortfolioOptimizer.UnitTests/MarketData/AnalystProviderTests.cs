@@ -97,10 +97,52 @@ public sealed class AnalystProviderTests
         Assert.Equal((6, 20, 12, 3, 3), (snap.StrongBuy, snap.Buy, snap.Hold, snap.Sell, snap.StrongSell));
         Assert.Equal(347.35843m, snap.TargetMean!.Value, 5);
 
-        // A later answer without counts clears them instead of keeping stale ones.
-        AnalystService.Apply(snap, new ProviderAnalystData(true, null, 2.5, "hold", 5, 10m, null, 8m, 12m, "USD", []), now.AddDays(1));
-        Assert.Null(snap.RatingMonth);
-        Assert.Null(snap.StrongBuy);
+        // A later answer without counts keeps the last stored ones with their month (AMIR-61).
+        AnalystService.Apply(snap, new ProviderAnalystData(true, null, 2.5, "hold", 5, 10m, null, 8m, 12m, "USD", []), now.AddMonths(1));
+        Assert.Equal(new DateOnly(2026, 12, 1), snap.RatingMonth);
+        Assert.Equal(6, snap.StrongBuy);
         Assert.Equal("hold", snap.RecommendationKey);
+
+        // An answer whose latest ratings are older than the stored month does not replace them …
+        var older = new ProviderRatingCounts(1, 1, 1, 0, 0, MonthsAgo: 2);
+        AnalystService.Apply(snap, new ProviderAnalystData(true, older, null, null, null, null, null, null, null, "USD", []), now.AddMonths(1));
+        Assert.Equal((new DateOnly(2026, 12, 1), 6), (snap.RatingMonth!.Value, snap.StrongBuy!.Value));
+        // … a newer month does.
+        var newer = new ProviderRatingCounts(2, 3, 4, 0, 0);
+        AnalystService.Apply(snap, new ProviderAnalystData(true, newer, null, null, null, null, null, null, null, "USD", []), now.AddMonths(1));
+        Assert.Equal((new DateOnly(2027, 1, 1), 2, 4), (snap.RatingMonth!.Value, snap.StrongBuy!.Value, snap.Hold!.Value));
+    }
+
+    [Fact]
+    public void Parse_TakesTheLatestMonthWithRatings_WhenTheCurrentMonthHasNone()
+    {
+        var d = Parse("""
+        {"quoteSummary":{"result":[{"price":{"currency":"EUR"},"recommendationTrend":{"trend":[
+          {"period":"0m","strongBuy":0,"buy":0,"hold":0,"sell":0,"strongSell":0},
+          {"period":"-1m","strongBuy":0,"buy":0,"hold":0,"sell":0,"strongSell":0},
+          {"period":"-2m","strongBuy":1,"buy":2,"hold":3,"sell":0,"strongSell":0},
+          {"period":"-3m","strongBuy":4,"buy":2,"hold":3,"sell":0,"strongSell":0}]}}],"error":null}}
+        """, "XYZ.DE");
+        Assert.True(d.Found);
+        Assert.Equal(new ProviderRatingCounts(1, 2, 3, 0, 0, MonthsAgo: 2), d.Ratings);
+
+        var now = new DateTime(2026, 12, 2, 18, 0, 0, DateTimeKind.Utc);
+        var snap = new AnalystSnapshot { AssetId = 1, Source = "Yahoo" };
+        AnalystService.Apply(snap, d, now);
+        Assert.Equal(new DateOnly(2026, 10, 1), snap.RatingMonth); // labelled with its own month
+    }
+
+    [Fact]
+    public void Parse_DropsThePlaceholderLabel_OfAListingWithoutAnalysts()
+    {
+        // 4IG.BD as returned on 2026-12-02: no counts, an average of 0 and "strong_buy" – no analyst covers it.
+        var d = Parse("""
+        {"quoteSummary":{"result":[{"price":{"currency":"HUF"},
+          "recommendationTrend":{"trend":[{"period":"0m","strongBuy":0,"buy":0,"hold":0,"sell":0,"strongSell":0}]},
+          "financialData":{"recommendationMean":{"raw":0.0,"fmt":"0.00"},"recommendationKey":"strong_buy","numberOfAnalystOpinions":{},"targetMeanPrice":{}},
+          "upgradeDowngradeHistory":{"history":[]}}],"error":null}}
+        """, "4IG.BD");
+        Assert.False(d.Found);
+        Assert.Null(d.RecommendationKey);
     }
 }

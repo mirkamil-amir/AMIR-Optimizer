@@ -438,9 +438,13 @@ from the API (`StockAnalystDto.Disclaimer`). Nothing here feeds an optimization,
   non-commercial use like the other Yahoo endpoints. It needs a session: a cookie from `fc.yahoo.com` and the crumb
   issued for it (`/v1/test/getcrumb`), kept for 6 hours in `YahooCrumbSession` and renewed once when the source rejects
   it (HTTP 401/403). The cookie is sent by hand (the HTTP handler keeps none), never logged or returned.
-* **Shown:** (1) **ratings** – the counts of strong buy / buy / hold / sell / strong sell of the source's current month
-  only (the earlier months it also returns are not kept, owner 2026-12-02); (2) **consensus** – the source's average
-  rating (1 = strong buy … 5 = strong sell), its label and the number of analysts; (3) **price targets** – average,
+* **Shown:** (1) **ratings** – the counts of strong buy / buy / hold / sell / strong sell of one month only, the
+  latest with ratings: the current month, or the most recent of the three earlier months the source also returns when the
+  current one is empty, labelled with its month ("The latest month with ratings"); a refresh without ratings keeps the
+  last stored ones (AMIR-61, owner 2026-12-02); (2) **consensus** – the source's average rating (1 = strong buy …
+  5 = strong sell), its label and the number of analysts (a label without an average is the source's placeholder for
+  "no analysts" – e.g. "strong_buy" with average 0 for 4IG.BD – and is dropped; a listing with nothing else to show is
+  reported as without analyst coverage); (3) **price targets** – average,
   median, lowest and highest in the listing's trading currency (pence → pounds via `CurrencyUnits`); (4) **rating
   changes** – upgrades, downgrades, initiations etc. by named firms with their price targets, newest first (the 200 most
   recent are served; a `SearchableTable`). The source lists rating changes mostly for US companies (none for the

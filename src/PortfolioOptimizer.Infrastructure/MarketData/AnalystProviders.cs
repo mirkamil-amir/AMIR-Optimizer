@@ -139,8 +139,9 @@ public sealed class YahooAnalystProvider(HttpClient http, IOptions<YahooAnalystO
     }
 
     /// <summary>
-    /// Parses a quote-summary response: the "0m" (current month) rating counts only, consensus and targets from
-    /// financialData, rating changes from upgradeDowngradeHistory (a price target of 0 means none). Prices are in the
+    /// Parses a quote-summary response: the rating counts of the current month ("0m"), or of the latest earlier month with
+    /// ratings ("-1m" … "-3m") when the current one has none (AMIR-61); consensus and targets from financialData (a
+    /// consensus label without an average is the source's placeholder for "no analysts" and is dropped), rating changes from upgradeDowngradeHistory (a price target of 0 means none). Prices are in the
     /// quote currency of the price module, converted to major units (pence → pounds); without it, the listing's currency.
     /// </summary>
     public static ProviderAnalystData Parse(JsonElement root, string symbol)
@@ -167,10 +168,12 @@ public sealed class YahooAnalystProvider(HttpClient http, IOptions<YahooAnalystO
         {
             foreach (var t in trend.EnumerateArray())
             {
-                if (Str(t, "period") != "0m") continue;
-                var counts = new ProviderRatingCounts(Int(t, "strongBuy"), Int(t, "buy"), Int(t, "hold"), Int(t, "sell"), Int(t, "strongSell"));
-                if (counts.StrongBuy + counts.Buy + counts.Hold + counts.Sell + counts.StrongSell > 0) ratings = counts;
-                break;
+                // "0m", "-1m", … : months before the current one.
+                if (Str(t, "period") is not { } period || !period.EndsWith('m')
+                    || !int.TryParse(period[..^1], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var offset)
+                    || offset > 0) continue;
+                var counts = new ProviderRatingCounts(Int(t, "strongBuy"), Int(t, "buy"), Int(t, "hold"), Int(t, "sell"), Int(t, "strongSell"), -offset);
+                if (counts.Total > 0 && (ratings is null || counts.MonthsAgo < ratings.MonthsAgo)) ratings = counts;
             }
         }
 
@@ -181,7 +184,8 @@ public sealed class YahooAnalystProvider(HttpClient http, IOptions<YahooAnalystO
         if (r.TryGetProperty("financialData", out var fd) && fd.ValueKind == JsonValueKind.Object)
         {
             mean = Raw(fd, "recommendationMean") is { } m and > 0 ? m : null;
-            key = Str(fd, "recommendationKey") is { } k && k != "none" ? k : null;
+            // Without an average the label is a placeholder (e.g. "strong_buy" with mean 0 and no analysts).
+            key = mean is not null && Str(fd, "recommendationKey") is { } k && k != "none" ? k : null;
             analysts = Raw(fd, "numberOfAnalystOpinions") is { } n and > 0 ? (int)n : null;
             (tMean, tMedian, tLow, tHigh) = (Money(fd, "targetMeanPrice"), Money(fd, "targetMedianPrice"), Money(fd, "targetLowPrice"), Money(fd, "targetHighPrice"));
         }
