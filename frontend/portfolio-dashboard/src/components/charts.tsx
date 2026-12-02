@@ -31,8 +31,12 @@ export interface TableView {
   rows: (string | number)[][]
 }
 
+/**
+ * A titled card with an optional data-table view. `bare`: the panel of a card that already has its own frame and tab bar
+ * (the stock card, AMIR-59) – no frame, the title for screen readers only (the tab names it and carries the hint).
+ */
 export function ChartCard({
-  title, description, hint, legend, table, children, actions, className,
+  title, description, hint, legend, table, children, actions, className, bare = false,
 }: {
   title: string
   description?: ReactNode
@@ -42,15 +46,19 @@ export function ChartCard({
   children: ReactNode
   actions?: ReactNode
   className?: string
+  bare?: boolean
 }) {
   const [showTable, setShowTable] = useState(false)
+  const Frame = bare ? 'div' : Card
   return (
-    <Card className={cn('gap-3', className)}>
+    <Frame className={cn(bare ? 'flex flex-col gap-3' : 'gap-3', className)}>
       <CardHeader className="flex flex-row items-start justify-between gap-2">
         <div>
-          <CardTitle className="flex items-center gap-1.5 text-sm">
-            <InfoTip of={title}>{hint}</InfoTip>
-          </CardTitle>
+          {bare ? <h3 className="sr-only">{title}</h3> : (
+            <CardTitle className="flex items-center gap-1.5 text-sm">
+              <InfoTip of={title}>{hint}</InfoTip>
+            </CardTitle>
+          )}
           {description && <CardDescription className="mt-1 text-xs">{description}</CardDescription>}
         </div>
         <div className="flex items-center gap-1">
@@ -73,7 +81,7 @@ export function ChartCard({
         {legend && legend.length > 1 && !showTable && <Legend items={legend} />}
         {showTable && table ? <DataView table={table} /> : children}
       </CardContent>
-    </Card>
+    </Frame>
   )
 }
 

@@ -16,7 +16,7 @@ namespace PortfolioOptimizer.Api.Controllers;
 [ApiController]
 [Route("api/v1")]
 public sealed class StocksController(StockDiscoveryService stocks, MarketDataService marketData, QuoteRefreshService quoteRefresh,
-    CompanyProfileService profiles, FundamentalsService fundamentals) : ControllerBase
+    CompanyProfileService profiles, FundamentalsService fundamentals, AnalystService analyst) : ControllerBase
 {
     /// <summary>Markets (countries) with their index universes, provenance and price coverage.</summary>
     [HttpGet("markets")]
@@ -76,6 +76,16 @@ public sealed class StocksController(StockDiscoveryService stocks, MarketDataSer
     /// <param name="ct">Cancels the request.</param>
     [HttpGet("stocks/{symbol}/financials")]
     public Task<StockFinancialsDto> Financials(string symbol, CancellationToken ct) => fundamentals.GetFinancialsAsync(symbol, ct);
+
+    /// <summary>
+    /// Analyst data of one stock (AMIR-59, D-70): the latest rating counts, consensus, price targets and rating changes as
+    /// published by the source – third-party opinion, not a recommendation by Matrix. Refreshed daily in the background
+    /// ("Pending" until stored). Unknown symbol → 404.
+    /// </summary>
+    /// <param name="symbol">The stock's symbol.</param>
+    /// <param name="ct">Cancels the request.</param>
+    [HttpGet("stocks/{symbol}/analyst")]
+    public Task<StockAnalystDto> Analyst(string symbol, CancellationToken ct) => analyst.GetAsync(symbol, ct);
 
     /// <summary>
     /// Stored daily prices per symbol for a whole selection (up to 3,000 symbols, in the body so a long list fits); the

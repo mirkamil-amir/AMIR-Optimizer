@@ -112,12 +112,16 @@ export function WatchToggle({ symbol, size = 'sm' }: { symbol: string; size?: 's
 }
 
 /** Price chart for a range, with basis, currency, source, the period change and honest gaps. */
-export function PriceHistoryCard({ symbol, range, onRangeChange, height = 240, className }: {
+export const PRICE_HISTORY_HINT = 'Stored daily closes. Adjusted closes include splits and dividends (total return); raw closes are the traded prices. Missing days are not filled in.'
+
+export function PriceHistoryCard({ symbol, range, onRangeChange, height = 240, className, bare }: {
   symbol: string
   range: HistoryRange
   onRangeChange: (r: HistoryRange) => void
   height?: number
   className?: string
+  /** Inside the stock card (AMIR-59): no frame of its own. */
+  bare?: boolean
 }) {
   const history = useStockHistory(symbol, range)
   // Defensive: data of another stock is never rendered under this stock's name.
@@ -127,8 +131,9 @@ export function PriceHistoryCard({ symbol, range, onRangeChange, height = 240, c
   return (
     <ChartCard
       className={className}
+      bare={bare}
       title="Price history"
-      hint="Stored daily closes. Adjusted closes include splits and dividends (total return); raw closes are the traded prices. Missing days are not filled in."
+      hint={PRICE_HISTORY_HINT}
       description={h ? (
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>{h.basis} · {h.currency} · {h.exchange}</span>

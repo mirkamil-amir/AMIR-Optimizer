@@ -6,9 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/common'
-import { AccountingCard } from '@/components/accounting-card'
 import { CompanyOverview } from '@/components/company-overview'
-import { SplitRow } from '@/components/split-row'
+import { StockDataCard, type StockDataTab } from '@/components/stock-data-card'
 import { QuoteProvenance, RefreshQuoteButton } from '@/components/stock-selection'
 import { ChangeText, PriceHistoryCard, WatchToggle } from '@/components/watchlist'
 import { errorMessage } from '@/lib/api'
@@ -36,6 +35,8 @@ export function StockDetailDialog({ symbol, items, markets, onNavigate, onClose 
   const position = stockPosition(items.map((i) => i.symbol), symbol)
   // The chosen chart range stays when moving between stocks.
   const [range, setRange] = useState<HistoryRange>('1Y')
+  // So does the chosen tab of the stock card (price history, accounting, analyst data – AMIR-59).
+  const [dataTab, setDataTab] = useState<StockDataTab>('price')
   const go = (target: string | null) => { if (target) onNavigate(target) }
 
   return (
@@ -47,7 +48,7 @@ export function StockDetailDialog({ symbol, items, markets, onNavigate, onClose 
         onKeyDown={(e) => {
           // ←/→ switch stocks unless the user is typing or using a control that needs the arrow keys.
           const t = e.target as HTMLElement
-          if (t.closest('input, textarea, select, [role="radiogroup"], [role="slider"], [role="separator"]')) return
+          if (t.closest('input, textarea, select, [role="radiogroup"], [role="slider"], [role="separator"], [role="tablist"]')) return
           if (e.key === 'ArrowLeft') { e.preventDefault(); go(position.previous) }
           if (e.key === 'ArrowRight') { e.preventDefault(); go(position.next) }
         }}
@@ -61,6 +62,8 @@ export function StockDetailDialog({ symbol, items, markets, onNavigate, onClose 
             position={position}
             range={range}
             onRangeChange={setRange}
+            dataTab={dataTab}
+            onDataTabChange={setDataTab}
             onPrevious={() => go(position.previous)}
             onNext={() => go(position.next)}
             onClose={onClose}
@@ -71,13 +74,15 @@ export function StockDetailDialog({ symbol, items, markets, onNavigate, onClose 
   )
 }
 
-function StockDetailBody({ symbol, listItem, markets, position, range, onRangeChange, onPrevious, onNext, onClose }: {
+function StockDetailBody({ symbol, listItem, markets, position, range, onRangeChange, dataTab, onDataTabChange, onPrevious, onNext, onClose }: {
   symbol: string
   listItem: StockListItem | undefined
   markets: Market[] | undefined
   position: ReturnType<typeof stockPosition>
   range: HistoryRange
   onRangeChange: (r: HistoryRange) => void
+  dataTab: StockDataTab
+  onDataTabChange: (tab: StockDataTab) => void
   onPrevious: () => void
   onNext: () => void
   onClose: () => void
@@ -159,18 +164,18 @@ function StockDetailBody({ symbol, listItem, markets, position, range, onRangeCh
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6 md:py-5">
         {detail.error && !listItem ? <ErrorState error={detail.error} onRetry={() => detail.refetch()} /> : (
           <div className="space-y-5">
-            {/* Price history and accounting side by side on wide screens (stacked below), the edge between them draggable;
-                company overview and key facts under them. */}
-            <SplitRow label="Resize price history and accounting" left={s && s.observations === 0 ? (
-                <div className="flex min-w-0 flex-col items-start gap-3 rounded-xl border border-dashed p-6 text-sm">
+            {/* One card for price history, accounting and analyst data, chosen by its tabs (AMIR-59); company overview and
+                key facts under it. */}
+            <StockDataCard symbol={symbol} tab={dataTab} onTabChange={onDataTabChange} priceHistory={s && s.observations === 0 ? (
+                <div className="mx-(--card-spacing) mb-(--card-spacing) flex min-w-0 flex-col items-start gap-3 rounded-xl border border-dashed p-6 text-sm">
                   <p><strong>No daily prices are stored for {symbol} yet.</strong> The chart needs its history from the configured provider.</p>
                   <Button variant="outline" size="sm" onClick={fetchHistory} disabled={fetchPrices.isPending}>
                     {fetchPrices.isPending && <MatrixLoader />} Download price history
                   </Button>
                 </div>
               ) : (
-                <PriceHistoryCard symbol={symbol} range={range} onRangeChange={onRangeChange} height={chartHeight} />
-              )} right={<AccountingCard symbol={symbol} />} />
+                <PriceHistoryCard symbol={symbol} range={range} onRangeChange={onRangeChange} height={chartHeight} bare />
+              )} />
             <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
               <CompanyOverview className="min-w-0" symbol={symbol} />
               <KeyFacts symbol={symbol} s={s} d={d} markets={markets} />

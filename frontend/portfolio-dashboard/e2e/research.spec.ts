@@ -87,9 +87,14 @@ test('watchlist: a row opens the stock; previous/next step through the watchlist
   const nav = page.getByRole('navigation', { name: 'Watchlist navigation' })
   await expect(nav.getByText('1 of 2')).toBeVisible()
   await expect(nav.getByRole('button', { name: 'Previous stock' })).toBeDisabled()
-  // Price history and the accounting card side by side, with the draggable edge between them (simulated figures).
+  // One card: price history first, accounting and analyst data on their tabs (AMIR-59; simulated figures). A US listing
+  // also has rating changes.
+  await expect(page.getByRole('tab', { name: 'Price history' })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('tab', { name: 'Accounting' }).click()
   await expect(page.getByRole('table', { name: new RegExp(`^Income statement of ${first}, fiscal years`) })).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByRole('separator', { name: 'Resize price history and accounting' })).toBeVisible()
+  await page.getByRole('tab', { name: 'Analyst data' }).click()
+  await expect(page.getByRole('table', { name: 'Analyst rating changes' }).getByText('Simulated Research')).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('tab', { name: 'Accounting' }).click() // the tab stays while stepping to the next stock
 
   await nav.getByRole('link', { name: `Next stock: ${second}` }).click()
   await expect(page).toHaveURL(new RegExp(`/stocks/${second}$`))

@@ -21,10 +21,10 @@ explicit actions above, so opening the page never triggers uncontrolled provider
 
 ## Stock page
 
-A row opens `/stocks/:symbol`: latest price with provenance, then the price history and the **Accounting** card side by
-side (stacked on narrower screens) with a draggable edge between them – the same card and edge as in the stock browser's
-detail panel (see [market-data.md](market-data.md#company-figures-fundamentals)) – then the company overview and company
-news. Previous/next step through the watchlist order.
+A row opens `/stocks/:symbol`: latest price with provenance, then one card with the tabs **Price history**,
+**Accounting** and **Analyst data** (AMIR-59) – the same card as in the stock browser's detail panel (see
+[market-data.md](market-data.md#analyst-data)) – then the company overview and company news. Previous/next step through
+the watchlist order; the chosen tab stays.
 
 ## Price history and period change
 

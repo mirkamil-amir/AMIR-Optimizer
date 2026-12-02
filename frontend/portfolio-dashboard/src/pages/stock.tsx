@@ -5,10 +5,9 @@ import { Card, CardContent } from '@/components/ui/card'
 import { ErrorState, LoadingBlock, PageHeader } from '@/components/common'
 import { QuoteProvenance, RefreshQuoteButton } from '@/components/stock-selection'
 import { ChangeText, PriceHistoryCard, WatchToggle } from '@/components/watchlist'
-import { AccountingCard } from '@/components/accounting-card'
 import { CompanyNews } from '@/components/news'
 import { CompanyOverview } from '@/components/company-overview'
-import { SplitRow } from '@/components/split-row'
+import { StockDataCard, type StockDataTab } from '@/components/stock-data-card'
 import { date, dateTime, money, num } from '@/lib/format'
 import { useStock, useWatchlist } from '@/lib/queries'
 import { useSelection } from '@/lib/selection'
@@ -18,14 +17,16 @@ import { useMapSignal } from '@/lib/world-map'
 import { useChartHeight } from '@/lib/use-chart-height'
 
 /**
- * Security page (opened from Radar): latest price with provenance, price history and accounting side by side (the edge
- * between them draggable, as in the stock-detail panel), company overview and company news.
+ * Security page (opened from Radar): latest price with provenance, one card with price history, accounting and analyst
+ * data on tabs (AMIR-59, as in the stock-detail panel), company overview and company news.
  */
 export function StockPage() {
   const { symbol = '' } = useParams()
   const detail = useStock(symbol)
   const selection = useSelection()
   const [range, setRange] = useState<HistoryRange>('1Y')
+  // Kept here, above the loading state, so the chosen tab stays while stepping through the watchlist.
+  const [dataTab, setDataTab] = useState<StockDataTab>('price')
   const chartHeight = useChartHeight()
   const s = detail.data?.stock
   const signal = useMapSignal()
@@ -79,9 +80,8 @@ export function StockPage() {
         </CardContent>
       </Card>
 
-      <SplitRow label="Resize price history and accounting"
-        left={<PriceHistoryCard symbol={s.symbol} range={range} onRangeChange={setRange} height={chartHeight} />}
-        right={<AccountingCard symbol={s.symbol} />} />
+      <StockDataCard symbol={s.symbol} tab={dataTab} onTabChange={setDataTab}
+        priceHistory={<PriceHistoryCard symbol={s.symbol} range={range} onRangeChange={setRange} height={chartHeight} bare />} />
 
       <CompanyOverview symbol={s.symbol} />
 

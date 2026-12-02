@@ -3,7 +3,7 @@ import { api } from './api'
 import type {
   AppSettings, Asset, AuditEvent, Backtest, BacktestRequest, BacktestSummary, CashEntry, CatalogueImportResult, HoldingsResponse,
   FxSync, MarketDataStatus, OptimizationRun, OptimizationRunSummary, Order, PagedResult, PaperTradeResult, Performance, Portfolio,
-  PortfolioSettings, PortfolioSummary, PriceBar, Risk, RunStatus, Sector, StockDetail, StockFinancials, StockFundamentals, StockListItem, StockTrend, SyncJob, TradeProposal,
+  PortfolioSettings, PortfolioSummary, PriceBar, Risk, RunStatus, Sector, StockAnalyst, StockDetail, StockFinancials, StockFundamentals, StockListItem, StockTrend, SyncJob, TradeProposal,
   Transaction, UserAccountStatus, UserSummary, OneTimeCredential, MlCatalog, MlExperiment, MlExperimentRequest, MlExperimentSummary, MlBacktest,
   MlPredictionSet, StrategyComparison, StrategyComparisonRequest, StrategyComparisonSummary, Market, QuoteRefreshRun, QuoteRefreshResult,
   AdminOverview, HistoryRange, PriceHistory, Watchlist, WatchlistAddResult, NewsFeed, NewsFilters, EventComparison, RealityCheck, CompanyProfile,
@@ -835,6 +835,15 @@ export const useStockFinancials = (symbol: string) =>
   useQuery({
     queryKey: ['stock-financials', symbol] as const,
     queryFn: ({ signal }) => api.get<StockFinancials>(`${V1}/stocks/${encodeURIComponent(symbol)}/financials`, signal),
+    staleTime: 5 * 60_000,
+    refetchInterval: (q) => (q.state.data?.status === 'Pending' ? 2000 : false),
+  })
+
+/** Analyst data of one stock (AMIR-59); asks again every 2 s while the source is being asked in the background. */
+export const useStockAnalyst = (symbol: string) =>
+  useQuery({
+    queryKey: ['stock-analyst', symbol] as const,
+    queryFn: ({ signal }) => api.get<StockAnalyst>(`${V1}/stocks/${encodeURIComponent(symbol)}/analyst`, signal),
     staleTime: 5 * 60_000,
     refetchInterval: (q) => (q.state.data?.status === 'Pending' ? 2000 : false),
   })

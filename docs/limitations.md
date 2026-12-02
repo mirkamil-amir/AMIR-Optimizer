@@ -57,6 +57,13 @@
   and is refreshed at most every 30 days. 28 Nikkei 225 members and Insulet (PODD) have no linked article and show
   "currently unavailable". The stock-detail panel navigates within the current page of the stock list (50 rows).
 
+## Analyst data
+- From the unofficial Yahoo quote-summary API, which needs a session cookie and crumb: it may stop working or change
+  without notice (failures keep the earlier data with a note). Personal, non-commercial use only.
+- Only the latest month's rating counts are kept (owner's choice), so no history of how opinions moved; rating changes are
+  kept from 2026-12-02 on as returned by the source, mostly for US companies only. The price-target horizon is not stated
+  by the source. Third-party opinion, shown for information only and never used in any calculation (D-70).
+
 ## Company figures (fundamentals)
 - From the unofficial Yahoo fundamentals API (personal, non-commercial use): at most four fiscal years and five quarters
   per request, no publication dates – fine for display, but any later use in backtests or ML must assume a reporting lag
