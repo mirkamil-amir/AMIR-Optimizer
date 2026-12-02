@@ -142,6 +142,89 @@ public sealed class FinancialStatementsTests
         Assert.DoesNotContain("CurrentAssets", keys);
     }
 
+    /// <summary>A bank with two years (AMIR-56): every financial ratio by hand.</summary>
+    private static List<FactPoint> Bank() =>
+    [
+        Fy("TotalRevenue", Y25, 100), Fy("NetInterestIncome", Y25, 60), Fy("OperatingRevenue", Y25, 100), Fy("NonInterestExpense", Y25, 55),
+        Fy("NetIncome", Y25, 20), Fy("NetIncomeCommonStockholders", Y25, 18), Fy("PretaxIncome", Y25, 25), Fy("TaxProvision", Y25, 5),
+        Fy("StockholdersEquity", Y24, 180), Fy("StockholdersEquity", Y25, 220),
+        Fy("TangibleBookValue", Y24, 140), Fy("TangibleBookValue", Y25, 160),
+        Fy("TotalAssets", Y24, 1900), Fy("TotalAssets", Y25, 2100), Fy("TotalDebt", Y25, 500),
+        Fy("CashDividendsPaid", Y25, -6), Fy("RepurchaseOfCapitalStock", Y25, -3),
+    ];
+
+    [Fact]
+    public void Bank_Ratios_HandComputed_WithoutDebtEquity()
+    {
+        var t = FinancialStatements.Table(Bank(), "FY", financial: true)!;
+        Assert.Equal(0.12, Row(t, "rote").Values[0]!.Value, 12);              // 18 / ((140 + 160) / 2)
+        Assert.Equal(0.01, Row(t, "roa").Values[0]!.Value, 12);               // 20 / ((1900 + 2100) / 2)
+        Assert.Equal(0.25, Row(t, "pretaxMargin").Values[0]!.Value, 12);     // 25 / 100
+        Assert.Equal(0.2, Row(t, "netMargin").Values[0]!.Value, 12);
+        Assert.Equal(0.55, Row(t, "costIncome").Values[0]!.Value, 12);
+        Assert.Equal(0.6, Row(t, "netInterestShare").Values[0]!.Value, 12);  // 60 / 100
+        Assert.Equal(220.0 / 2100, Row(t, "equityAssets").Values[0]!.Value, 12);
+        Assert.Equal(6.0 / 18, Row(t, "payout").Values[0]!.Value, 12);       // dividends are reported as an outflow (−6)
+        Assert.Equal(0.5, Row(t, "shareholderReturn").Values[0]!.Value, 12); // (6 + 3) / 18
+        var keys = t.Sections.Single(s => s.Key == "ratios").Rows.Select(r => r.Key).ToList();
+        // One year of revenue only, so no growth row; the order of the card.
+        Assert.Equal(["roe", "rote", "roa", "pretaxMargin", "netMargin", "costIncome", "netInterestShare", "equityAssets", "payout", "shareholderReturn"], keys);
+        Assert.DoesNotContain("debtEquity", keys);   // debt is a bank's raw material
+        Assert.DoesNotContain("claimsRevenue", keys); // no policyholder claims: not an insurer
+    }
+
+    [Fact]
+    public void Insurer_GetsClaimsAndExpensesOverRevenue_NotTheBankRatios()
+    {
+        List<FactPoint> insurer =
+        [
+            .. Bank().Where(f => f.Concept is not ("NonInterestExpense" or "OperatingRevenue")),
+            Fy("NetInterestIncome", Y24, -7), // insurers may report a negative one – no interest share for them
+            Fy("NetPolicyholderBenefitsAndClaims", Y25, 45), Fy("TotalExpenses", Y25, 75),
+        ];
+        var t = FinancialStatements.Table(insurer, "FY", financial: true)!;
+        Assert.Equal(0.45, Row(t, "claimsRevenue").Values[0]!.Value, 12);   // 45 / 100
+        Assert.Equal(0.75, Row(t, "expensesRevenue").Values[0]!.Value, 12); // 75 / 100
+        var keys = t.Sections.SelectMany(s => s.Rows).Select(r => r.Key).ToList();
+        Assert.DoesNotContain("costIncome", keys);
+        Assert.DoesNotContain("netInterestShare", keys);
+        Assert.Contains("NetPolicyholderBenefitsAndClaims", keys); // the inputs are shown in the income statement
+        Assert.Contains("TotalExpenses", keys);
+        Assert.Contains("rote", keys);
+        Assert.Contains("payout", keys);
+    }
+
+    [Fact]
+    public void FinancialRatios_NotMeaningful_HaveANote_AndQuartersShowNoPayout()
+    {
+        var loss = Bank().Select(f => f.Concept switch
+        {
+            "NetIncomeCommonStockholders" => f with { Value = -4 },
+            "TangibleBookValue" => f with { Value = -10 },
+            _ => f,
+        }).ToList();
+        var t = FinancialStatements.Table(loss, "FY", financial: true)!;
+        Assert.Null(Row(t, "payout").Values[0]);
+        Assert.Contains("net income is zero or negative", Row(t, "payout").Notes[0]);
+        Assert.Null(Row(t, "rote").Values[0]);
+        Assert.Contains("Tangible book value is zero or negative", Row(t, "rote").Notes[0]);
+
+        // Quarters: the quarter's own return, not annualised; dividends are paid once or twice a year, so no payout.
+        var q1 = new DateOnly(2025, 9, 30);
+        List<FactPoint> quarters =
+        [
+            Q("TotalRevenue", q1, 25), Q("TotalRevenue", Y25, 26), Q("NetIncome", Y25, 5), Q("NetIncomeCommonStockholders", Y25, 4.5),
+            Q("TangibleBookValue", q1, 140), Q("TangibleBookValue", Y25, 160), Q("TotalAssets", q1, 1900), Q("TotalAssets", Y25, 2100),
+            Q("CashDividendsPaid", Y25, -6),
+        ];
+        var tq = FinancialStatements.Table(quarters, "Q", financial: true)!;
+        Assert.Equal(0.03, Row(tq, "rote").Values[0]!.Value, 12);  // 4.5 / 150
+        Assert.Equal(0.0025, Row(tq, "roa").Values[0]!.Value, 12); // 5 / 2000
+        var keys = tq.Sections.SelectMany(s => s.Rows).Select(r => r.Key).ToList();
+        Assert.DoesNotContain("payout", keys);
+        Assert.DoesNotContain("shareholderReturn", keys);
+    }
+
     [Fact]
     public void Valuation_IsTheLatestDatedValue_NoPeriodTypeMeansNoTable()
     {
