@@ -15,6 +15,8 @@ const analyst = (symbol: string): StockAnalyst => ({
   changes: [
     { gradedAtUtc: '2026-11-11T10:00:00Z', firm: 'China Renaissance', fromGrade: 'Hold', toGrade: 'Buy', action: 'up', priceTargetAction: 'Announces', priceTarget: 425, priorPriceTarget: null, currency: 'USD' },
     { gradedAtUtc: '2026-11-04T10:00:00Z', firm: 'Bernstein', fromGrade: 'Buy', toGrade: 'Buy', action: 'main', priceTargetAction: 'Raises', priceTarget: 380, priorPriceTarget: 370, currency: 'USD' },
+    // A recent target far below the range: marked as outside the consensus range (AMIR-63; dated relative to today).
+    { gradedAtUtc: new Date(Date.now() - 5 * 86_400_000).toISOString(), firm: 'GLJ Research', fromGrade: 'Sell', toGrade: 'Sell', action: 'reit', priceTargetAction: 'Maintains', priceTarget: 24.86, priorPriceTarget: 24.86, currency: 'USD' },
   ],
   totalChanges: 971,
 })
@@ -83,7 +85,13 @@ describe('StockDataCard (AMIR-59)', () => {
     expect(within(changes).getByText('China Renaissance').closest('tr')).toHaveTextContent('Upgrade')
     expect(within(changes).getByText('China Renaissance').closest('tr')).toHaveTextContent('Hold → Buy')
     expect(within(changes).getByText('Bernstein').closest('tr')).toHaveTextContent('$370.00 → $380.00')
-    expect(screen.getByText(/Showing the 2 most recent of 971/)).toBeInTheDocument()
+    expect(screen.getByText(/Showing the 3 most recent of 971/)).toBeInTheDocument()
+    // Only the target outside the source's range is marked, with the range on hover (AMIR-63).
+    const tag = within(changes).getByText('below consensus range')
+    expect(tag.closest('tr')).toHaveTextContent('GLJ Research')
+    expect(tag).toHaveAttribute('title', expect.stringContaining('$250.00 – $425.00'))
+    expect(within(changes).getAllByText(/consensus range/)).toHaveLength(1)
+    expect(screen.getByText(/One firm has a latest price target \(of the last twelve months\) outside/)).toBeInTheDocument()
   })
 
   it('moves between tabs with the arrow keys', async () => {

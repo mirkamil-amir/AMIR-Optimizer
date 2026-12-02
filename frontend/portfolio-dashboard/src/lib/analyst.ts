@@ -65,5 +65,57 @@ export const ANALYST_EXPLANATIONS = {
   ratings: 'How many analysts rate the stock at each level, as counted by the source. Only the latest month with ratings is shown, labelled with its month; when a month brings no ratings, the last ones stay.',
   consensus: 'The source\'s average of all ratings on a scale from 1 (strong buy) to 5 (strong sell), with its own label for that average.',
   targets: 'The share prices analysts give as their targets (usually for about twelve months ahead; the source does not say), in the listing\'s trading currency: average, median, lowest and highest.',
-  changes: 'Upgrades, downgrades and other rating actions by named firms with their price targets, newest first. The source lists them mostly for US companies.',
+  changes: 'Upgrades, downgrades and other rating actions by named firms with their price targets, newest first. The source lists them mostly for US companies. A target of the last twelve months outside the source\'s current range of analyst targets is marked "below/above consensus range" – one firm\'s view as published, not a judgement.',
 } as const
+
+/** Rating changes older than this are not compared with today's consensus range (targets look about a year ahead). */
+export const OUTLIER_WINDOW_DAYS = 365
+
+export type TargetOutlier = 'below' | 'above'
+
+/**
+ * Whether a rating change's price target lies outside the source's current consensus range of targets (lowest to
+ * highest, AMIR-63): a neutral marker of how far one firm's view sits from the others, never a judgement of who is right.
+ * Only targets of the last {@link OUTLIER_WINDOW_DAYS} days in the same currency are compared; otherwise null.
+ */
+export function targetOutlier(
+  c: Pick<AnalystRatingChange, 'priceTarget' | 'currency' | 'gradedAtUtc'>,
+  targets: StockAnalyst['targets'],
+  today: Date = new Date(),
+): TargetOutlier | null {
+  if (c.priceTarget === null || !targets || targets.low === null || targets.high === null) return null
+  if (!c.currency || c.currency !== targets.currency) return null
+  if (today.getTime() - new Date(c.gradedAtUtc).getTime() > OUTLIER_WINDOW_DAYS * 86_400_000) return null
+  if (c.priceTarget < targets.low) return 'below'
+  if (c.priceTarget > targets.high) return 'above'
+  return null
+}
+
+/**
+ * The rating changes to mark: each firm's latest price target only (a firm's earlier, replaced targets are not its
+ * view any more), when {@link targetOutlier} places it outside the range. On 2026-12-02 this marked 698 of 8,184 firms'
+ * standing targets (286 companies) instead of 4,303 of 24,990 targets when every change of the year was compared.
+ */
+export function outlierChanges<C extends Pick<AnalystRatingChange, 'firm' | 'priceTarget' | 'currency' | 'gradedAtUtc'>>(
+  changes: C[],
+  targets: StockAnalyst['targets'],
+  today: Date = new Date(),
+): Map<C, TargetOutlier> {
+  const latest = new Map<string, C>()
+  for (const c of changes) {
+    if (c.priceTarget === null) continue
+    const seen = latest.get(c.firm)
+    if (!seen || c.gradedAtUtc > seen.gradedAtUtc) latest.set(c.firm, c)
+  }
+  const result = new Map<C, TargetOutlier>()
+  for (const c of latest.values()) {
+    const o = targetOutlier(c, targets, today)
+    if (o) result.set(c, o)
+  }
+  return result
+}
+
+export const OUTLIER_LABEL: Record<TargetOutlier, string> = {
+  below: 'below consensus range',
+  above: 'above consensus range',
+}

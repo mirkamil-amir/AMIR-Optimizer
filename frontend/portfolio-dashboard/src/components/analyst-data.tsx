@@ -2,7 +2,8 @@ import { DataBadge, ErrorState, InfoTip } from '@/components/common'
 import { SearchableTable, type Column } from '@/components/data-table'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
-  ANALYST_EXPLANATIONS, RATING_LEVELS, actionLabel, consensusLabel, gradeChange, isEarlierMonth, monthLabel, ratingShares,
+  ANALYST_EXPLANATIONS, OUTLIER_LABEL, RATING_LEVELS, actionLabel, consensusLabel, gradeChange, isEarlierMonth, monthLabel,
+  ratingShares, outlierChanges, type TargetOutlier,
 } from '@/lib/analyst'
 import { date, money, num } from '@/lib/format'
 import { useStockAnalyst } from '@/lib/queries'
@@ -138,8 +139,22 @@ function Figure({ label, value }: { label: string; value: string }) {
   )
 }
 
+/** Neutral marker for a price target outside the source's current consensus range (AMIR-63). */
+function OutlierTag({ c, o, targets }: { c: AnalystRatingChange; o: TargetOutlier | undefined; targets: StockAnalyst['targets'] }) {
+  if (!o || !targets || targets.low === null || targets.high === null || !c.currency) return null
+  const range = `${money(targets.low, c.currency)} – ${money(targets.high, c.currency)}`
+  return (
+    <span className="ml-1.5 rounded border px-1 text-[11px] text-muted-foreground"
+      title={`Outside the source's current range of analyst price targets (${range}). One firm's view, shown as published – not a judgement of who is right.`}>
+      {OUTLIER_LABEL[o]}
+    </span>
+  )
+}
+
 function Changes({ a }: { a: StockAnalyst }) {
   const target = (v: number | null, c: AnalystRatingChange) => (v === null || !c.currency ? '—' : money(v, c.currency))
+  const marked = outlierChanges(a.changes, a.targets) // each firm's latest target only
+  const outliers = marked.size
   const columns: Column<AnalystRatingChange>[] = [
     { key: 'date', header: 'Date', sortValue: (c) => c.gradedAtUtc, cell: (c) => <span className="whitespace-nowrap">{date(c.gradedAtUtc)}</span> },
     { key: 'firm', header: 'Firm', sortValue: (c) => c.firm, cell: (c) => <span className="block max-w-48 truncate" title={c.firm}>{c.firm}</span> },
@@ -151,6 +166,7 @@ function Changes({ a }: { a: StockAnalyst }) {
         <span className="whitespace-nowrap tabular" title={c.priceTargetAction ?? undefined}>
           {c.priorPriceTarget !== null && c.priorPriceTarget !== c.priceTarget && <span className="text-muted-foreground">{target(c.priorPriceTarget, c)} → </span>}
           {target(c.priceTarget, c)}
+          <OutlierTag c={c} o={marked.get(c)} targets={a.targets} />
         </span>
       ),
     },
@@ -166,6 +182,12 @@ function Changes({ a }: { a: StockAnalyst }) {
             rowKey={(c) => `${c.gradedAtUtc}|${c.firm}`} initialSort={{ key: 'date', dir: 'desc' }}
             matches={(c, q) => [c.firm, c.fromGrade, c.toGrade, actionLabel(c.action)].some((s) => s?.toLowerCase().includes(q))}
             placeholder="Search firm or rating" pageSize={25} maxRows={8} dense />
+          {outliers > 0 && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {outliers === 1 ? 'One firm' : `${outliers} firms`} {outliers === 1 ? 'has' : 'have'} a latest price target (of the last twelve months) outside the
+              source's current range of analyst targets (marked in the table).
+            </p>
+          )}
           {a.totalChanges > a.changes.length && (
             <p className={cn('mt-2 text-xs text-muted-foreground')}>Showing the {a.changes.length} most recent of {a.totalChanges} stored rating changes.</p>
           )}

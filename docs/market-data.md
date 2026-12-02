@@ -454,7 +454,12 @@ from the API (`StockAnalystDto.Disclaimer`). Nothing here feeds an optimization,
   reported as without analyst coverage); (3) **price targets** – average,
   median, lowest and highest in the listing's trading currency (pence → pounds via `CurrencyUnits`); (4) **rating
   changes** – upgrades, downgrades, initiations etc. by named firms with their price targets, newest first (the 200 most
-  recent are served; a `SearchableTable`). The source lists rating changes mostly for US companies (none for the
+  recent are served; a `SearchableTable`). Each firm's latest target, if set in the last twelve months and outside the source's
+  current range of analyst targets (below its lowest or above its highest), is tagged "below/above consensus range", with
+  the range on hover and a count under the table (`outlierChanges`/`targetOutlier` in `lib/analyst.ts`, AMIR-63, owner
+  2026-12-02; on 2026-12-02: 698 of 8,184 firms' standing targets, 286 companies – comparing every change of the year
+  would have tagged 4,303 replaced targets too) – a neutral marker of one firm's view,
+  e.g. GLJ Research's $24.86 on TSLA against a range of $128.11–$600; older targets are not compared with today's range. The source lists rating changes mostly for US companies (none for the
   Frankfurt, London and Tokyo listings probed on 2026-12-02).
 * **Storage:** `AnalystSnapshots` – one row per listing, replaced by every refresh (latest data only, also the fetch
   state: status, attempt, retrieval, last error); `AnalystRatingChanges` – events, inserted once (unique per listing,

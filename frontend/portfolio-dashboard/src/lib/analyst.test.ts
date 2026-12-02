@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ANALYST_HINT, actionLabel, consensusLabel, gradeChange, isEarlierMonth, monthLabel, ratingShares } from './analyst'
+import { ANALYST_HINT, actionLabel, consensusLabel, gradeChange, isEarlierMonth, monthLabel, outlierChanges, ratingShares, targetOutlier } from './analyst'
 
 describe('analyst labels (AMIR-59)', () => {
   it('words the source\'s codes without changing their meaning', () => {
@@ -28,5 +28,43 @@ describe('analyst labels (AMIR-59)', () => {
 
   it('says it is not a recommendation by Matrix', () => {
     expect(ANALYST_HINT).toMatch(/not a recommendation by Matrix/)
+  })
+})
+
+describe('targetOutlier (AMIR-63)', () => {
+  const targets = { mean: 421.98, median: 443.5, low: 128.11, high: 600, currency: 'USD' }
+  const today = new Date(Date.UTC(2026, 11, 2))
+  const change = (priceTarget: number | null, gradedAtUtc = '2026-12-01T12:00:00Z', currency: string | null = 'USD') => ({ priceTarget, gradedAtUtc, currency })
+
+  it('marks recent targets below or above the consensus range, not those inside it', () => {
+    expect(targetOutlier(change(24.86), targets, today)).toBe('below') // GLJ Research on TSLA
+    expect(targetOutlier(change(650), targets, today)).toBe('above')
+    expect(targetOutlier(change(430), targets, today)).toBeNull()
+    expect(targetOutlier(change(128.11), targets, today)).toBeNull() // the range's own ends are inside
+    expect(targetOutlier(change(600), targets, today)).toBeNull()
+  })
+
+  it('compares nothing older than twelve months, without a target or range, or in another currency', () => {
+    expect(targetOutlier(change(24.86, '2025-11-01T12:00:00Z'), targets, today)).toBeNull()
+    expect(targetOutlier(change(null), targets, today)).toBeNull()
+    expect(targetOutlier(change(24.86), null, today)).toBeNull()
+    expect(targetOutlier(change(24.86), { ...targets, low: null }, today)).toBeNull()
+    expect(targetOutlier(change(24.86, undefined, 'EUR'), targets, today)).toBeNull()
+  })
+})
+
+describe('outlierChanges (AMIR-63)', () => {
+  const targets = { mean: 420, median: 440, low: 128.11, high: 600, currency: 'USD' }
+  const today = new Date(Date.UTC(2026, 11, 2))
+  const c = (firm: string, gradedAtUtc: string, priceTarget: number | null) => ({ firm, gradedAtUtc, priceTarget, currency: 'USD' })
+
+  it("marks only each firm's latest target, not targets it has replaced since", () => {
+    const glj = c('GLJ Research', '2026-12-01T12:00:00Z', 24.86)
+    const gljOld = c('GLJ Research', '2026-03-12T12:00:00Z', 25.28)
+    const ubsOld = c('UBS', '2026-02-01T12:00:00Z', 110) // below today's range, but replaced …
+    const ubs = c('UBS', '2026-11-24T12:00:00Z', 430) // … by a target inside it
+    const noTarget = c('Mizuho', '2026-11-30T12:00:00Z', null)
+    const marked = outlierChanges([ubs, glj, gljOld, ubsOld, noTarget], targets, today)
+    expect([...marked.entries()]).toEqual([[glj, 'below']])
   })
 })
