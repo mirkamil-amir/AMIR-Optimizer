@@ -103,15 +103,18 @@ public static class DependencyInjection
         services.AddHttpClient(OpenAiCompatibleLanguageModel.HttpClientName, c => c.Timeout = Timeout.InfiniteTimeSpan); // per-request timeout
         services.AddSingleton<IPilotLanguageModel>(sp => PilotModelFactory.Create(sp, configuration));
 
-        // Company descriptions: Wikipedia summary API (article from the catalogue), simulated provider for tests only.
+        // Company descriptions: Wikipedia summary API (article from the catalogue), Yahoo Finance profile by ticker for
+        // listings without an article (AMIR-62; shares the analyst provider's session), simulated provider for tests only.
         // The simulated provider is registered first so a test configuration that enables it takes precedence.
         services.Configure<WikipediaProfileOptions>(configuration.GetSection(WikipediaProfileOptions.Section));
         services.Configure<MockProfileOptions>(configuration.GetSection(MockProfileOptions.Section));
+        services.Configure<YahooProfileOptions>(configuration.GetSection(YahooProfileOptions.Section));
         AddProviderClient<WikipediaProfileProvider, WikipediaProfileOptions>(services, (o, c) => c.Timeout = Timeout.InfiniteTimeSpan,
             o => o.MinRequestIntervalMs, o => o.TimeoutSeconds);
         services.AddSingleton<MockProfileProvider>();
         services.AddTransient<ICompanyProfileProvider>(sp => sp.GetRequiredService<MockProfileProvider>());
         services.AddTransient<ICompanyProfileProvider>(sp => sp.GetRequiredService<WikipediaProfileProvider>());
+        services.AddTransient<ICompanyProfileProvider, YahooProfileProvider>();
 
         // Reported figures (fundamentals): Yahoo fundamentals time series (unofficial), simulated provider for tests only
         // (registered first so a test configuration that enables it takes precedence). Fetched by a background worker.

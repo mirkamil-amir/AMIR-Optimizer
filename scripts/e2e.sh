@@ -20,7 +20,7 @@ export RATE_LIMIT_PER_MINUTE=6000
 # Simulated news only (no network); real news sources stay off on the disposable stack.
 export NEWS_YAHOO_ENABLED=false NEWS_OFFICIAL_FEEDS_ENABLED=false NEWS_MOCK_ENABLED=true
 export NEWS_STATISTICS_ENABLED=false NEWS_SEC_CONTACT= NEWS_SCHEDULE_ENABLED=false
-export PROFILES_WIKIPEDIA_ENABLED=false PROFILES_MOCK_ENABLED=true
+export PROFILES_WIKIPEDIA_ENABLED=false PROFILES_YAHOO_ENABLED=false PROFILES_MOCK_ENABLED=true
 export FUNDAMENTALS_YAHOO_ENABLED=false FUNDAMENTALS_MOCK_ENABLED=true FUNDAMENTALS_SCHEDULED_ENABLED=false
 export ANALYST_YAHOO_ENABLED=false ANALYST_MOCK_ENABLED=true
 # Shared language model off (no key); Matrix Pilot uses its own Mock provider below.

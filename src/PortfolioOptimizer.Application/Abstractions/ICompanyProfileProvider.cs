@@ -11,7 +11,8 @@ public sealed record ProviderCompanyProfile(
     string? NotFoundReason = null);
 
 /// <summary>
-/// Company descriptions resolved from a catalogue reference (e.g. "en:Apple Inc."). Implementations throw
+/// Company descriptions resolved from a reference: the catalogue's article (e.g. "en:Apple Inc.") or, for listings without
+/// one, the listing itself ("yahoo:4IG.BD", AMIR-62). Implementations throw
 /// <see cref="CompanyProfileProviderException"/> for transport errors, rate limits and malformed responses.
 /// </summary>
 public interface ICompanyProfileProvider
@@ -21,6 +22,8 @@ public interface ICompanyProfileProvider
     string SourceName { get; }
     string Licence { get; }
     bool IsConfigured { get; }
+    /// <summary>Whether this source resolves the reference (each kind of reference has exactly one source).</summary>
+    bool Supports(string reference);
     Task<ProviderCompanyProfile> GetAsync(string reference, CancellationToken ct);
 }
 

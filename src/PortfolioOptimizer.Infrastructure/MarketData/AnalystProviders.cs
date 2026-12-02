@@ -77,10 +77,20 @@ public sealed class YahooAnalystProvider(HttpClient http, IOptions<YahooAnalystO
 
     public async Task<ProviderAnalystData> GetAsync(string symbol, CancellationToken ct)
     {
+        using var doc = await GetQuoteSummaryAsync(symbol, Modules, ct);
+        return Parse(doc.RootElement, symbol);
+    }
+
+    /// <summary>
+    /// One quote-summary request for the given modules (shared with the company descriptions, AMIR-62: same session, same
+    /// throttle). A rejected crumb is renewed once; HTTP 404 is returned as the body (it carries the "Not Found" error).
+    /// </summary>
+    public async Task<JsonDocument> GetQuoteSummaryAsync(string symbol, string modules, CancellationToken ct)
+    {
         for (var attempt = 0; ; attempt++)
         {
             var (cookie, crumb) = await session.GetAsync(CreateSessionAsync, clock.GetUtcNow().UtcDateTime, ct);
-            var url = $"/v10/finance/quoteSummary/{Uri.EscapeDataString(SymbolMapper.ForYahoo(symbol))}?modules={Modules}&crumb={Uri.EscapeDataString(crumb)}";
+            var url = $"/v10/finance/quoteSummary/{Uri.EscapeDataString(SymbolMapper.ForYahoo(symbol))}?modules={modules}&crumb={Uri.EscapeDataString(crumb)}";
             using var response = await SendAsync(url, cookie, ct);
             var body = await response.Content.ReadAsStringAsync(ct);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden && attempt == 0)
@@ -94,8 +104,7 @@ public sealed class YahooAnalystProvider(HttpClient http, IOptions<YahooAnalystO
                 throw new AnalystDataProviderException(ProviderName, $"HTTP {(int)response.StatusCode}.");
             try
             {
-                using var doc = JsonDocument.Parse(body);
-                return Parse(doc.RootElement, symbol);
+                return JsonDocument.Parse(body);
             }
             catch (JsonException ex)
             {

@@ -17,8 +17,9 @@ export function CompanyOverview({ symbol, className }: { symbol: string; classNa
     <section aria-labelledby={`overview-${symbol}`} className={cn('space-y-2', className)}>
       <h3 id={`overview-${symbol}`} className="flex items-center gap-1.5 text-sm font-semibold">
         <InfoTip of="Company overview">
-          The lead section of the company's encyclopedia article linked from the index constituent list. Text is shown as published by the
-          source, never generated.
+          The lead section of the company's encyclopedia article linked from the index constituent list or, when that list links
+          none, the business summary of the listing's Yahoo Finance profile, found by its ticker. Text is shown as published by
+          the source, never generated.
         </InfoTip>
       </h3>
       {profile.error ? (
@@ -37,7 +38,7 @@ export function CompanyOverview({ symbol, className }: { symbol: string; classNa
             <span>Source:</span>
             {p.sourceUrl ? (
               <a href={p.sourceUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 underline underline-offset-2 hover:text-foreground">
-                {p.sourceName ?? 'source'} article 
+                {p.sourceName ?? 'source'} {p.sourceName === 'Yahoo Finance' ? 'company profile' : 'article'}
               </a>
             ) : <span>{p.sourceName}</span>}
             {p.licence && <span>· {p.licence}</span>}

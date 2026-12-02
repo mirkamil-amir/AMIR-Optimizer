@@ -54,8 +54,9 @@
 
 ## Company descriptions
 - From Wikipedia (CC BY-SA 4.0, attributed): encyclopedia text, not an issuer profile; it can lag corporate changes
-  and is refreshed at most every 30 days. 28 Nikkei 225 members and Insulet (PODD) have no linked article and show
-  "currently unavailable". The stock-detail panel navigates within the current page of the stock list (50 rows).
+  and is refreshed at most every 30 days. Listings without a linked article (about 330, AMIR-62) show the business
+  summary of their Yahoo Finance profile instead: issuer-style text from an unofficial API (personal, non-commercial use,
+  may stop working), in English only; a listing Yahoo has no summary for still shows "currently unavailable". The stock-detail panel navigates within the current page of the stock list (50 rows).
 
 ## Analyst data
 - From the unofficial Yahoo quote-summary API, which needs a session cookie and crumb: it may stop working or change

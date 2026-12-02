@@ -2,6 +2,18 @@
 
 Short records of decisions that are not obvious from the code. Newest first. Format: context → decision → consequences.
 
+## D-71 Yahoo Finance descriptions for listings without an article (2026-12-02)
+**Context:** about 330 of 2,221 companies (e.g. 4IG.BD) have no Wikipedia article in the constituent table the catalogue
+was built from, so their overview was always "unavailable". D-20 had rejected Yahoo profiles in 2026-10 because the
+session crumb looked like bot protection and Yahoo answered HTTP 429. Since AMIR-59 the analyst data use that session:
+the cookie and crumb are issued to Matrix's own User-Agent without imitating a browser or solving a challenge.
+**Decision (owner):** listings without an article get the business summary of their Yahoo Finance profile, requested by
+the listing's own ticker (never a name search), shown as published with Yahoo Finance named and linked (licence-bound
+attribution, as D-30 allows) and the retrieval date. Wikipedia stays first wherever an article exists. If Yahoo blocks
+the session (challenge, persistent 401/403/429), the overview reports the error; it is never worked around.
+**Consequences:** issuer-style text from an unofficial API for those listings; one more request per listing per 30 days
+on the shared throttle. Amends D-20.
+
 ## D-70 Analyst data on the stock page (2026-12-02)
 **Context:** Matrix never tells users to buy or sell and avoided names that suggest advice (D-47). The owner asked for
 analyst ratings, consensus and price targets from Yahoo Finance in a third tab of the stock card (with price history and

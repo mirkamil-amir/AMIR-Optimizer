@@ -57,6 +57,7 @@ public sealed class ApiFactory(string connectionString) : WebApplicationFactory<
         // Company descriptions: simulated provider only (no network).
         builder.UseSetting("MarketData:Profiles:Wikipedia:Enabled", "false");
         builder.UseSetting("MarketData:Profiles:Mock:Enabled", "true");
+        builder.UseSetting("MarketData:Profiles:Yahoo:Enabled", "false");
         builder.UseSetting("MarketData:Fundamentals:Yahoo:Enabled", "false");
         builder.UseSetting("MarketData:Fundamentals:Mock:Enabled", "true");
         builder.UseSetting("MarketData:Fundamentals:ScheduledRefresh:Enabled", "false");

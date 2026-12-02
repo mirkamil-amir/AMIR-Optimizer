@@ -1,5 +1,13 @@
 # Implementation status
 
+## 2026-12-02 (4): Yahoo Finance descriptions for listings without an article (AMIR-62, D-71)
+
+* About 330 companies without a Wikipedia article in the catalogue (e.g. 4IG.BD) get the business summary of their Yahoo
+  Finance profile, by ticker (`YahooProfileProvider`, reference `yahoo:<SYMBOL>`, `ICompanyProfileProvider.Supports`),
+  sharing the analyst provider's session and throttle (`YahooAnalystProvider.GetQuoteSummaryAsync`). Shown as "Yahoo
+  Finance company profile". Tests: `CompanyProfileProviderTests` (Yahoo parsing, one source per reference),
+  `CompanyProfileTests` (a listing without an article is described by ticker), `company-overview.test.tsx`.
+
 ## 2026-12-02 (3): Analyst ratings from the latest month with ratings (AMIR-61)
 
 * Ratings come from the latest month with ratings (current month, else up to three months back), labelled with that

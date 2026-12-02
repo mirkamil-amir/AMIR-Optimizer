@@ -10,6 +10,42 @@ public sealed class CompanyProfileProviderTests
     private static JsonElement Json(string s) => JsonDocument.Parse(s).RootElement;
 
     [Fact]
+    public void YahooProfile_TakesTheBusinessSummary_AsPublished_WithTheProfileLink()
+    {
+        // 4IG.BD on 2026-12-02 (shortened): no Wikipedia article in the catalogue, described by its Yahoo profile (AMIR-62).
+        var p = YahooProfileProvider.Parse(Json("""
+            {"quoteSummary":{"result":[{"assetProfile":{"website":"https://www.4ig.hu","industry":"Telecom Services",
+              "longBusinessSummary":"4iG Nyrt. engages in the telecommunication and information technology (IT) businesses in Hungary and the Western Balkans."}}],"error":null}}
+            """), "4IG.BD", 1800);
+        Assert.True(p.Found);
+        Assert.StartsWith("4iG Nyrt. engages in the telecommunication", p.Description);
+        Assert.Equal("https://finance.yahoo.com/quote/4IG.BD/profile", p.SourceUrl);
+        Assert.Equal("en", p.Language);
+    }
+
+    [Fact]
+    public void YahooProfile_WithoutSummary_IsNotFound_AndErrorsThrow()
+    {
+        var none = YahooProfileProvider.Parse(Json("""{"quoteSummary":{"result":[{"assetProfile":{"industry":"Banks"}}],"error":null}}"""), "XYZ.IS", 1800);
+        Assert.False(none.Found);
+        Assert.Null(none.Description);
+        var unknown = YahooProfileProvider.Parse(Json("""{"quoteSummary":{"result":null,"error":{"code":"Not Found","description":"Quote not found"}}}"""), "NOPE", 1800);
+        Assert.False(unknown.Found);
+        Assert.Throws<PortfolioOptimizer.Application.Abstractions.CompanyProfileProviderException>(() =>
+            YahooProfileProvider.Parse(Json("""{"quoteSummary":{"result":null,"error":{"code":"Unauthorized","description":"Invalid Crumb"}}}"""), "X", 1800));
+    }
+
+    [Fact]
+    public void EachReference_HasExactlyOneSource()
+    {
+        var wiki = new WikipediaProfileProvider(new HttpClient(), Microsoft.Extensions.Options.Options.Create(new WikipediaProfileOptions()));
+        Assert.True(wiki.Supports("en:Apple Inc."));
+        Assert.False(wiki.Supports("yahoo:4IG.BD"));
+        Assert.Equal("yahoo:4IG.BD", YahooProfileProvider.ReferenceFor("4IG.BD"));
+        Assert.Equal(CompanyProfileService.ListingReferencePrefix, YahooProfileProvider.ReferencePrefix);
+    }
+
+    [Fact]
     public void Summary_StandardArticle_MapsTextUrlAndLanguage()
     {
         var p = WikipediaProfileProvider.ParseSummary(Json("""
