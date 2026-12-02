@@ -9,8 +9,8 @@ namespace PortfolioOptimizer.Application.MarketData;
 
 /// <summary>
 /// Company description of a listing with its source.
-/// <see cref="Status"/>: Available, NotFound (the source has no usable text), NoReference (the catalogue has no article
-/// for this listing), Error (the source failed and nothing is cached), NotConfigured (no source enabled).
+/// <see cref="Status"/>: Available, NotFound (the source has no usable text), NoReference (indices and funds;
+/// companies without a catalogue article are resolved by ticker at Yahoo Finance, AMIR-62), Error (the source failed and nothing is cached), NotConfigured (no source enabled).
 /// When a refresh fails but an earlier description exists, it is returned with <see cref="IsStale"/> and a message.
 /// </summary>
 public sealed record CompanyProfileDto(
@@ -42,6 +42,8 @@ public sealed class CompanyProfileService(
     public static readonly TimeSpan ErrorRetry = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan FetchTimeout = TimeSpan.FromSeconds(20);
     private static readonly ConcurrentDictionary<int, SemaphoreSlim> Locks = new();
+    /// <summary>Reference of a listing without a catalogue article, resolved by its ticker (Yahoo Finance profile).</summary>
+    public const string ListingReferencePrefix = "yahoo:";
 
     public async Task<CompanyProfileDto> GetAsync(string symbol, CancellationToken ct)
     {
@@ -49,11 +51,11 @@ public sealed class CompanyProfileService(
         var asset = await db.Assets.AsNoTracking().SingleOrDefaultAsync(a => a.Symbol == s, ct) ?? throw new NotFoundException("Stock", s);
         if (asset.AssetType != AssetType.Equity)
             return Empty(asset, "NoReference", "Company descriptions are only available for individual companies, not for indices or funds.");
-        if (string.IsNullOrWhiteSpace(asset.ReferenceArticle))
-            return Empty(asset, "NoReference", "Company description is currently unavailable: the catalogue source has no article for this listing.");
-        var provider = providers.FirstOrDefault(p => p.IsConfigured);
+        // The catalogue's article, or – for listings without one – the listing itself at a source matched by ticker (AMIR-62).
+        var reference = string.IsNullOrWhiteSpace(asset.ReferenceArticle) ? ListingReferencePrefix + asset.Symbol : asset.ReferenceArticle;
+        var provider = providers.FirstOrDefault(p => p.IsConfigured && p.Supports(reference));
         var cached = await db.CompanyProfiles.AsNoTracking().SingleOrDefaultAsync(p => p.AssetId == asset.Id, ct);
-        if (cached is not null && cached.Reference == asset.ReferenceArticle && (provider is null || (!IsDue(cached) && SameSource(cached, provider))))
+        if (cached is not null && cached.Reference == reference && (provider is null || (!IsDue(cached) && SameSource(cached, provider))))
             return ToDto(asset, cached, provider);
         if (provider is null)
             return cached is { Status: CompanyProfileStatus.Available }
@@ -65,16 +67,16 @@ public sealed class CompanyProfileService(
         try
         {
             var entry = await db.CompanyProfiles.SingleOrDefaultAsync(p => p.AssetId == asset.Id, ct);
-            if (entry is not null && entry.Reference == asset.ReferenceArticle && !IsDue(entry) && SameSource(entry, provider)) return ToDto(asset, entry, provider);
+            if (entry is not null && entry.Reference == reference && !IsDue(entry) && SameSource(entry, provider)) return ToDto(asset, entry, provider);
             if (entry is null)
             {
-                entry = new CompanyProfile { AssetId = asset.Id, Reference = asset.ReferenceArticle, Status = CompanyProfileStatus.Error };
+                entry = new CompanyProfile { AssetId = asset.Id, Reference = reference, Status = CompanyProfileStatus.Error };
                 db.CompanyProfiles.Add(entry);
             }
-            else if (entry.Reference != asset.ReferenceArticle || !SameSource(entry, provider))
+            else if (entry.Reference != reference || !SameSource(entry, provider))
             {
                 // Another article or another source (e.g. simulated → Wikipedia): the old text must not be shown for it.
-                entry.Reference = asset.ReferenceArticle;
+                entry.Reference = reference;
                 entry.Status = CompanyProfileStatus.Error;
                 entry.Description = entry.SourceUrl = entry.Language = null;
                 entry.RetrievedAtUtc = null;
@@ -86,7 +88,7 @@ public sealed class CompanyProfileService(
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(FetchTimeout);
-                var result = await provider.GetAsync(asset.ReferenceArticle, timeout.Token);
+                var result = await provider.GetAsync(reference, timeout.Token);
                 entry.SourceName = provider.SourceName;
                 entry.Licence = provider.Licence;
                 entry.Language = result.Language;
@@ -108,7 +110,7 @@ public sealed class CompanyProfileService(
             catch (Exception ex) when (ex is CompanyProfileProviderException or HttpRequestException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
             {
                 var message = ex is OperationCanceledException ? "The description source did not answer in time." : ex.Message;
-                logger.LogWarning("Company profile for {Symbol} ({Reference}) failed: {Message}", asset.Symbol, asset.ReferenceArticle, message);
+                logger.LogWarning("Company profile for {Symbol} ({Reference}) failed: {Message}", asset.Symbol, reference, message);
                 entry.LastError = Truncate(message, 300);
                 // Keep an earlier description (served as stale); otherwise record the error.
                 if (entry.Status != CompanyProfileStatus.Available || entry.Description is null) entry.Status = CompanyProfileStatus.Error;

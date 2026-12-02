@@ -1,8 +1,10 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PortfolioOptimizer.Application.Dtos;
 using PortfolioOptimizer.Application.MarketData;
 using PortfolioOptimizer.Infrastructure.MarketData;
+using PortfolioOptimizer.Infrastructure.Persistence;
 
 namespace PortfolioOptimizer.IntegrationTests;
 
@@ -73,9 +75,15 @@ public sealed class CompanyProfileTests : IAsyncLifetime
         Assert.Equal("Error", (await Profile("ZZFA")).Status); // within the retry window: no new request
         Assert.Equal(calls, mock.Calls);
 
+        // No article in the catalogue: resolved by the listing's own ticker instead (AMIR-62; Yahoo Finance in production).
         var noRef = await Profile("ZZNO");
-        Assert.Equal("NoReference", noRef.Status);
-        Assert.Contains("unavailable", noRef.Message);
+        Assert.Equal("Available", noRef.Status);
+        Assert.Contains("SIMULATED profile of ZZNO", noRef.Description);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal("yahoo:ZZNO", await db.CompanyProfiles.Where(p => p.Asset!.Symbol == "ZZNO").Select(p => p.Reference).SingleAsync());
+        }
 
         var etf = await Profile("SPY");
         Assert.Equal("NoReference", etf.Status);

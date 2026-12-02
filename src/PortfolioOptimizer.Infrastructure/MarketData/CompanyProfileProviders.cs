@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using PortfolioOptimizer.Application.Abstractions;
+using PortfolioOptimizer.Application.MarketData;
 
 namespace PortfolioOptimizer.Infrastructure.MarketData;
 
@@ -40,6 +41,7 @@ public sealed class WikipediaProfileProvider(HttpClient http, IOptions<Wikipedia
     public string SourceName => "Wikipedia";
     public string Licence => "CC BY-SA 4.0";
     public bool IsConfigured => options.Value.Enabled;
+    public bool Supports(string reference) => !reference.StartsWith(YahooProfileProvider.ReferencePrefix, StringComparison.Ordinal);
 
     public async Task<ProviderCompanyProfile> GetAsync(string reference, CancellationToken ct)
     {
@@ -164,11 +166,14 @@ public sealed class MockProfileProvider(IOptions<MockProfileOptions> options) : 
     public string Licence => "Synthetic data";
     public bool IsConfigured => options.Value.Enabled;
     public int Calls => _calls;
+    public bool Supports(string reference) => true;
 
     public Task<ProviderCompanyProfile> GetAsync(string reference, CancellationToken ct)
     {
         Interlocked.Increment(ref _calls);
-        var (lang, title) = WikipediaProfileProvider.ParseReference(reference);
+        var (lang, title) = reference.StartsWith(YahooProfileProvider.ReferencePrefix, StringComparison.Ordinal)
+            ? ("en", reference[YahooProfileProvider.ReferencePrefix.Length..])
+            : WikipediaProfileProvider.ParseReference(reference);
         if (title.Contains("Failing", StringComparison.Ordinal)) throw new CompanyProfileProviderException(Name, "Simulated provider failure.");
         if (title.Contains("Missing", StringComparison.Ordinal))
             return Task.FromResult(new ProviderCompanyProfile(false, null, null, lang, title, "Simulated: no article text."));
@@ -176,4 +181,71 @@ public sealed class MockProfileProvider(IOptions<MockProfileOptions> options) : 
             $"SIMULATED profile of {title}: synthetic text for automated tests. It does not describe the real company.",
             $"https://example.invalid/profile/{Uri.EscapeDataString(title)}", lang, title));
     }
+}
+
+public sealed class YahooProfileOptions
+{
+    public const string Section = "MarketData:Profiles:Yahoo";
+
+    public bool Enabled { get; set; } = true;
+    /// <summary>Summaries are cut at a sentence boundary below this length.</summary>
+    public int MaxLength { get; set; } = 1800;
+}
+
+/// <summary>
+/// Company descriptions for listings whose catalogue source links no article (AMIR-62, owner 2026-12-02; about 330 of 2,221
+/// companies, e.g. 4IG.BD): the business summary of the listing's Yahoo Finance profile (quote-summary module
+/// <c>assetProfile</c>), requested by the listing's own ticker – never by a name search. Shown as published with Yahoo
+/// Finance named and linked (licence-bound attribution, D-30); unofficial API, personal non-commercial use. Uses the
+/// analyst provider's session and throttle (<see cref="YahooAnalystProvider.GetQuoteSummaryAsync"/>).
+/// </summary>
+public sealed class YahooProfileProvider(YahooAnalystProvider yahoo, IOptions<YahooProfileOptions> options) : ICompanyProfileProvider
+{
+    public const string ReferencePrefix = "yahoo:";
+
+    public string Name => "YahooProfile";
+    public string SourceName => "Yahoo Finance";
+    public string Licence => "© Yahoo, personal non-commercial use";
+    public bool IsConfigured => options.Value.Enabled;
+    public bool Supports(string reference) => reference.StartsWith(ReferencePrefix, StringComparison.Ordinal);
+
+    /// <summary>The reference of a listing without a catalogue article: "yahoo:4IG.BD".</summary>
+    public static string ReferenceFor(string symbol) => ReferencePrefix + symbol;
+
+    public async Task<ProviderCompanyProfile> GetAsync(string reference, CancellationToken ct)
+    {
+        var symbol = reference[ReferencePrefix.Length..];
+        try
+        {
+            using var doc = await yahoo.GetQuoteSummaryAsync(symbol, "assetProfile", ct);
+            return Parse(doc.RootElement, symbol, options.Value.MaxLength);
+        }
+        catch (AnalystDataProviderException ex)
+        {
+            throw new CompanyProfileProviderException(Name, ex.Message, ex.IsRateLimit, ex);
+        }
+    }
+
+    /// <summary>Maps an assetProfile answer: the business summary as published, or "not found" without one.</summary>
+    public static ProviderCompanyProfile Parse(JsonElement root, string symbol, int maxLength)
+    {
+        var url = $"https://finance.yahoo.com/quote/{Uri.EscapeDataString(SymbolMapper.ForYahoo(symbol))}/profile";
+        if (!root.TryGetProperty("quoteSummary", out var qs) || qs.ValueKind != JsonValueKind.Object)
+            throw new CompanyProfileProviderException("YahooProfile", "Unexpected response shape (no 'quoteSummary').");
+        if (qs.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.Object)
+        {
+            var code = Str(err, "code");
+            if (string.Equals(code, "Not Found", StringComparison.OrdinalIgnoreCase))
+                return new ProviderCompanyProfile(false, null, null, "en", symbol, "the source does not know this listing.");
+            throw new CompanyProfileProviderException("YahooProfile", Str(err, "description") ?? code ?? "Unknown provider error.");
+        }
+        var summary = qs.TryGetProperty("result", out var results) && results.ValueKind == JsonValueKind.Array && results.GetArrayLength() > 0
+            && results[0].TryGetProperty("assetProfile", out var profile) ? Str(profile, "longBusinessSummary")?.Trim() : null;
+        if (string.IsNullOrWhiteSpace(summary) || summary.Length < 40)
+            return new ProviderCompanyProfile(false, null, url, "en", symbol, "the source has no company description for this listing.");
+        return new ProviderCompanyProfile(true, WikipediaProfileProvider.Shorten(summary, maxLength), url, "en", symbol);
+    }
+
+    private static string? Str(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 }

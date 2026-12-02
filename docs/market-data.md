@@ -333,18 +333,25 @@ Shown in the stock-detail panel and on `/stocks/{symbol}` (`CompanyOverview`), s
   involved. References into another language edition (Nikkei 225 comes from German Wikipedia) are resolved to the English
   article through the interlanguage link when one exists. Coverage of the seed files: S&P 500 502/503, DAX 40/30, CAC 40
   and FTSE 100 all members, Nikkei 225 196/224.
-* **Not usable (verified 2026-10-15):** Alpha Vantage `OVERVIEW` answers "premium endpoint" for the configured key;
-  Yahoo `quoteSummary/assetProfile` requires a session crumb (an anti-scraping mechanism) and returned HTTP 429 – using it
-  would mean working around bot protection, which this project does not do.
+* **Listings without an article (AMIR-62, D-71, owner 2026-12-02):** about 330 of 2,221 companies (e.g. 4IG.BD; many
+  in Budapest, Istanbul, Seoul, Kuala Lumpur, Jakarta, Tel Aviv, Iceland). They get the business summary of their Yahoo
+  Finance profile (`quoteSummary` module `assetProfile`, `YahooProfileProvider`), requested by the listing's own ticker
+  (reference `yahoo:<SYMBOL>` in `CompanyProfiles.Reference`) – never a name search. Shown as published with "Yahoo
+  Finance company profile" linked, "© Yahoo, personal non-commercial use" and the retrieval date. It shares the analyst
+  data's session (cookie and crumb under Matrix's own User-Agent) and throttle; if Yahoo starts blocking, the overview
+  reports the error – it is never worked around. Wikipedia stays the source wherever the catalogue links an article.
+* **Not usable (verified 2026-10-15):** Alpha Vantage `OVERVIEW` answers "premium endpoint" for the configured key.
+  Yahoo `assetProfile` answered HTTP 429 then; it works since 2026-12-02 (see above and D-71).
 * **Cache:** table `CompanyProfiles` (one row per listing, separate from quotes). A description is reused for 30 days, a
   "not found" for 7 days, an error is retried after 15 minutes; one fetch per listing at a time; a failed refresh keeps
   the earlier text and marks it stale. A changed catalogue reference or a different source (e.g. simulated → Wikipedia)
   invalidates the entry.
 * **Statuses:** `Available`, `NotFound` (missing page, disambiguation page, extract shorter than 40 characters),
-  `NoReference` (no article in the catalogue, or an index/ETF), `Error` (source unreachable, HTTP error, rate limit,
+  `NoReference` (an index or ETF), `Error` (source unreachable, HTTP error, rate limit,
   malformed JSON, timeout 20 s), `NotConfigured`. The UI shows "Company description is currently unavailable." with the
   reason; it never shows invented text or the ticker as a description.
 * **Configuration:** `MarketData:Profiles:Wikipedia:Enabled` (default true; compose `PROFILES_WIKIPEDIA_ENABLED`),
+  `MarketData:Profiles:Yahoo:Enabled` (default true; compose `PROFILES_YAHOO_ENABLED`; off in tests and e2e),
   `MarketData:Profiles:Mock:Enabled` (simulated text for tests/e2e only; compose `PROFILES_MOCK_ENABLED`). Requests send a
   descriptive User-Agent as Wikimedia asks and are throttled to one per 200 ms.
 * `Asset.Description` is a legacy column that was never populated; it is no longer exposed.

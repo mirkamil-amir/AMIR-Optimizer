@@ -61,6 +61,7 @@ services:
       # Company descriptions (docs/market-data.md#company-descriptions).
       MarketData__Profiles__Wikipedia__Enabled: ${PROFILES_WIKIPEDIA_ENABLED:-true}
       MarketData__Profiles__Mock__Enabled: ${PROFILES_MOCK_ENABLED:-false}
+      MarketData__Profiles__Yahoo__Enabled: ${PROFILES_YAHOO_ENABLED:-true}
       MarketData__Fundamentals__Yahoo__Enabled: ${FUNDAMENTALS_YAHOO_ENABLED:-true}
       MarketData__Fundamentals__Mock__Enabled: ${FUNDAMENTALS_MOCK_ENABLED:-false}
       MarketData__Fundamentals__ScheduledRefresh__Enabled: ${FUNDAMENTALS_SCHEDULED_ENABLED:-true}
