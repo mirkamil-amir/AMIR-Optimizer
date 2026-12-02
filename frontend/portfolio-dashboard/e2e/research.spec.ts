@@ -84,6 +84,14 @@ test('watchlist: a row opens the stock; previous/next step through the watchlist
   // A click on the row itself (its exchange/currency line) opens the stock page.
   await page.getByTestId(`watch-row-${first}`).getByText(/ · USD$/).first().click()
   await expect(page).toHaveURL(new RegExp(`/stocks/${first}$`))
+  // Opened from Radar, only Radar is highlighted – not View and its Forge section (AMIR-55, D-69).
+  const primary = page.getByRole('navigation', { name: 'Primary' })
+  const onlyRadar = async () => {
+    await expect(primary.getByRole('link', { name: 'Radar' })).toHaveAttribute('aria-current', 'true')
+    await expect(primary.getByRole('link', { name: 'View' })).not.toHaveAttribute('aria-current')
+    await expect(page.getByRole('navigation', { name: 'View sections' }).first().locator('[aria-current]')).toHaveCount(0)
+  }
+  await onlyRadar()
   const nav = page.getByRole('navigation', { name: 'Watchlist navigation' })
   await expect(nav.getByText('1 of 2')).toBeVisible()
   await expect(nav.getByRole('button', { name: 'Previous stock' })).toBeDisabled()
@@ -95,6 +103,9 @@ test('watchlist: a row opens the stock; previous/next step through the watchlist
   await expect(page).toHaveURL(new RegExp(`/stocks/${second}$`))
   await expect(page.getByRole('heading', { name: new RegExp(`^${second} ·`) })).toBeVisible()
   await expect(nav.getByText('2 of 2')).toBeVisible()
+  await onlyRadar() // stepping keeps the area
+  await page.reload()
+  await onlyRadar() // and so does a reload
   await expect(nav.getByRole('button', { name: 'Next stock' })).toBeDisabled()
   await expect(page.getByRole('table', { name: new RegExp(`^Income statement of ${second}, fiscal years`) })).toBeVisible({ timeout: 30_000 })
 

@@ -12,6 +12,7 @@ import { useNewsSources, usePortfolioNews, useStocksBySymbols, useStoryClassific
 import type { WireClassification, WireCompany, WireExposure, WireMarketSection, WireSourceStatus, WireStory } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { entityHref, regionLabel, sourcesLabel, utcTime, wireBenchmarks } from '@/lib/wire'
+import { useStockLink } from '@/lib/stock-link'
 
 const attentionStyles = {
   High: 'border-foreground/50 font-semibold text-foreground',
@@ -39,6 +40,7 @@ export function AttentionLabel({ story }: { story: WireStory }) {
  * its weight and each currency its share, instead of a "Why you see this" line, and the row is condensed.
  */
 export function StoryRow({ story, showWhy = false, exposure }: { story: WireStory; showWhy?: boolean; exposure?: WireExposure[] }) {
+  const stockLink = useStockLink()
   const [open, setOpen] = useState(false)
   const [compare, setCompare] = useState<string | null>(null)
   const href = safeExternalUrl(story.url)
@@ -64,7 +66,7 @@ export function StoryRow({ story, showWhy = false, exposure }: { story: WireStor
           {story.assets.map((a) => {
             const held = holding(a.symbol)
             return (
-              <Link key={a.symbol} to={`/stocks/${encodeURIComponent(a.symbol)}`}
+              <Link key={a.symbol} {...stockLink(a.symbol)}
                 className={cn('rounded border px-1.5 py-0.5 font-medium text-foreground hover:bg-muted', (a.onWatchlist || a.held) && 'border-foreground/40')}
                 title={`${a.name ?? a.symbol}${a.onWatchlist ? ' · on your watchlist' : ''}${a.held ? ' · in one of your portfolios' : ''}${held ? ` · ${held.basis}` : ''}`}>
                 {a.symbol}
@@ -200,12 +202,13 @@ export function StoryList({ stories, label, showWhy = false, exposures }: { stor
 
 /** Company News: one block per company with its newest stories. */
 export function CompanyBlock({ company }: { company: WireCompany }) {
+  const stockLink = useStockLink()
   const relation = [company.held && 'in your portfolio', company.onWatchlist && 'on your watchlist', company.curated && 'curated list'].filter(Boolean).join(' · ')
   return (
     <section aria-label={`${company.symbol} news`} className="map-surface overflow-hidden rounded-xl border">
       <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-b px-3 py-2">
         <h3 className="text-sm font-semibold">
-          <Link to={`/stocks/${encodeURIComponent(company.symbol)}`} className="hover:underline">{company.name ?? company.symbol}</Link>
+          <Link {...stockLink(company.symbol)} className="hover:underline">{company.name ?? company.symbol}</Link>
           <span className="ml-1.5 font-normal text-muted-foreground">{company.symbol}{company.sector ? ` · ${company.sector}` : ''}</span>
         </h3>
         <p className="text-xs text-muted-foreground">
@@ -215,7 +218,7 @@ export function CompanyBlock({ company }: { company: WireCompany }) {
       {company.stories.map((s) => <StoryRow key={s.id} story={s} />)}
       {company.storyCount > company.stories.length && (
         <div className="px-3 py-1.5 text-xs">
-          <Link to={`/stocks/${encodeURIComponent(company.symbol)}`} className="text-muted-foreground hover:text-foreground hover:underline">
+          <Link {...stockLink(company.symbol)} className="text-muted-foreground hover:text-foreground hover:underline">
             All {company.symbol} news on its stock page
           </Link>
         </div>
@@ -316,6 +319,7 @@ export function SourcesPanel({ sources }: { sources: WireSourceStatus[] }) {
 
 /** Benchmarks with their stored last close and change, kind and date (never called live). */
 export function BenchmarksPanel() {
+  const stockLink = useStockLink()
   const stocks = useStocksBySymbols(wireBenchmarks)
   const rows = wireBenchmarks.map((s) => stocks.items.find((i) => i.symbol === s)).filter((i) => !!i)
   return (
@@ -329,7 +333,7 @@ export function BenchmarksPanel() {
         <ul className="space-y-1.5">
           {rows.map((r) => (
             <li key={r.symbol} className="flex items-start justify-between gap-2 text-xs">
-              <Link to={`/stocks/${encodeURIComponent(r.symbol)}`} className="min-w-0 truncate hover:underline" title={r.name ?? r.symbol}>
+              <Link {...stockLink(r.symbol)} className="min-w-0 truncate hover:underline" title={r.name ?? r.symbol}>
                 {r.name ?? r.symbol}
               </Link>
               <QuoteCell quote={r.quote} />
