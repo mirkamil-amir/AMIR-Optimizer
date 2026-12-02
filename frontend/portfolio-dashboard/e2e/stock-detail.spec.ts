@@ -90,15 +90,16 @@ test('detail panel: large layout, Previous/Next/Close, ranges, description and s
   await expect(dialog).toBeHidden()
 })
 
-test('detail panel: explicit fallback when no description exists, full-screen on a phone', async ({ page }) => {
+test('detail panel: a company without a catalogue article is described by its ticker, full-screen on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/stocks')
-  // PODD (Insulet) has no article link in the pinned S&P 500 table.
+  // PODD (Insulet) has no article link in the pinned S&P 500 table: its description comes from the listing's own profile
+  // by ticker (AMIR-62; simulated on the e2e stack). The "currently unavailable" path is covered by CompanyProfileTests.
   await page.getByLabel('Search company name or ticker').fill('PODD')
   // On a phone the Ticker column is hidden and the ticker sits under the company as "PODD · NASDAQ" (AMIR-58).
   await page.getByRole('row', { name: /PODD/ }).getByText(/^PODD( · |$)/).first().click()
   const dialog = page.getByRole('dialog')
-  await expect(dialog.getByText('Company description is currently unavailable.')).toBeVisible()
+  await expect(dialog.getByText(/SIMULATED profile of PODD/)).toBeVisible()
   // Full screen once the opening animation has finished.
   await expect.poll(async () => (await dialog.boundingBox())!.width).toBeGreaterThanOrEqual(388)
   await expect(dialog.getByRole('button', { name: 'Next' })).toBeVisible()
