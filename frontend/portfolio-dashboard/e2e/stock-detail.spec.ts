@@ -88,7 +88,8 @@ test('detail panel: explicit fallback when no description exists, full-screen on
   await page.goto('/stocks')
   // PODD (Insulet) has no article link in the pinned S&P 500 table.
   await page.getByLabel('Search company name or ticker').fill('PODD')
-  await page.getByRole('row', { name: /PODD/ }).getByText('PODD', { exact: true }).click()
+  // On a phone the Ticker column is hidden and the ticker sits under the company as "PODD · NASDAQ" (AMIR-58).
+  await page.getByRole('row', { name: /PODD/ }).getByText(/^PODD( · |$)/).first().click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByText('Company description is currently unavailable.')).toBeVisible()
   // Full screen once the opening animation has finished.
