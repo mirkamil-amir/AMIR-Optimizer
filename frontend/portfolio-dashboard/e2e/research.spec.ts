@@ -23,7 +23,7 @@ test('watchlist: add, inspect history and news, persist across sign-in, remove',
   await page.getByLabel('Search stocks to add').fill('Apple')
   await page.getByRole('listitem').filter({ hasText: 'AAPL' }).getByRole('button', { name: 'Add' }).click()
   await expect(page.getByText('AAPL added to your watchlist')).toBeVisible()
-  const row = page.getByRole('link', { name: 'AAPL', exact: true })
+  const row = page.getByRole('link', { name: /\(AAPL\)$/ })
   await expect(row).toBeVisible()
   await expect(page.getByText(/of 100 slots used/)).toBeVisible()
 
@@ -56,7 +56,7 @@ test('watchlist: add, inspect history and news, persist across sign-in, remove',
   await signOut(page)
   await signIn(page, email, strongPassword)
   await page.goto('/watchlist')
-  await expect(page.getByRole('link', { name: 'AAPL', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: /\(AAPL\)$/ })).toBeVisible()
 
   await page.getByRole('button', { name: 'Remove AAPL from watchlist' }).click()
   await expect(page.getByText('Your watchlist is empty')).toBeVisible()
