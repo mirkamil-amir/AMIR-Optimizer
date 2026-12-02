@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/common'
 import { CompanyOverview } from '@/components/company-overview'
 import { StockDataCard, type StockDataTab } from '@/components/stock-data-card'
+import { ValuationFacts } from '@/components/valuation-facts'
 import { QuoteProvenance, RefreshQuoteButton } from '@/components/stock-selection'
 import { ChangeText, PriceHistoryCard, WatchToggle } from '@/components/watchlist'
 import { errorMessage } from '@/lib/api'
@@ -207,6 +208,7 @@ function KeyFacts({ symbol, s, d, markets }: {
         <Fact label="ISIN" value={d ? d.isin ?? 'Not provided by the source' : '…'} />
         <Fact label="Stored history" value={s.observations > 0 ? `${num(s.observations, 0)} days (${date(s.firstDate)} – ${date(s.lastDate)})` : 'None yet'} />
         {d && s.observations > 0 && <Fact label="Price basis" value={d.hasAdjustedCloses ? 'Adjusted closes (splits and dividends)' : 'Raw closes only'} />}
+        <ValuationFacts symbol={symbol} />
       </dl>
       {s.observations > 0 && s.observations < 61 && (
         <Badge variant="outline" className="border-warn/50 text-warn">Fewer than 61 daily prices – excluded from analyses</Badge>

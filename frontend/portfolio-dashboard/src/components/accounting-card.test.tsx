@@ -45,7 +45,7 @@ describe('AccountingCard', () => {
     expect(headers).toEqual(['Income statement', 'FY 2025', 'FY 2024'])
     expect(within(table).getByText('€1.1B')).toBeInTheDocument()
     expect(screen.getByText('Reported in EUR')).toBeInTheDocument()
-    expect(screen.getByText('€20B')).toBeInTheDocument() // valuation
+    expect(screen.queryByText('€20B')).not.toBeInTheDocument() // valuation sits with the price since AMIR-60
 
     await user.click(screen.getByRole('radio', { name: 'Ratios' }))
     const ratios = screen.getByRole('table', { name: /Ratios of SAP.DE/ })

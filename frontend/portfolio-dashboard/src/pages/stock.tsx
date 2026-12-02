@@ -8,6 +8,7 @@ import { ChangeText, PriceHistoryCard, WatchToggle } from '@/components/watchlis
 import { CompanyNews } from '@/components/news'
 import { CompanyOverview } from '@/components/company-overview'
 import { StockDataCard, type StockDataTab } from '@/components/stock-data-card'
+import { ValuationFacts } from '@/components/valuation-facts'
 import { date, dateTime, money, num } from '@/lib/format'
 import { useStock, useWatchlist } from '@/lib/queries'
 import { useSelection } from '@/lib/selection'
@@ -76,6 +77,7 @@ export function StockPage() {
             <Item label="Listing (MIC)" value={[s.exchange, detail.data.mic].filter(Boolean).join(' · ') || '—'} />
             <Item label="ISIN" value={detail.data.isin ?? 'Not provided by the source'} />
             <Item label="Stored history" value={s.observations > 0 ? `${num(s.observations, 0)} days from ${date(s.firstDate)}` : 'None yet'} />
+            <ValuationFacts symbol={s.symbol} />
           </dl>
         </CardContent>
       </Card>

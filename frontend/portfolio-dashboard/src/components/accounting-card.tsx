@@ -12,7 +12,7 @@ type PeriodType = FinancialTable['periodType']
 
 /**
  * Accounting card of the stock-detail panel (AMIR-41): income statement, balance sheet, cash flow and ratios per fiscal
- * year or quarter (newest first), with the latest valuation figures below. Amounts are in the company's reporting
+ * year or quarter (newest first); the latest valuation figures sit with the price since AMIR-60 (`ValuationFacts`). Amounts are in the company's reporting
  * currency as published; ratios are computed from them. Independent of the price chart: a failure here never affects it.
  */
 export const ACCOUNTING_HINT = 'Reported figures of the company as published by the source, in the currency it reports in (not converted). Ratios are computed from them. At most four fiscal years and five quarters come from the source; older periods appear as Matrix keeps them.'
@@ -67,7 +67,6 @@ export function AccountingCard({ symbol, className, bare }: { symbol: string; cl
             <StatementTable table={table} section={shown} symbol={symbol} />
           )}
           {f.message && <p className="text-xs text-warn">{f.message}</p>}
-          {f.valuation.length > 0 && <Valuation f={f} />}
         </div>
       )}
     </ChartCard>
@@ -108,26 +107,6 @@ function StatementTable({ table, section, symbol }: { table: FinancialTable; sec
         </tbody>
       </table>
     </div>
-  )
-}
-
-function Valuation({ f }: { f: StockFinancials }) {
-  return (
-    <section aria-label="Valuation" className="border-t pt-3">
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
-        {f.valuation.map((v) => (
-          <div key={v.key} title={v.asOf ? `As of ${date(v.asOf)}` : undefined}>
-            <dt className="text-xs text-muted-foreground">
-              {ROW_EXPLANATIONS[v.key] ? <InfoTip of={v.label}>{ROW_EXPLANATIONS[v.key]}</InfoTip> : v.label}
-            </dt>
-            <dd className="tabular">{financialValue(v.kind, v.value, v.currency)}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="mt-2 text-xs text-muted-foreground">
-        Valuation as published by the source{f.valuation[0]?.asOf ? `, latest as of ${date(f.valuation.map((v) => v.asOf ?? '').sort().at(-1))}` : ''}; it can lag the latest price.
-      </p>
-    </section>
   )
 }
 
