@@ -10,7 +10,8 @@ using PortfolioOptimizer.Application.MarketData;
 namespace PortfolioOptimizer.Infrastructure.MarketData;
 
 /// <summary>
-/// Fetches queued listings' reported figures one after another (<see cref="FundamentalsService.RefreshAsync"/>), outside the
+/// Fetches queued listings' reported figures and analyst data one after another (<see cref="FundamentalsService.RefreshAsync"/>,
+/// <see cref="AnalystService.RefreshAsync"/>, each only when due), outside the
 /// user's request. Two in-memory queues: listings of a page someone is looking at always go first, the scheduled full
 /// refresh (<see cref="ScheduledFundamentalsRefresh"/>) fills the rest. What is stored and when it was fetched stays in
 /// <c>FundamentalsFetchStates</c>, so after a restart the next page view or scheduled run queues missing listings again.
@@ -93,6 +94,8 @@ public sealed class FundamentalsRefreshWorker(IServiceScopeFactory scopes, ILogg
             {
                 using var scope = scopes.CreateScope();
                 await scope.ServiceProvider.GetRequiredService<FundamentalsService>().RefreshAsync(assetId, stoppingToken);
+                // Analyst data share the queue (AMIR-59): each service fetches only what is due for the listing.
+                await scope.ServiceProvider.GetRequiredService<AnalystService>().RefreshAsync(assetId, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -145,6 +148,8 @@ public sealed class ScheduledFundamentalsRefresh(IServiceScopeFactory scopes, IO
                     using var scope = scopes.CreateScope();
                     var queued = await scope.ServiceProvider.GetRequiredService<FundamentalsService>().ScheduleDueAsync(stoppingToken);
                     if (queued > 0) logger.LogInformation("Scheduled fundamentals refresh queued {Count} companies", queued);
+                    var analyst = await scope.ServiceProvider.GetRequiredService<AnalystService>().ScheduleDueAsync(stoppingToken);
+                    if (analyst > 0) logger.LogInformation("Scheduled analyst data refresh queued {Count} companies", analyst);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && ExceptionFilters.IsRecoverable(ex))
                 {

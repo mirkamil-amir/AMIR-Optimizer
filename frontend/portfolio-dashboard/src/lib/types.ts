@@ -1296,6 +1296,38 @@ export interface StockFinancials {
   message: string | null
 }
 
+/** Analyst data of one stock (`GET /stocks/{symbol}/analyst`, AMIR-59, D-70): third-party opinion, not a Matrix recommendation. */
+export interface StockAnalyst {
+  symbol: string
+  status: StockFundamentals['status']
+  /** Counts of the latest month only (`month` = its first day). */
+  ratings: { month: string; strongBuy: number; buy: number; hold: number; sell: number; strongSell: number; total: number } | null
+  /** The source's average rating (1 = strong buy … 5 = strong sell), its label and the number of analysts. */
+  consensus: { mean: number | null; key: string | null; analystCount: number | null } | null
+  /** Price targets in major units of `currency` (the listing's trading currency). */
+  targets: { mean: number | null; median: number | null; low: number | null; high: number | null; currency: string | null } | null
+  /** The most recent rating changes, newest first (`totalChanges` stored). */
+  changes: AnalystRatingChange[]
+  totalChanges: number
+  retrievedAtUtc: string | null
+  isSimulated: boolean
+  message: string | null
+  disclaimer: string
+}
+
+export interface AnalystRatingChange {
+  gradedAtUtc: string
+  firm: string
+  fromGrade: string | null
+  toGrade: string | null
+  /** The source's code: up, down, main, init, reit. */
+  action: string | null
+  priceTargetAction: string | null
+  priceTarget: number | null
+  priorPriceTarget: number | null
+  currency: string | null
+}
+
 export interface PeriodChange {
   range: HistoryRange
   change: number | null

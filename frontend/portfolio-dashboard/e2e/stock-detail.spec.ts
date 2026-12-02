@@ -42,7 +42,11 @@ test('detail panel: large layout, Previous/Next/Close, ranges, description and s
   await dialog.getByRole('radiogroup', { name: 'Time range' }).getByRole('radio', { name: '3M' }).click()
   await expect(dialog.getByText(/Change 3M:/)).toBeVisible()
 
-  // Accounting card beside the chart (e2e stack: simulated company figures, fetched in the background).
+  // One card with three tabs (AMIR-59): accounting (e2e stack: simulated company figures, fetched in the background) …
+  const tabs = dialog.getByRole('tablist', { name: new RegExp(`^Data of ${first.replace('.', '\\.')}$`) })
+  await expect(tabs.getByRole('tab')).toHaveText(['Price history', 'Accounting', 'Analyst data'])
+  await tabs.getByRole('tab', { name: 'Accounting' }).click()
+  await expect(dialog.getByText(/Change 3M:/)).toBeHidden()
   const income = dialog.getByRole('table', { name: new RegExp(`^Income statement of ${first.replace('.', '\\.')}, fiscal years`) })
   await expect(income).toBeVisible({ timeout: 30_000 })
   await expect(income.getByRole('columnheader', { name: 'FY 2025' })).toBeVisible()
@@ -52,23 +56,26 @@ test('detail panel: large layout, Previous/Next/Close, ranges, description and s
   await expect(dialog.getByRole('table', { name: /^Ratios of / }).getByRole('rowheader', { name: 'Revenue growth' })).toBeVisible()
   await dialog.getByRole('radiogroup', { name: 'Periods' }).getByRole('radio', { name: 'Quarters' }).click()
   await expect(dialog.getByRole('table', { name: /quarters, newest first$/ })).toBeVisible()
-  // Side by side at this width; the edge between the cards moves with the keyboard without switching the stock.
-  const edge = dialog.getByRole('separator', { name: 'Resize price history and accounting' })
-  await expect(edge).toHaveAttribute('aria-valuenow', '50')
-  await edge.focus()
+  // … and analyst data (simulated): the latest month's ratings, consensus and targets with the disclaimer. The arrow keys
+  // move between the tabs without switching the stock; a DAX listing has no rating changes.
+  await tabs.getByRole('tab', { name: 'Accounting' }).focus()
   await page.keyboard.press('ArrowRight')
-  await expect(edge).toHaveAttribute('aria-valuenow', '55')
+  await expect(tabs.getByRole('tab', { name: 'Analyst data' })).toHaveAttribute('aria-selected', 'true')
   await expect(dialog.getByRole('heading', { name: new RegExp(`· ${first.replace('.', '\\.')}$`) })).toBeVisible()
-  await page.keyboard.press('Enter') // back to 50/50
-  await expect(edge).toHaveAttribute('aria-valuenow', '50')
+  await expect(dialog.getByText(/not a recommendation by Matrix/)).toBeVisible({ timeout: 30_000 })
+  await expect(dialog.getByRole('table', { name: /^Analyst ratings, / })).toBeVisible()
+  await expect(dialog.getByRole('region', { name: 'Price targets' })).toContainText('Average')
+  await expect(dialog.getByText('The source reports no rating changes for this listing.')).toBeVisible()
 
   await dialog.getByRole('button', { name: 'Next' }).click()
   await expect(dialog.getByRole('heading', { name: new RegExp(`· ${second.replace('.', '\\.')}$`) })).toBeVisible()
   await expect(dialog.getByText(/^2 of 40 in the current list$/)).toBeVisible()
   await expect(dialog.getByText(new RegExp(`SIMULATED profile of `))).toBeVisible()
+  await expect(dialog.getByRole('tab', { name: 'Analyst data' })).toHaveAttribute('aria-selected', 'true') // the tab stays
 
   await dialog.getByRole('button', { name: 'Previous' }).click()
   await expect(dialog.getByRole('heading', { name: new RegExp(`· ${first.replace('.', '\\.')}$`) })).toBeVisible()
+  await dialog.getByRole('tab', { name: 'Price history' }).click()
   await expect(dialog.getByText(/Change 3M:/)).toBeVisible() // range kept while navigating
 
   await dialog.getByRole('button', { name: 'Close' }).click()

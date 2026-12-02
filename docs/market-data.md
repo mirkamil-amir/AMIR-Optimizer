@@ -402,7 +402,7 @@ allows and always in Full screen), served by `GET /api/v1/stocks/fundamentals?sy
   value, credit-loss provisions) were added on 2026-11-23; `IFundamentalsProvider.ConceptsChangedAtUtc` makes the scheduled
   run fetch every listing fetched before that once more.
 * **Accounting card (AMIR-41):** the stock-detail panel and the stock page opened from Radar (`/stocks/:symbol`, AMIR-42)
-  show an **Accounting** card beside the price history (side by side on wide screens, stacked below), served by `GET /api/v1/stocks/{symbol}/financials` (`GetFinancialsAsync`,
+  show **Accounting** as the second tab of the stock card (Price history · Accounting · Analyst data, AMIR-59), served by `GET /api/v1/stocks/{symbol}/financials` (`GetFinancialsAsync`,
   `FinancialStatements`; unknown symbol → 404). Years or quarters (newest first) × Income / Balance sheet / Cash flow /
   Ratios, plus the latest valuation figures (market cap, EV, P/E, forward P/E – analyst estimates –, P/B, P/S,
   EV/EBITDA) with their date. Amounts stay in the company's reporting currency (no conversion: rates of different years
@@ -415,11 +415,46 @@ allows and always in Full screen), served by `GET /api/v1/stocks/fundamentals?sy
   claims – claims/revenue and expenses/revenue, approximations because the source has no earned premiums (no loss or
   combined ratio, no CET1 or Solvency II ratio). One "Revenue growth" row: against the year before in
   the Years view, against the previous quarter in the Quarters view (seasonal swings included). ROE and ROIC
-  in the Quarters view are the quarter's own return, not annualised (F-FUN-014). Period columns empty in the chosen statement are hidden. The edge between the two cards can be dragged
-  (25–75 %, double-click or Enter resets, arrow keys while focused; `SplitRow`, remembered in the browser's local
-  storage). Pending figures are asked for again every 2 s.
+  in the Quarters view are the quarter's own return, not annualised (F-FUN-014). Period columns empty in the chosen statement are hidden. Pending figures are asked for again every 2 s.
+* **Stock card (AMIR-59, owner 2026-12-02):** price history, accounting and analyst data are one card with a tab bar on
+  top (`StockDataCard`; arrow keys, Home and End move between tabs; each tab's explanation is its tooltip). Only the
+  chosen panel is rendered, and the choice stays while stepping through stocks. Until then price history and accounting
+  sat side by side with a draggable edge (`SplitRow`, removed).
 * **Statuses:** `Available`, `Pending`, `NotFound`, `Error`, `NotApplicable` (ETFs, indices), `NotConfigured`. A metric
   without inputs is `null` with the reason (e.g. ROIC of banks and insurers, which report no EBIT) – shown as "—" with the
   reason on hover, never 0.
 * **Configuration:** `MarketData:Fundamentals:Yahoo:Enabled` (default true; compose `FUNDAMENTALS_YAHOO_ENABLED`),
   `MarketData:Fundamentals:Mock:Enabled` (simulated figures for tests/e2e only; compose `FUNDAMENTALS_MOCK_ENABLED`).
+
+## Analyst data
+
+Third tab of the stock card (AMIR-59, owner's decision D-70): what analysts think of a company, **as published by the
+source – not a recommendation by Matrix and not investment advice**. The disclaimer is shown above the figures and comes
+from the API (`StockAnalystDto.Disclaimer`). Nothing here feeds an optimization, an ML Optimization or Matrix Pilot.
+
+* **Source:** Yahoo Finance quote summary (`/v10/finance/quoteSummary/{symbol}`, modules `recommendationTrend`,
+  `financialData`, `upgradeDowngradeHistory`, `price`; `YahooAnalystProvider`), unofficial and for personal,
+  non-commercial use like the other Yahoo endpoints. It needs a session: a cookie from `fc.yahoo.com` and the crumb
+  issued for it (`/v1/test/getcrumb`), kept for 6 hours in `YahooCrumbSession` and renewed once when the source rejects
+  it (HTTP 401/403). The cookie is sent by hand (the HTTP handler keeps none), never logged or returned.
+* **Shown:** (1) **ratings** – the counts of strong buy / buy / hold / sell / strong sell of the source's current month
+  only (the earlier months it also returns are not kept, owner 2026-12-02); (2) **consensus** – the source's average
+  rating (1 = strong buy … 5 = strong sell), its label and the number of analysts; (3) **price targets** – average,
+  median, lowest and highest in the listing's trading currency (pence → pounds via `CurrencyUnits`); (4) **rating
+  changes** – upgrades, downgrades, initiations etc. by named firms with their price targets, newest first (the 200 most
+  recent are served; a `SearchableTable`). The source lists rating changes mostly for US companies (none for the
+  Frankfurt, London and Tokyo listings probed on 2026-12-02).
+* **Storage:** `AnalystSnapshots` – one row per listing, replaced by every refresh (latest data only, also the fetch
+  state: status, attempt, retrieval, last error); `AnalystRatingChanges` – events, inserted once (unique per listing,
+  source, time and firm) and never rewritten. Shared reference data, cascade-deleted with the asset.
+* **Refresh: daily.** The company-figure worker (`FundamentalsRefreshWorker`) fetches both for each queued listing
+  (`AnalystService.RefreshAsync`, only when due): after 1 day when available, 7 days when the source has none, 15 minutes
+  after an error. Opening the tab queues a missing or due listing ahead of the rest ("Pending", asked again every 2 s);
+  the scheduled run (`ScheduledFundamentalsRefresh`, every 6 hours) queues every company whose data are due, so all
+  ~2,300 companies are refreshed once a day (one request per listing, 2 per second ≈ 20 minutes). A failed refresh keeps
+  the earlier data with a note.
+* **Statuses:** as for company figures (`Available`, `Pending`, `NotFound`, `Error`, `NotApplicable` for ETFs and
+  indices, `NotConfigured`); `GET /api/v1/stocks/{symbol}/analyst`, unknown symbol → 404, sign-in required.
+* **Configuration:** `MarketData:Analyst:Yahoo:Enabled` (default true; compose `ANALYST_YAHOO_ENABLED`),
+  `MarketData:Analyst:Mock:Enabled` (simulated data for tests/e2e only; compose `ANALYST_MOCK_ENABLED`; symbols with
+  "FAIL"/"MISSING" fail or have none, US symbols get three rating changes).

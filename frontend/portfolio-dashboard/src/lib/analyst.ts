@@ -1,0 +1,63 @@
+import type { AnalystRatingChange, StockAnalyst } from './types'
+
+/** The five rating levels in the source's order (1 = strong buy … 5 = strong sell). */
+export const RATING_LEVELS = [
+  { key: 'strongBuy', label: 'Strong buy' },
+  { key: 'buy', label: 'Buy' },
+  { key: 'hold', label: 'Hold' },
+  { key: 'sell', label: 'Sell' },
+  { key: 'strongSell', label: 'Strong sell' },
+] as const
+
+export type RatingLevel = (typeof RATING_LEVELS)[number]['key']
+
+/** "strong_buy" → "Strong buy"; the source's own label of its average rating, unchanged in meaning. */
+export function consensusLabel(key: string | null | undefined): string {
+  if (!key) return '—'
+  const words = key.replace(/_/g, ' ').trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+const ACTIONS: Record<string, string> = {
+  up: 'Upgrade',
+  down: 'Downgrade',
+  main: 'Maintained',
+  init: 'Initiated',
+  reit: 'Reiterated',
+}
+
+/** The source's action code as words ("up" → "Upgrade"); an unknown code is shown as given. */
+export function actionLabel(action: string | null | undefined): string {
+  if (!action) return '—'
+  return ACTIONS[action] ?? action
+}
+
+/** "Hold → Buy", or just the new grade when there was none before. */
+export function gradeChange(c: Pick<AnalystRatingChange, 'fromGrade' | 'toGrade'>): string {
+  if (c.fromGrade && c.toGrade && c.fromGrade !== c.toGrade) return `${c.fromGrade} → ${c.toGrade}`
+  return c.toGrade ?? c.fromGrade ?? '—'
+}
+
+/** "December 2026" for the first day of a month (ISO date). */
+export function monthLabel(iso: string): string {
+  const [y, m] = iso.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+}
+
+/** Share of each rating level in the month's total (0 when there are no ratings). */
+export function ratingShares(r: NonNullable<StockAnalyst['ratings']>): Record<RatingLevel, number> {
+  const total = r.total > 0 ? r.total : 0
+  return Object.fromEntries(RATING_LEVELS.map((l) => [l.key, total ? r[l.key] / total : 0])) as Record<RatingLevel, number>
+}
+
+/** Explanation of the tab (its tooltip) and of every section; matches the server (AnalystService, YahooAnalystProvider). */
+export const ANALYST_HINT =
+  'Ratings, consensus and price targets of third-party analysts as published by the data source, refreshed daily – ' +
+  'not a recommendation by Matrix and not investment advice. Matrix does not use them anywhere else.'
+
+export const ANALYST_EXPLANATIONS = {
+  ratings: 'How many analysts rate the stock at each level this month, as counted by the source. Only the latest month is shown.',
+  consensus: 'The source\'s average of all ratings on a scale from 1 (strong buy) to 5 (strong sell), with its own label for that average.',
+  targets: 'The share prices analysts give as their targets (usually for about twelve months ahead; the source does not say), in the listing\'s trading currency: average, median, lowest and highest.',
+  changes: 'Upgrades, downgrades and other rating actions by named firms with their price targets, newest first. The source lists them mostly for US companies.',
+} as const

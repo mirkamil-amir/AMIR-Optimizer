@@ -1,3 +1,4 @@
+| Analyst data | `AnalystSnapshots`, `AnalystRatingChanges` | the latest analyst snapshot per listing (rating counts of the current month, consensus, price targets in the trading currency, `numeric(28,8)`; also the fetch state) replaced by each daily refresh, and rating changes by named firms inserted once (unique `(AssetId, Source, GradedAtUtc, Firm)`). Shared reference data, cascade-deleted with the asset; migration `AnalystData` (additive, AMIR-59). See [market-data.md](market-data.md#analyst-data) |
 # Database
 
 PostgreSQL 17 via EF Core 10 + Npgsql. Context: `src/PortfolioOptimizer.Infrastructure/Persistence/AppDbContext.cs`

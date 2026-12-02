@@ -1,5 +1,16 @@
 # Implementation status
 
+## 2026-12-02: One stock card with price history, accounting and analyst data (AMIR-59, D-70)
+
+* The stock-detail panel and the stock page show one card with tabs Price history · Accounting · Analyst data
+  (`StockDataCard`) instead of two cards side by side; the draggable edge (`SplitRow`) is gone.
+* Analyst data from Yahoo's quote summary: the latest month's rating counts, consensus, price targets and rating changes,
+  labelled third-party opinion, refreshed daily on the company-figure worker (`AnalystService`, `YahooAnalystProvider`,
+  tables `AnalystSnapshots`, `AnalystRatingChanges`, `GET /stocks/{symbol}/analyst`).
+* Tests: `AnalystProviderTests` (parsing, pence, snapshot), `AnalystDataTests` (integration: background fetch, unavailable
+  paths, daily refresh, rating changes once, sign-in), `stock-data-card.test.tsx`, `analyst.test.ts`, e2e
+  `stock-detail.spec.ts` and `research.spec.ts` (tabs, analyst data).
+
 ## 2026-11-20: Matrix Pilot fallback models (AMIR-38, D-68)
 
 * `MATRIX_PILOT_FALLBACKS` names ordered fallback models; a cycle moves on only while no model has answered, so one model

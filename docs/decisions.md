@@ -2,6 +2,18 @@
 
 Short records of decisions that are not obvious from the code. Newest first. Format: context → decision → consequences.
 
+## D-70 Analyst data on the stock page (2026-12-02)
+**Context:** Matrix never tells users to buy or sell and avoided names that suggest advice (D-47). The owner asked for
+analyst ratings, consensus and price targets from Yahoo Finance in a third tab of the stock card (with price history and
+accounting combined into one card), showing only the latest ratings and refreshed daily.
+**Decision:** show them as **third-party opinion**, exactly as published, with a disclaimer that they are not a
+recommendation by Matrix and not investment advice (`AnalystService.Disclaimer`, shown above the figures). The counts use
+one neutral colour (no green/red that would rate the levels). Only the latest snapshot per listing is kept; rating
+changes are events stored once. Daily refresh on the company-figure worker, one request per listing.
+**Consequences:** analyst data are display-only: no optimization, ML Optimization, Matrix Pilot tool or reality check
+reads them, and the tab is named "Analyst data" (a description, not an advisor). The source is unofficial (session
+cookie and crumb) and may break; failures keep the earlier data with a note. See market-data.md › Analyst data.
+
 ## D-69 A stock page highlights the area it was opened from (2026-12-02)
 **Context:** a stock page (`/stocks/:symbol`) opened from Radar lit up View and Forge (D-29: the most specific prefix of
 the address wins). The owner found that misleading – it suggested the watchlist's stocks belong to View and Forge – and

@@ -131,6 +131,21 @@ public static class DependencyInjection
         services.Configure<ScheduledFundamentalsOptions>(configuration.GetSection(ScheduledFundamentalsOptions.Section));
         services.AddHostedService<ScheduledFundamentalsRefresh>();
 
+        // Analyst data (AMIR-59, D-70): Yahoo quote summary (unofficial, cookie + crumb sent by hand, so the handler keeps no
+        // cookies), simulated provider for tests only (registered first). Fetched by the fundamentals worker, refreshed daily.
+        services.Configure<YahooAnalystOptions>(configuration.GetSection(YahooAnalystOptions.Section));
+        services.Configure<MockAnalystOptions>(configuration.GetSection(MockAnalystOptions.Section));
+        services.AddSingleton<YahooCrumbSession>();
+        AddProviderClient<YahooAnalystProvider, YahooAnalystOptions>(services, (o, c) =>
+        {
+            c.BaseAddress = new Uri(o.BaseUrl);
+            c.Timeout = Timeout.InfiniteTimeSpan;
+        }, o => o.MinRequestIntervalMs, o => o.TimeoutSeconds);
+        services.AddHttpClient<YahooAnalystProvider>().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
+        services.AddSingleton<MockAnalystProvider>();
+        services.AddTransient<IAnalystDataProvider>(sp => sp.GetRequiredService<MockAnalystProvider>());
+        services.AddTransient<IAnalystDataProvider>(sp => sp.GetRequiredService<YahooAnalystProvider>());
+
         // News: Yahoo company news (unofficial), official central-bank RSS feeds, and a simulated provider for tests only.
         services.Configure<NewsOptions>(configuration.GetSection(NewsOptions.Section));
         services.Configure<YahooNewsOptions>(configuration.GetSection(YahooNewsOptions.Section));

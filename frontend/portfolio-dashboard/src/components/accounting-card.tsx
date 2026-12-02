@@ -15,7 +15,9 @@ type PeriodType = FinancialTable['periodType']
  * year or quarter (newest first), with the latest valuation figures below. Amounts are in the company's reporting
  * currency as published; ratios are computed from them. Independent of the price chart: a failure here never affects it.
  */
-export function AccountingCard({ symbol, className }: { symbol: string; className?: string }) {
+export const ACCOUNTING_HINT = 'Reported figures of the company as published by the source, in the currency it reports in (not converted). Ratios are computed from them. At most four fiscal years and five quarters come from the source; older periods appear as Matrix keeps them.'
+
+export function AccountingCard({ symbol, className, bare }: { symbol: string; className?: string; bare?: boolean }) {
   const financials = useStockFinancials(symbol)
   // Only render figures that belong to the stock currently shown.
   const f = financials.data?.symbol === symbol ? financials.data : undefined
@@ -30,8 +32,9 @@ export function AccountingCard({ symbol, className }: { symbol: string; classNam
   return (
     <ChartCard
       className={className}
+      bare={bare}
       title="Accounting"
-      hint="Reported figures of the company as published by the source, in the currency it reports in (not converted). Ratios are computed from them. At most four fiscal years and five quarters come from the source; older periods appear as Matrix keeps them."
+      hint={ACCOUNTING_HINT}
       description={f?.status === 'Available' ? (
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {currency && <span>Reported in {currency}</span>}

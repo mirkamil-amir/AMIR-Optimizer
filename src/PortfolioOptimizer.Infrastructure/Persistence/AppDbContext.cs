@@ -47,6 +47,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CompanyProfile> CompanyProfiles => Set<CompanyProfile>();
     public DbSet<FundamentalFact> FundamentalFacts => Set<FundamentalFact>();
     public DbSet<FundamentalsFetchState> FundamentalsFetchStates => Set<FundamentalsFetchState>();
+    public DbSet<AnalystSnapshot> AnalystSnapshots => Set<AnalystSnapshot>();
+    public DbSet<AnalystRatingChange> AnalystRatingChanges => Set<AnalystRatingChange>();
     public DbSet<NewsArticle> NewsArticles => Set<NewsArticle>();
     public DbSet<NewsArticleAsset> NewsArticleAssets => Set<NewsArticleAsset>();
     public DbSet<NewsArticleClassification> NewsArticleClassifications => Set<NewsArticleClassification>();
@@ -198,6 +200,37 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.StatementsFingerprint).HasMaxLength(64);
             e.Property(x => x.LastError).HasMaxLength(300);
             e.HasOne(x => x.Asset).WithOne().HasForeignKey<FundamentalsFetchState>(x => x.AssetId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Analyst data (AMIR-59, D-70): the latest snapshot per listing and the rating changes (events, inserted once).
+        b.Entity<AnalystSnapshot>(e =>
+        {
+            e.HasKey(x => x.AssetId);
+            e.Property(x => x.Source).HasMaxLength(40);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.LastError).HasMaxLength(300);
+            e.Property(x => x.RecommendationKey).HasMaxLength(24);
+            e.Property(x => x.TargetCurrency).HasMaxLength(3);
+            e.Property(x => x.TargetMean).HasPrecision(28, 8);
+            e.Property(x => x.TargetMedian).HasPrecision(28, 8);
+            e.Property(x => x.TargetLow).HasPrecision(28, 8);
+            e.Property(x => x.TargetHigh).HasPrecision(28, 8);
+            e.HasOne(x => x.Asset).WithOne().HasForeignKey<AnalystSnapshot>(x => x.AssetId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<AnalystRatingChange>(e =>
+        {
+            e.Property(x => x.Source).HasMaxLength(40);
+            e.Property(x => x.Firm).HasMaxLength(120);
+            e.Property(x => x.FromGrade).HasMaxLength(40);
+            e.Property(x => x.ToGrade).HasMaxLength(40);
+            e.Property(x => x.Action).HasMaxLength(16);
+            e.Property(x => x.PriceTargetAction).HasMaxLength(40);
+            e.Property(x => x.Currency).HasMaxLength(3);
+            e.Property(x => x.PriceTarget).HasPrecision(28, 8);
+            e.Property(x => x.PriorPriceTarget).HasPrecision(28, 8);
+            e.HasIndex(x => new { x.AssetId, x.Source, x.GradedAtUtc, x.Firm }).IsUnique();
+            e.HasOne(x => x.Asset).WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<NewsArticle>(e =>
