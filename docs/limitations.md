@@ -60,7 +60,10 @@
 ## Analyst data
 - From the unofficial Yahoo quote-summary API, which needs a session cookie and crumb: it may stop working or change
   without notice (failures keep the earlier data with a note). Personal, non-commercial use only.
-- Only the latest month's rating counts are kept (owner's choice), so no history of how opinions moved; rating changes are
+- Only one month of rating counts is kept – the latest with ratings, which can be a few months old for thinly covered
+  companies (owner's choice, AMIR-61) – so no history of how opinions moved. Many smaller listings (e.g. Budapest,
+  Istanbul, Seoul, Kuala Lumpur) have no analyst coverage at the source at all (about 120 of 2,221 companies on
+  2026-12-02, plus 110 the source does not know); rating changes are
   kept from 2026-12-02 on as returned by the source, mostly for US companies only. The price-target horizon is not stated
   by the source. Third-party opinion, shown for information only and never used in any calculation (D-70).
 

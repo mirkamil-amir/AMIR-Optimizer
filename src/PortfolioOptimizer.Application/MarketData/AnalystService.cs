@@ -93,16 +93,19 @@ public sealed class AnalystService(
                 .Select(c => new AnalystRatingChangeDto(c.GradedAtUtc, c.Firm, c.FromGrade, c.ToGrade, c.Action, c.PriceTargetAction,
                     c.PriceTarget, c.PriorPriceTarget, c.Currency))
                 .ToListAsync(ct);
+            // A consensus label without an average or analyst count is the source's placeholder, not an opinion (AMIR-61).
+            var consensus = snap.RecommendationMean is null && snap.AnalystCount is null
+                ? null : new AnalystConsensusDto(snap.RecommendationMean, snap.RecommendationKey, snap.AnalystCount);
+            var targets = snap.TargetMean is null && snap.TargetLow is null && snap.TargetHigh is null && snap.TargetMedian is null
+                ? null : new AnalystTargetsDto(snap.TargetMean, snap.TargetMedian, snap.TargetLow, snap.TargetHigh, snap.TargetCurrency);
+            var ratings = Ratings(snap);
+            if (ratings is null && consensus is null && targets is null && total == 0)
+                return Empty("NotFound", "Analyst data are unavailable: the source has no analyst coverage for this listing.", provider.IsSimulated);
             var message = snap.LastError is not { } err ? null
                 : snap.Status == FundamentalsFetchStatus.NotFound
                     ? $"Showing analyst data retrieved on {snap.RetrievedAtUtc:yyyy-MM-dd}; the source no longer reports any for this listing ({err})."
                     : $"Showing analyst data retrieved on {snap.RetrievedAtUtc:yyyy-MM-dd}; the latest refresh failed ({err}).";
-            return new StockAnalystDto(symbol, "Available", Ratings(snap),
-                snap.RecommendationMean is null && snap.RecommendationKey is null && snap.AnalystCount is null
-                    ? null : new AnalystConsensusDto(snap.RecommendationMean, snap.RecommendationKey, snap.AnalystCount),
-                snap.TargetMean is null && snap.TargetLow is null && snap.TargetHigh is null && snap.TargetMedian is null
-                    ? null : new AnalystTargetsDto(snap.TargetMean, snap.TargetMedian, snap.TargetLow, snap.TargetHigh, snap.TargetCurrency),
-                recent, total, snap.RetrievedAtUtc, provider.IsSimulated, message, Disclaimer);
+            return new StockAnalystDto(symbol, "Available", ratings, consensus, targets, recent, total, snap.RetrievedAtUtc, provider.IsSimulated, message, Disclaimer);
         }
         if (snap is null || scheduler.IsQueued(asset.Id))
             return Empty("Pending", "Analyst data are being retrieved.", provider.IsSimulated);
@@ -175,18 +178,25 @@ public sealed class AnalystService(
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Replaces the snapshot with the source's latest data (only the latest rating counts are kept).</summary>
+    /// <summary>
+    /// Replaces the snapshot with the source's latest data. Only one month of rating counts is kept: the latest month with
+    /// ratings, labelled with that month. When an answer has none (or only an older month than the stored one), the last
+    /// stored counts stay with their month (AMIR-61, owner 2026-12-02).
+    /// </summary>
     public static void Apply(AnalystSnapshot snap, ProviderAnalystData data, DateTime now)
     {
         snap.Status = FundamentalsFetchStatus.Available;
         snap.RetrievedAtUtc = now;
         snap.LastError = null;
-        snap.RatingMonth = data.Ratings is null ? null : new DateOnly(now.Year, now.Month, 1);
-        snap.StrongBuy = data.Ratings?.StrongBuy;
-        snap.Buy = data.Ratings?.Buy;
-        snap.Hold = data.Ratings?.Hold;
-        snap.Sell = data.Ratings?.Sell;
-        snap.StrongSell = data.Ratings?.StrongSell;
+        if (data.Ratings is { } r)
+        {
+            var month = new DateOnly(now.Year, now.Month, 1).AddMonths(-r.MonthsAgo);
+            if (snap.RatingMonth is not { } stored || month >= stored || snap.StrongBuy is null)
+            {
+                snap.RatingMonth = month;
+                (snap.StrongBuy, snap.Buy, snap.Hold, snap.Sell, snap.StrongSell) = (r.StrongBuy, r.Buy, r.Hold, r.Sell, r.StrongSell);
+            }
+        }
         snap.RecommendationMean = data.RecommendationMean;
         snap.RecommendationKey = data.RecommendationKey is { } k ? Truncate(k, 24) : null;
         snap.AnalystCount = data.AnalystCount;
@@ -230,6 +240,8 @@ public sealed class AnalystService(
     {
         Apply(s, ProviderAnalystData.None(""), DateTime.MinValue);
         s.RetrievedAtUtc = null;
+        s.RatingMonth = null;
+        (s.StrongBuy, s.Buy, s.Hold, s.Sell, s.StrongSell) = (null, null, null, null, null);
     }
 
     private bool IsDue(AnalystSnapshot s) => IsDue(s.Status, s.AttemptedAtUtc, s.LastError);

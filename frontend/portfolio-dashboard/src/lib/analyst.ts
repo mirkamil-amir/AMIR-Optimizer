@@ -44,6 +44,12 @@ export function monthLabel(iso: string): string {
   return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 }
 
+/** True when the ratings month is before the current calendar month (the latest month with ratings, AMIR-61). */
+export function isEarlierMonth(iso: string, today: Date = new Date()): boolean {
+  const [y, m] = iso.split('-').map(Number)
+  return y * 12 + m < today.getUTCFullYear() * 12 + today.getUTCMonth() + 1
+}
+
 /** Share of each rating level in the month's total (0 when there are no ratings). */
 export function ratingShares(r: NonNullable<StockAnalyst['ratings']>): Record<RatingLevel, number> {
   const total = r.total > 0 ? r.total : 0
@@ -56,7 +62,7 @@ export const ANALYST_HINT =
   'not a recommendation by Matrix and not investment advice. Matrix does not use them anywhere else.'
 
 export const ANALYST_EXPLANATIONS = {
-  ratings: 'How many analysts rate the stock at each level this month, as counted by the source. Only the latest month is shown.',
+  ratings: 'How many analysts rate the stock at each level, as counted by the source. Only the latest month with ratings is shown, labelled with its month; when a month brings no ratings, the last ones stay.',
   consensus: 'The source\'s average of all ratings on a scale from 1 (strong buy) to 5 (strong sell), with its own label for that average.',
   targets: 'The share prices analysts give as their targets (usually for about twelve months ahead; the source does not say), in the listing\'s trading currency: average, median, lowest and highest.',
   changes: 'Upgrades, downgrades and other rating actions by named firms with their price targets, newest first. The source lists them mostly for US companies.',

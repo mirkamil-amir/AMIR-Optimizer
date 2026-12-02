@@ -1,5 +1,13 @@
 # Implementation status
 
+## 2026-12-02 (3): Analyst ratings from the latest month with ratings (AMIR-61)
+
+* Ratings come from the latest month with ratings (current month, else up to three months back), labelled with that
+  month; a refresh without ratings keeps the last stored ones. The source's placeholder label without analysts (4IG.BD:
+  "strong_buy", average 0) is dropped, and such listings show "no analyst coverage". Tests: `AnalystProviderTests`
+  (month fallback, placeholder, kept counts), `AnalystDataTests.StoredPlaceholder_WithoutAnalysts_IsReportedAsUnavailable`,
+  `analyst.test.ts`.
+
 ## 2026-12-02 (2): Valuation figures beside the price (AMIR-60)
 
 * Market cap, EV, P/E, forward P/E, P/B, P/S and EV/EBITDA moved from the bottom of the Accounting panel to their own

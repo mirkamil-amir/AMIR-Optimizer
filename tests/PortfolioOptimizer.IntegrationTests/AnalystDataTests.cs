@@ -96,6 +96,29 @@ public sealed class AnalystDataTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task StoredPlaceholder_WithoutAnalysts_IsReportedAsUnavailable()
+    {
+        // 4IG.BD before AMIR-61: stored as available with only the source's placeholder label "strong_buy".
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var assetId = await db.Assets.Where(a => a.Symbol == "MSFT").Select(a => a.Id).SingleAsync();
+            var now = DateTime.UtcNow;
+            db.AnalystSnapshots.Add(new AnalystSnapshot
+            {
+                AssetId = assetId, Source = _factory.Services.GetRequiredService<MockAnalystProvider>().Name,
+                Status = FundamentalsFetchStatus.Available, AttemptedAtUtc = now, RetrievedAtUtc = now,
+                RecommendationKey = "strong_buy", TargetCurrency = "USD",
+            });
+            await db.SaveChangesAsync();
+        }
+        var r = await Get("MSFT");
+        Assert.Equal("NotFound", r.Status);
+        Assert.Null(r.Consensus);
+        Assert.Contains("no analyst coverage", r.Message);
+    }
+
+    [Fact]
     public async Task DailyRefresh_ReplacesTheSnapshot_AndInsertsRatingChangesOnlyOnce()
     {
         Assert.Equal("Available", (await Settled("MSFT")).Status);
