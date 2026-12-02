@@ -405,8 +405,8 @@ allows and always in Full screen), served by `GET /api/v1/stocks/fundamentals?sy
   show **Accounting** as the second tab of the stock card (Price history · Accounting · Analyst data, AMIR-59), served by `GET /api/v1/stocks/{symbol}/financials` (`GetFinancialsAsync`,
   `FinancialStatements`; unknown symbol → 404). Years or quarters (newest first) × Income / Balance sheet / Cash flow /
   Ratios. The latest valuation figures (market cap, EV, P/E, forward P/E – analyst estimates –, P/B, P/S, EV/EBITDA)
-  come with the same response but are shown beside the price, with the as-of date, retrieval time and listing facts
-  (`ValuationFacts`, AMIR-60, owner 2026-12-02; until then at the bottom of the Accounting panel), each dated on hover. Amounts stay in the company's reporting currency (no conversion: rates of different years
+  come with the same response but are shown as their own line in the price card, below the as-of date, retrieval time and
+  listing facts, values in bold (`ValuationFacts`, AMIR-60, owner 2026-12-02; until then at the bottom of the Accounting panel), each dated on hover. Amounts stay in the company's reporting currency (no conversion: rates of different years
   would mix); a figure reported in another currency than its row is shown as "—" with the reason. Reported rows are as
   published; rows never reported are left out; ratios (F-FUN-009..013, per-year ROE/ROIC) are null with the reason on
   hover. Financials get bank lines (net interest income, non-interest expense, credit-loss provisions) and cost/income

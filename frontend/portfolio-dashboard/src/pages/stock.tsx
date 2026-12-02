@@ -77,8 +77,8 @@ export function StockPage() {
             <Item label="Listing (MIC)" value={[s.exchange, detail.data.mic].filter(Boolean).join(' · ') || '—'} />
             <Item label="ISIN" value={detail.data.isin ?? 'Not provided by the source'} />
             <Item label="Stored history" value={s.observations > 0 ? `${num(s.observations, 0)} days from ${date(s.firstDate)}` : 'None yet'} />
-            <ValuationFacts symbol={s.symbol} />
           </dl>
+          <ValuationFacts symbol={s.symbol} className="basis-full" />
         </CardContent>
       </Card>
 

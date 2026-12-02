@@ -208,8 +208,8 @@ function KeyFacts({ symbol, s, d, markets }: {
         <Fact label="ISIN" value={d ? d.isin ?? 'Not provided by the source' : '…'} />
         <Fact label="Stored history" value={s.observations > 0 ? `${num(s.observations, 0)} days (${date(s.firstDate)} – ${date(s.lastDate)})` : 'None yet'} />
         {d && s.observations > 0 && <Fact label="Price basis" value={d.hasAdjustedCloses ? 'Adjusted closes (splits and dividends)' : 'Raw closes only'} />}
-        <ValuationFacts symbol={symbol} />
       </dl>
+      <ValuationFacts symbol={symbol} />
       {s.observations > 0 && s.observations < 61 && (
         <Badge variant="outline" className="border-warn/50 text-warn">Fewer than 61 daily prices – excluded from analyses</Badge>
       )}
