@@ -192,3 +192,43 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   await page.goto('/')
   await expect(map.locator('[data-state="lit"]')).toHaveCount(37)                    // every exchange city of the 37 markets
 })
+
+test('Math Optimization: market ranges set on the bars, too tight, made to fit and shown with the run (AMIR-66)', async ({ page }) => {
+  test.setTimeout(180_000)
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Forge a portfolio' }).first().click()
+  await page.getByLabel('Name', { exact: true }).fill(`Country limits ${Date.now()}`)
+  const search = page.getByLabel('Search company name or ticker')
+  for (const s of ['AAPL', 'MSFT', 'SAP.DE', 'SIE.DE']) {
+    await search.fill(s)
+    await page.getByRole('checkbox', { name: `Select ${s}` }).check()
+  }
+  await page.getByRole('button', { name: 'Forge portfolio' }).click()
+  await expect(page).toHaveURL(/\/portfolios\/[0-9a-f-]{36}\?created=1$/)
+  const portfolioId = page.url().match(/portfolios\/([0-9a-f-]{36})/)![1]
+
+  await page.goto(`/portfolios/${portfolioId}/optimize`)
+  await page.getByText('Limits per sector, market, currency and label (optional)').click()
+  // Both markets at most 40 %: 80 % of the 99 % to invest – Solve is blocked until Make it fit raises both to 50 %.
+  for (const market of ['United States', 'Germany']) {
+    const end = page.getByRole('slider', { name: `${market} maximum` })
+    await end.focus()
+    for (let i = 0; i < 6; i++) await end.press('PageDown')
+    await expect(end).toHaveAttribute('aria-valuenow', '40')
+  }
+  const markets = page.getByRole('region', { name: 'Markets limits' })
+  await expect(markets.getByRole('status')).toContainText('19 points short')
+  await expect(page.getByRole('button', { name: 'Solve', exact: true })).toBeDisabled()
+  if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.SCREENSHOT_DIR}/group-ranges.png`, fullPage: true })
+  await markets.getByRole('button', { name: 'Make it fit' }).click()
+  await expect(page.getByRole('slider', { name: 'Germany maximum' })).toHaveAttribute('aria-valuenow', '50')
+  await expect(page.getByRole('button', { name: 'Solve', exact: true })).toBeEnabled()
+  await page.getByRole('combobox', { name: 'Optimization method' }).click()
+  await page.getByRole('option', { name: 'Minimum variance' }).click()
+  await page.getByRole('button', { name: 'Solve', exact: true }).click()
+  await acceptDownloadIfAsked(page)
+  await expect(page).toHaveURL(new RegExp(`/portfolios/${portfolioId}/optimize/[0-9a-f-]{36}$`), { timeout: 120_000 })
+  await expect(page.getByText('What your result means')).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('button', { name: /^What your result means/ }).click()
+  await expect(page.getByRole('region', { name: 'Inputs & methodology', exact: true })).toContainText('Germany ≤ 50 %, United States ≤ 50 %')
+})

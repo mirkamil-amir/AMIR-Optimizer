@@ -23,6 +23,13 @@ public static class Mapping
         CashReserve = d.CashReserve,
         MaxTurnover = d.MaxTurnover,
         SectorLimits = new Dictionary<string, double>(d.SectorLimits, StringComparer.OrdinalIgnoreCase),
+        CountryLimits = d.CountryLimits.ToDictionary(kv => kv.Key.Trim().ToUpperInvariant(), kv => kv.Value),
+        CurrencyLimits = d.CurrencyLimits.ToDictionary(kv => kv.Key.Trim().ToUpperInvariant(), kv => kv.Value),
+        LabelLimits = d.LabelLimits.ToDictionary(kv => MarketData.StockLabelCatalog.Canonical(kv.Key) ?? kv.Key.Trim(), kv => kv.Value),
+        SectorMinimums = d.SectorMinimums.Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key.Trim(), kv => kv.Value, StringComparer.OrdinalIgnoreCase),
+        CountryMinimums = d.CountryMinimums.Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key.Trim().ToUpperInvariant(), kv => kv.Value),
+        CurrencyMinimums = d.CurrencyMinimums.Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key.Trim().ToUpperInvariant(), kv => kv.Value),
+        LabelMinimums = d.LabelMinimums.Where(kv => kv.Value > 0).ToDictionary(kv => MarketData.StockLabelCatalog.Canonical(kv.Key) ?? kv.Key.Trim(), kv => kv.Value),
         ExcludedSymbols = d.ExcludedSymbols.Select(Asset.NormalizeSymbol).Distinct().ToList(),
         TargetReturn = d.TargetReturn,
         MaxVolatility = d.MaxVolatility,
@@ -48,6 +55,13 @@ public static class Mapping
         CashReserve = s.CashReserve,
         MaxTurnover = s.MaxTurnover,
         SectorLimits = new Dictionary<string, double>(s.SectorLimits),
+        CountryLimits = new Dictionary<string, double>(s.CountryLimits),
+        CurrencyLimits = new Dictionary<string, double>(s.CurrencyLimits),
+        LabelLimits = new Dictionary<string, double>(s.LabelLimits),
+        SectorMinimums = new Dictionary<string, double>(s.SectorMinimums),
+        CountryMinimums = new Dictionary<string, double>(s.CountryMinimums),
+        CurrencyMinimums = new Dictionary<string, double>(s.CurrencyMinimums),
+        LabelMinimums = new Dictionary<string, double>(s.LabelMinimums),
         ExcludedSymbols = [.. s.ExcludedSymbols],
         TargetReturn = s.TargetReturn,
         MaxVolatility = s.MaxVolatility,
@@ -78,7 +92,8 @@ public static class Mapping
         _ => RebalanceFrequency.None,
     };
 
-    public static PortfolioConstraints ToConstraints(this PortfolioSettings s, IReadOnlyDictionary<string, string> sectors) => new()
+    /// <summary>Constraints of the settings; group limits refer to <paramref name="groups"/> (label limits only when it holds labels).</summary>
+    public static PortfolioConstraints ToConstraints(this PortfolioSettings s, Optimization.AssetGroups groups) => new()
     {
         MinWeight = s.MinWeight,
         MaxWeight = s.MaxWeight,
@@ -86,8 +101,10 @@ public static class Mapping
         MinPositionWeight = s.MinPositionWeight is > 0 ? s.MinPositionWeight : null,
         CashReserve = s.CashReserve,
         MaxTurnover = s.MaxTurnover,
-        Sectors = sectors,
+        Sectors = groups.Sectors,
         SectorMaxWeights = new Dictionary<string, double>(s.SectorLimits, StringComparer.OrdinalIgnoreCase),
+        Groups = groups.Groups,
+        GroupLimits = groups.LimitsOf(s),
         ExcludedSymbols = s.ExcludedSymbols,
         TargetReturn = s.TargetReturn,
         MaxVolatility = s.MaxVolatility,

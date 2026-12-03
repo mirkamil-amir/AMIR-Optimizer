@@ -24,6 +24,17 @@ public sealed record PortfolioSettingsDto : IValidatableObject
     [Range(0, 0.99)] public double CashReserve { get; init; } = 0.01;
     [Range(0, 1)] public double? MaxTurnover { get; init; }
     public Dictionary<string, double> SectorLimits { get; init; } = [];
+    /// <summary>Maximum weight per market, e.g. {"US": 0.4} (AMIR-66).</summary>
+    public Dictionary<string, double> CountryLimits { get; init; } = [];
+    /// <summary>Maximum weight per trading currency, e.g. {"USD": 0.5}.</summary>
+    public Dictionary<string, double> CurrencyLimits { get; init; } = [];
+    /// <summary>Maximum weight per stock label, e.g. {"Growth": 0.3}; today's labels, not applied in backtests.</summary>
+    public Dictionary<string, double> LabelLimits { get; init; } = [];
+    /// <summary>Minimum weight per sector, market, currency and label, e.g. {"US": 0.2} (AMIR-66; a range with the limits above).</summary>
+    public Dictionary<string, double> SectorMinimums { get; init; } = [];
+    public Dictionary<string, double> CountryMinimums { get; init; } = [];
+    public Dictionary<string, double> CurrencyMinimums { get; init; } = [];
+    public Dictionary<string, double> LabelMinimums { get; init; } = [];
     public List<string> ExcludedSymbols { get; init; } = [];
     [Range(-1, 5)] public double? TargetReturn { get; init; }
     [Range(0.001, 5)] public double? MaxVolatility { get; init; }
@@ -47,6 +58,41 @@ public sealed record PortfolioSettingsDto : IValidatableObject
         {
             if (cap is < 0 or > 1)
                 yield return new ValidationResult($"Sector limit for '{sector}' must be between 0 and 1.", [nameof(SectorLimits)]);
+        }
+        foreach (var result in ValidateGroupRanges()) yield return result;
+    }
+
+    /// <summary>Ranges per sector, market, currency and label: fractions in [0, 1], minimum ≤ maximum, each name once, known labels.</summary>
+    private IEnumerable<ValidationResult> ValidateGroupRanges()
+    {
+        static string Upper(string k) => k.Trim().ToUpperInvariant();
+        static string Label(string k) => MarketData.StockLabelCatalog.Canonical(k) ?? k.Trim();
+        var kinds = new (string Kind, Dictionary<string, double> Max, string MaxField, Dictionary<string, double> Min, string MinField, Func<string, string> Key)[]
+        {
+            ("Sector", SectorLimits, nameof(SectorLimits), SectorMinimums, nameof(SectorMinimums), k => k.Trim()),
+            ("Country", CountryLimits, nameof(CountryLimits), CountryMinimums, nameof(CountryMinimums), Upper),
+            ("Currency", CurrencyLimits, nameof(CurrencyLimits), CurrencyMinimums, nameof(CurrencyMinimums), Upper),
+            ("Label", LabelLimits, nameof(LabelLimits), LabelMinimums, nameof(LabelMinimums), Label),
+        };
+        foreach (var (kind, max, maxField, min, minField, key) in kinds)
+        {
+            foreach (var (values, field, what) in new[] { (max, maxField, "limit"), (min, minField, "minimum") })
+            {
+                foreach (var (name, value) in values)
+                {
+                    if (kind != "Sector" && value is < 0 or > 1) yield return new ValidationResult($"{kind} {what} for '{name}' must be between 0 and 1.", [field]);
+                    if (string.IsNullOrWhiteSpace(name) || name.Length > 100) yield return new ValidationResult($"{kind} {what} needs a name of at most 100 characters.", [field]);
+                    if (kind == "Label" && MarketData.StockLabelCatalog.Canonical(name) is null) yield return new ValidationResult($"Unknown label '{name}' in the label {what}s.", [field]);
+                }
+                if (values.Keys.GroupBy(key).FirstOrDefault(g => g.Count() > 1) is { } twice)
+                    yield return new ValidationResult($"{kind} {what} for '{twice.Key}' is given twice.", [field]);
+            }
+            if (kind == "Sector") foreach (var (name, value) in min)
+                if (value is < 0 or > 1) yield return new ValidationResult($"Sector minimum for '{name}' must be between 0 and 1.", [minField]);
+            var maxByKey = max.GroupBy(kv => key(kv.Key)).ToDictionary(g => g.Key, g => g.First().Value);
+            foreach (var (name, value) in min)
+                if (maxByKey.TryGetValue(key(name), out var cap) && value > cap)
+                    yield return new ValidationResult($"{kind} minimum for '{name}' ({value:P0}) is above its maximum ({cap:P0}).", [minField]);
         }
     }
 }

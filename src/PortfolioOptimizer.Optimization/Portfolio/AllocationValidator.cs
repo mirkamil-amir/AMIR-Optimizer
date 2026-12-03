@@ -9,7 +9,7 @@ public sealed record AllocationValidation(IReadOnlyList<string> Violations, IRea
 /// <summary>
 /// Independent validation of a candidate allocation against the user's hard constraints, written separately from the
 /// solver (it does not reuse the optimizer's internal problem specification). A candidate is rejected – never repaired or
-/// relaxed – when any weight is not finite, a bound, the invested share, a sector cap, the maximum number of holdings,
+/// relaxed – when any weight is not finite, a bound, the invested share, a sector cap, a country/currency/label limit (AMIR-66), the maximum number of holdings,
 /// the minimum position size, the turnover limit or an excluded symbol is violated, or the risk/return estimates are not finite.
 /// </summary>
 public static class AllocationValidator
@@ -65,6 +65,20 @@ public static class AllocationValidator
                     .Where(i => c.Sectors.TryGetValue(symbols[i], out var sec) && string.Equals(sec, sector, StringComparison.OrdinalIgnoreCase))
                     .Sum(i => weights[i]);
                 if (s > cap + Tolerance) v.Add($"Sector {sector}: {s:P4} above the cap {cap:P2}.");
+            }
+        }
+
+        if (c.GroupLimits.Count > 0)
+        {
+            checks.Add("group limits");
+            foreach (var limit in c.GroupLimits)
+            {
+                var groupOf = c.GroupsOf(limit.Kind) ?? new Dictionary<string, string>(); // no stock of the kind: weight 0
+                var s = 0d;
+                for (var i = 0; i < weights.Count; i++)
+                    if (groupOf.TryGetValue(symbols[i], out var g) && string.Equals(g, limit.Group, StringComparison.OrdinalIgnoreCase)) s += weights[i];
+                if (s > limit.MaxWeight + Tolerance) v.Add($"{limit.Kind} {limit.Group}: {s:P4} above the limit {limit.MaxWeight:P2}.");
+                if (s < limit.MinWeight - Tolerance) v.Add($"{limit.Kind} {limit.Group}: {s:P4} below the minimum {limit.MinWeight:P2}.");
             }
         }
 

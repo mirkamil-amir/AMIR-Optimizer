@@ -66,6 +66,8 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
             var solved = SolveObjective(spec, input.Objective, counters);
             if (solved.Weights is null)
             {
+                if (attempt == 0 && solved.Status == OptimizationStatus.Infeasible && DiagnoseConflict(input, lbA, ubA, counters) is { } cause)
+                    solved = solved with { Message = $"{solved.Message} {cause}" };
                 var msg = attempt == 0
                     ? solved.Message
                     : $"After removing positions to satisfy the holdings-count/minimum-position limits, the remaining problem is infeasible: {solved.Message}";
@@ -220,12 +222,26 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
     /// </summary>
     private SolveOutcome SolveMaxReturn(ProblemSpec spec, Counters counters)
     {
+        // Group limits (AMIR-66) overlap sectors and each other, so greedy ignores them: its portfolio solves a relaxation and
+        // is optimal only when it meets them as well (the same argument as for the turnover rows); otherwise the solver decides.
         if (GreedyMaxReturn(spec) is { } exact &&
+            MeetsGroupLimits(spec.Input, exact) &&
             (!spec.TurnoverApplied || Statistics.PerformanceMetrics.Turnover(spec.Input.CurrentWeights!, exact) <= spec.Input.Constraints.MaxTurnover!.Value))
             return SolveOutcome.Ok(exact, null);
         var p = spec.CovarianceBlock(2e-6);
         var q = Vector<double>.Build.DenseOfArray(Pad(spec.Input.ExpectedReturns, spec.VariableCount)).Negate();
         return Run(spec, p, q, spec.Rows, counters, "maximum return");
+    }
+
+    private static bool MeetsGroupLimits(OptimizationInput input, double[] w) =>
+        input.Constraints.GroupLimits.All(g => GroupWeight(input, g, w) is var s && s <= g.MaxWeight + 1e-12 && s >= g.MinWeight - 1e-12);
+
+    private static double GroupWeight(OptimizationInput input, GroupLimit g, double[] w)
+    {
+        var s = 0d;
+        for (var i = 0; i < input.Symbols.Count; i++)
+            if (input.Constraints.InGroup(g, input.Symbols[i])) s += w[i];
+        return s;
     }
 
     private static double[]? GreedyMaxReturn(ProblemSpec spec)
@@ -443,6 +459,10 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
         if (c.MinPositionWeight is { } mp && mp > c.MaxWeight) return "Minimum position size exceeds the maximum weight per asset.";
         if (c.MaxTurnover is < 0) return "Maximum turnover must be non-negative.";
         if (c.SectorMaxWeights.Values.Any(v => v is < 0 or > 1)) return "Sector limits must be in [0, 1].";
+        if (c.GroupLimits.FirstOrDefault(g => g.MaxWeight is < 0 or > 1 || g.MinWeight is < 0 or > 1 || !double.IsFinite(g.MaxWeight) || !double.IsFinite(g.MinWeight)) is { } bad)
+            return $"The {bad.Label} limits must be in [0, 1].";
+        if (c.GroupLimits.FirstOrDefault(g => g.MinWeight > g.MaxWeight) is { } crossed)
+            return $"The minimum of {crossed.Label} ({crossed.MinWeight:P2}) is above its maximum ({crossed.MaxWeight:P2}).";
         if (input.CurrentWeights is { } cw && cw.Length != n) return "Current weights length does not match the number of assets.";
         if (input.Objective == OptimizationObjective.TargetReturn && c.TargetReturn is null) return "A target return is required for the target-return objective.";
         if (input.Objective == OptimizationObjective.MaximumReturnForRisk && c.MaxVolatility is not > 0) return "A positive volatility limit is required for the risk-constrained objective.";
@@ -494,25 +514,122 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
                 return $"With at most {k} holdings and the configured maximum weights, at most {topK:P2} can be invested (needs {invested:P2}).";
         }
 
-        if (c.SectorMaxWeights.Count > 0)
+        // Sector caps (SectorMaxWeights) and sector minimums (group limits of kind "Sector") are checked together, then every
+        // other kind. Within one kind the groups are disjoint, so one kind alone is feasible exactly when its room (each
+        // group between max(minimum, Σℓ) and min(maximum, Σu), the rest between Σℓ and Σu) contains the invested share
+        // (AMIR-66). Conflicts only between kinds are left to the solver and named by DiagnoseConflict.
+        var sectorMinimums = c.GroupLimits.Where(g => IsSector(g.Kind)).ToDictionary(g => g.Group, g => g, StringComparer.OrdinalIgnoreCase);
+        if (c.SectorMaxWeights.Count > 0 || sectorMinimums.Count > 0)
         {
-            // Capacity per sector is min(cap, Σ ub in sector); unclassified assets have no sector cap.
-            var capacity = 0d;
-            var groups = Enumerable.Range(0, lb.Length).GroupBy(i => c.Sectors.GetValueOrDefault(input.Symbols[i]) ?? "");
-            foreach (var g in groups)
+            var sectorLimits = c.SectorMaxWeights.Keys.Concat(sectorMinimums.Keys).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(s => new GroupLimit(SectorKind, s,
+                    Math.Min(c.SectorMaxWeights.TryGetValue(s, out var cap) ? cap : 1, sectorMinimums.GetValueOrDefault(s)?.MaxWeight ?? 1),
+                    sectorMinimums.GetValueOrDefault(s)?.MinWeight ?? 0))
+                .ToList();
+            var view = input with
             {
-                var gUb = g.Sum(i => ub[i]);
-                var gLb = g.Sum(i => lb[i]);
-                if (g.Key != "" && c.SectorMaxWeights.TryGetValue(g.Key, out var cap))
-                {
-                    if (gLb > cap + 1e-9) return $"Minimum weights in sector {g.Key} ({gLb:P2}) exceed the sector limit ({cap:P2}).";
-                    capacity += Math.Min(cap, gUb);
-                }
-                else capacity += gUb;
-            }
-            if (capacity < invested - 1e-9)
-                return $"Sector limits allow at most {capacity:P2} to be invested (needs {invested:P2}). Relax sector limits or add assets from other sectors.";
+                Constraints = c with { Groups = new Dictionary<string, IReadOnlyDictionary<string, string>>(c.Groups, StringComparer.OrdinalIgnoreCase) { [SectorKind] = c.Sectors } },
+            };
+            if (GroupRoomProblem(view, SectorKind, sectorLimits, lb, ub) is { } sectorProblem) return sectorProblem;
         }
+        foreach (var kind in c.GroupLimits.Where(g => !IsSector(g.Kind)).GroupBy(g => g.Kind, StringComparer.OrdinalIgnoreCase))
+            if (GroupRoomProblem(input, kind.Key, [.. kind], lb, ub) is { } problem) return problem;
+        return null;
+    }
+
+    private static bool IsSector(string kind) => string.Equals(kind, SectorKind, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Names the kinds of limits behind an infeasible solve (AMIR-66). Each kind fits on its own (pre-checks), so a conflict
+    /// lies between kinds, with the sectors, or with the turnover limit. The limits alone (no target-return or volatility row)
+    /// are solved again, then once without each kind: a kind whose removal makes the rest feasible is part of the conflict.
+    /// Only after a failed solve, so successful runs cost nothing; a solve that does not converge counts as "not feasible".
+    /// </summary>
+    private string? DiagnoseConflict(OptimizationInput input, double[] lb, double[] ub, Counters counters)
+    {
+        var c = input.Constraints;
+        var kinds = c.GroupLimits.Select(g => g.Kind).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (c.SectorMaxWeights.Count > 0 && !kinds.Contains(SectorKind, StringComparer.OrdinalIgnoreCase)) kinds.Insert(0, SectorKind);
+        if (kinds.Count == 0) return null;
+
+        bool Feasible(PortfolioConstraints constraints)
+        {
+            var spec = new ProblemSpec(input with { Constraints = constraints }, lb, ub);
+            return SolveRows(spec.CovarianceBlock(2.0), Vector<double>.Build.Dense(spec.VariableCount), spec.Rows, counters).IsOptimal;
+        }
+        PortfolioConstraints Without(string kind) => c with
+        {
+            GroupLimits = [.. c.GroupLimits.Where(g => !string.Equals(g.Kind, kind, StringComparison.OrdinalIgnoreCase))],
+            SectorMaxWeights = string.Equals(kind, SectorKind, StringComparison.OrdinalIgnoreCase)
+                ? new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase) : c.SectorMaxWeights,
+        };
+
+        if (Feasible(c)) return null; // the limits fit together: the target return or volatility limit is what fails
+        var causes = kinds.Where(k => Feasible(Without(k))).ToList();
+        string Names(IEnumerable<string> ks) => string.Join(" and ", ks.Select(LimitNoun));
+        return causes.Count switch
+        {
+            0 => $"Leaving out any one kind of limit ({Names(kinds)}) does not help: several of them clash together.",
+            1 when kinds.Count == 1 => $"The {Names(causes)} limits clash with the weight bounds or the turnover limit.",
+            1 => $"The {Names(causes)} limits are the cause: without them the other limits fit.",
+            _ => $"The {Names(causes)} limits clash: leaving out any one of them makes the rest fit.",
+        };
+    }
+
+    /// <summary>Kind of the sector groups in <see cref="PortfolioConstraints.Groups"/> (sector minimums) and in messages.</summary>
+    public const string SectorKind = "Sector";
+
+    private static string LimitNoun(string kind) => kind.ToLowerInvariant() switch
+    {
+        "country" or "currency" or "sector" => kind.ToLowerInvariant(),
+        _ => $"{kind} label",
+    };
+
+    private static string Points(double share) => $"{share * 100:0.##} percentage points";
+
+    /// <summary>The words for the groups of a kind in messages: "currencies", "markets", "Style labels".</summary>
+    internal static string KindNoun(string kind) => kind.ToLowerInvariant() switch
+    {
+        "country" => "markets",
+        "currency" => "currencies",
+        "sector" => "sectors",
+        _ => $"{kind} labels",
+    };
+
+    /// <summary>Why one kind's limits cannot hold the invested share (with the points to change), or null when they can.</summary>
+    private static string? GroupRoomProblem(OptimizationInput input, string kind, IReadOnlyList<GroupLimit> limits, double[] lb, double[] ub)
+    {
+        var c = input.Constraints;
+        var invested = c.InvestedFraction;
+        var limited = new bool[lb.Length];
+        double low = 0, high = 0;
+        foreach (var limit in limits)
+        {
+            var members = Enumerable.Range(0, lb.Length).Where(i => c.InGroup(limit, input.Symbols[i])).ToList();
+            foreach (var i in members) limited[i] = true;
+            var (gLb, gUb) = (members.Sum(i => lb[i]), members.Sum(i => ub[i]));
+            if (gLb > limit.MaxWeight + 1e-9)
+                return $"Minimum weights per asset in {limit.Label} add up to {gLb:P2}, above its maximum of {limit.MaxWeight:P2}.";
+            if (limit.MinWeight > Math.Min(limit.MaxWeight, gUb) + 1e-9)
+                return limit.MinWeight > limit.MaxWeight
+                    ? $"The minimum of {limit.Label} ({limit.MinWeight:P2}) is above its maximum ({limit.MaxWeight:P2})."
+                    : $"The {limit.Label} group needs at least {limit.MinWeight:P2}, but its {members.Count(i => ub[i] > 0)} eligible stock(s) can hold at most {gUb:P2} under the maximum weight per asset.";
+            low += Math.Max(limit.MinWeight, gLb);
+            high += Math.Min(limit.MaxWeight, gUb);
+        }
+        var free = Enumerable.Range(0, lb.Length).Where(i => !limited[i]).ToList();
+        low += free.Sum(i => lb[i]);
+        high += free.Sum(i => ub[i]);
+        var names = string.Join(", ", limits.Select(l => l.Group).Order(StringComparer.OrdinalIgnoreCase));
+        if (high < invested - 1e-9)
+        {
+            var who = free.Count(i => ub[i] > 0) == 0
+                ? $"The {limits.Count} {KindNoun(kind)} of the universe ({names}) can hold at most {high:P2} under their maximums"
+                : $"Under the maximums of the {KindNoun(kind)} {names} (other stocks at their maximum weight) at most {high:P2} can be invested";
+            return $"{who}, but {invested:P2} must be invested: raise these maximums by {Points(invested - high)} in total, or leave one open.";
+        }
+        if (low > invested + 1e-9)
+            return $"The minimums of the {KindNoun(kind)} {names} add up to {low:P2}, more than the {invested:P2} invested: lower them by {Points(low - invested)} in total.";
         return null;
     }
 
@@ -660,6 +777,12 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
                 .Sum(i => w[i]);
             if (s > cap + WeightTolerance) return $"sector {sector} weight {s:P4} exceeds {cap:P2}.";
         }
+        foreach (var g in c.GroupLimits)
+        {
+            var s = GroupWeight(input, g, w);
+            if (s > g.MaxWeight + WeightTolerance) return $"{g.Label} weight {s:P4} exceeds {g.MaxWeight:P2}.";
+            if (s < g.MinWeight - WeightTolerance) return $"{g.Label} weight {s:P4} is below its minimum {g.MinWeight:P2}.";
+        }
         if (spec.TurnoverApplied && input.CurrentWeights is { } cw)
         {
             var to = Statistics.PerformanceMetrics.Turnover(cw, w);
@@ -708,7 +831,7 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
         public static SolveOutcome FromQp(QpSolution sol, string label) => sol.Status switch
         {
             QpStatus.PrimalInfeasible => Fail(OptimizationStatus.Infeasible,
-                $"The {label} problem is infeasible: the combination of weight bounds, sector limits, turnover limit and return/risk targets cannot be satisfied simultaneously."),
+                $"The {label} problem is infeasible: the combination of weight bounds, sector, country, currency or label limits, turnover limit and return/risk targets cannot be satisfied simultaneously."),
             _ => Fail(OptimizationStatus.SolverFailure,
                 $"The {label} solver did not converge ({sol.Status}). {sol.Message}"),
         };
@@ -760,6 +883,15 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
                     }
                 }
                 if (any) rows.Add(new Row(a, double.NegativeInfinity, cap, $"sector {sector}"));
+            }
+
+            foreach (var g in c.GroupLimits)
+            {
+                var a = new double[VariableCount];
+                var any = false;
+                for (var i = 0; i < N; i++)
+                    if (c.InGroup(g, input.Symbols[i])) { a[i] = 1; any = true; }
+                if (any || g.HasMinimum) rows.Add(new Row(a, g.HasMinimum ? g.MinWeight : double.NegativeInfinity, g.MaxWeight, g.Label));
             }
 
             if (TurnoverApplied)

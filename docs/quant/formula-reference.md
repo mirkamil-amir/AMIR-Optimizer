@@ -450,17 +450,26 @@ period of Σ (annual). Weights are fractions of total value; cash $1-\sum w$ has
 |---|---|
 | Status | Verified correct |
 | Code | `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#SolveMinVariance`; `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#ProblemSpec`; `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#PreCheckFeasibility`; `src/PortfolioOptimizer.Optimization/Portfolio/OptimizationModels.cs#PortfolioConstraints` |
-| Tests | `OptimizerTests.MinimumVariance_InteriorSolution_MatchesAnalyticalGmv`; `OptimizerTests.SectorLimit_IsRespected`; `OptimizerTests.TurnoverLimit_IsRespectedAgainstCurrentWeights`; `OptimizerTests.TurnoverLimit_WithHeldAndUnheldAssets_BindsExactly_AndBeatsABruteForceSearch`; `OptimizerTests.TurnoverLimit_BelowWhatInvestingTheRestRequires_IsInfeasibleAtOnce`; `OptimizerTests.SectorCapAndTurnoverLimit_ThatCannotBothHold_AreInfeasibleAtOnce`; `OptimizerTests.MaxWeightAndTurnoverLimit_ThatCannotBothHold_AreInfeasibleAtOnce`; `OptimizerTests.TurnoverBound_NeverRejectsAFeasibleProblem`; `LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid`; `OptimizerTests.MaxWeightTooSmall_IsInfeasibleWithExplanation`; `OptimizerTests.ConflictingSectorLimits_AreInfeasible` |
+| Tests | `OptimizerTests.MinimumVariance_InteriorSolution_MatchesAnalyticalGmv`; `OptimizerTests.SectorLimit_IsRespected`; `OptimizerTests.TurnoverLimit_IsRespectedAgainstCurrentWeights`; `OptimizerTests.TurnoverLimit_WithHeldAndUnheldAssets_BindsExactly_AndBeatsABruteForceSearch`; `OptimizerTests.TurnoverLimit_BelowWhatInvestingTheRestRequires_IsInfeasibleAtOnce`; `OptimizerTests.SectorCapAndTurnoverLimit_ThatCannotBothHold_AreInfeasibleAtOnce`; `OptimizerTests.MaxWeightAndTurnoverLimit_ThatCannotBothHold_AreInfeasibleAtOnce`; `OptimizerTests.TurnoverBound_NeverRejectsAFeasibleProblem`; `LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid`; `OptimizerTests.MaxWeightTooSmall_IsInfeasibleWithExplanation`; `OptimizerTests.ConflictingSectorLimits_AreInfeasible`; `GroupLimitTests.Allocations_RespectEveryLimit_AndPassTheIndependentValidator`; `GroupLimitTests.ACountryLimitThatCannotAbsorbTheBudget_IsExplained`; `GroupLimitTests.LimitsThatConflictOnlyInCombination_AreReportedInfeasible`; `GroupLimitTests.ALimitOutsideZeroToOne_IsInvalidInput`; `GroupLimitTests.Validator_RejectsAnAllocationAboveAGroupLimit`; `GroupRangeTests.EveryCurrencyAt20Percent_CannotHoldTheBudget_AndTheMessageNamesThemAndTheGap`; `GroupRangeTests.AMinimum_IsMet_AndAMaximumStillBinds`; `GroupRangeTests.MinimumsAboveTheBudget_AreExplainedWithTheExcess`; `GroupRangeTests.AMinimumAboveWhatTheGroupCanHold_OrAboveItsMaximum_IsExplained`; `GroupRangeTests.AConflictBetweenTwoKinds_IsNamed`; `GroupRangeTests.Validator_RejectsAWeightBelowAGroupMinimum` |
 | Skills | optimization-backtesting |
-| Verified | 2026-12-01 |
+| Verified | 2026-12-03 |
 
 $\min \mathbf w^\top\Sigma\mathbf w$ s.t. $\sum w = 1-c$, $\ell_i \le w_i \le u_i$ (long only, $\ell \ge 0$), sector caps
-$\sum_{i\in s} w_i \le \kappa_s$, turnover $\tfrac12\sum|w-w_0| \le \tau$ linearized with $t_i \ge \pm(w_i - w_{0,i})$ for
+$\sum_{i\in s} w_i \le \kappa_s$, group ranges (AMIR-66) $m_g \le \sum_{i\in g} w_i \le \kappa_g$ for any number of
+sectors (minimums; their maximums are the sector caps),
+markets (`Asset.Country`), trading currencies and stock labels – each kind partitions the stocks, but kinds overlap each other and
+the sectors – turnover $\tfrac12\sum|w-w_0| \le \tau$ linearized with $t_i \ge \pm(w_i - w_{0,i})$ for
 each held asset ($w_{0,i} > 0$) and $\sum_{\text{held}} t_i + \sum_{\text{not held}} w_i \le 2\tau$, since
 $|w_i - 0| = w_i$ for $w_i \ge 0$ – the same feasible set as one $t_i$ per asset, without the degenerate rows of unheld
 assets at zero that kept the solver's polish from ever succeeding (AMIR-48; docs/performance.md #22). Applied only when
 some asset of the universe is held. Excluded and zero-variance assets fixed at 0.
-Pre-checks: Σ lower bounds, Σ upper bounds, top-K capacity, sector capacities; with a turnover limit, before every solve
+Pre-checks: Σ lower bounds, Σ upper bounds, top-K capacity; then kind by kind (sectors with their caps and minimums, markets,
+currencies, each label dimension): with disjoint groups one kind alone is feasible iff every $m_g \le \min(\kappa_g, \sum_{i\in g} u_i)$ and
+$\sum_g \max(m_g, \sum_{i\in g}\ell_i) + \sum_{\text{free}}\ell_i \le 1-c \le \sum_g \min(\kappa_g, \sum_{i\in g} u_i) + \sum_{\text{free}} u_i$ –
+the message names the groups and the percentage points missing or too many (the form shows the same check live,
+`lib/group-limits.ts`). A conflict only between kinds is certified by the solver and then named: the limits are solved
+again without the objective rows, then once without each kind; kinds whose removal makes the rest feasible are reported
+(`DiagnoseConflict`, only after a failed solve); with a turnover limit, before every solve
 of the holdings heuristic (F-OPT-008), the minimum turnover: since buys − sells = Σw − Σw₀,
 $\tfrac12\sum|w-w_0| = \text{sells} + \tfrac12(1-c-\sum w_0)$ exactly with
 $\text{sells} \ge \max(\sum_{i\in F} w_{0,i} + \text{smallest}_{H'-k}(w_0),\ \sum w_0 - (1-c))$ – $F$ the held assets
@@ -471,6 +480,8 @@ Second bound (AMIR-51, `MinimumMove`): with $v = \mathrm{clamp}(w_0, \ell, u)$, 
 non-overlapping sector caps is at least $\sum|v-w_0| + \sum_s (\sum_{i\in s} v_i - \kappa_s)^+ + |(1-c) - S'|$, $S'$ = $\sum v$ minus the sector
 excesses – each step is forced, and no unit of the budget step can undo one of the first two (buying is impossible where
 they lowered a weight, selling where they raised one). The turnover bound is the larger of the two (half of this one).
+Group limits only shrink the feasible set, so both bounds stay valid lower bounds with them (no longer tight).
+
 With a volatility limit or a target return the remaining infeasibility is still decided by the solver.
 
 ### F-OPT-003 · Maximum Sharpe (homogenized QP)
@@ -525,13 +536,15 @@ exact, the pinned σ ≤ 15 % case of `LargeUniverseTests` is unchanged to 1e-9)
 |---|---|
 | Status | Verified correct |
 | Code | `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#GreedyMaxReturn`; `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#SolveMaxReturn` |
-| Tests | `OptimizerTests.MaximumReturn_IsTheExactLinearProgramOptimum_WithBoundsAndSectorCaps`; `OptimizerTests.MaximumReturn_WithATurnoverLimit_IsTheGreedyPortfolio_WhenItMeetsTheLimit` |
+| Tests | `OptimizerTests.MaximumReturn_IsTheExactLinearProgramOptimum_WithBoundsAndSectorCaps`; `OptimizerTests.MaximumReturn_WithATurnoverLimit_IsTheGreedyPortfolio_WhenItMeetsTheLimit`; `GroupLimitTests.MaximumReturn_WithOverlappingSectorAndCountryLimits_IsTheLinearProgramOptimum`; `GroupLimitTests.MaximumReturn_KeepsTheExactGreedyOptimum_WhenTheGroupLimitDoesNotBind`; `GroupRangeTests.MaximumReturn_WithAMinimum_IsTheLinearProgramOptimum` |
 | Skills | optimization-backtesting |
-| Verified | 2026-11-30 |
+| Verified | 2026-12-03 |
 
 Start at lower bounds, fill the budget in descending μ up to asset and (disjoint) sector caps – optimal for this
 laminar structure. With turnover rows the greedy portfolio solves the problem without them; if it also meets the
-turnover limit it is feasible and therefore optimal for the full problem (AMIR-48). Otherwise – the limit binds – a QP
+turnover limit it is feasible and therefore optimal for the full problem (AMIR-48). Group limits (AMIR-66) overlap the
+sectors, so greedy ignores them by the same argument: its portfolio is accepted only when it meets every group range (minimum and maximum)
+(hand-checked: A, B US ≤ 30 %, Tech B, C ≤ 50 % → C 40 %, B 10 %, A 20 %, D 30 %, μ = 10.7 %). Otherwise – the limit binds – a QP
 with $\epsilon\,w^\top\Sigma w$ ($\epsilon = 10^{-6}$) is used.
 
 ### F-OPT-007 · Equal-weight reference
@@ -1515,7 +1528,7 @@ the same window, trailing 12-month return $\sum_i w_i R_{252,i}$ (F-PILOT-001), 
 | Factor models, factor exposures, regression-based attribution | Not implemented |
 | Black–Litterman, robust or resampled optimization | Not implemented |
 | Short selling, leverage, borrowing costs | Not applicable (rejected by validation) |
-| Country/currency constraints in the optimizer | Not implemented (sector caps only) |
+| Country/currency constraints in the optimizer | Implemented (AMIR-66, group ranges incl. labels and sector minimums; F-OPT-001) |
 | Confidence intervals / bootstrap for strategy metrics | Not implemented (limitations) |
 | Split/dividend adjustment computation | Not applicable (provider-adjusted closes are stored) |
 | Exchange holiday calendars | Not implemented (missing prices are read as closures, F-BT-002) |

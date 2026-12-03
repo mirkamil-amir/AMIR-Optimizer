@@ -547,12 +547,23 @@
         "OptimizerTests.TurnoverBound_NeverRejectsAFeasibleProblem",
         "LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid",
         "OptimizerTests.MaxWeightTooSmall_IsInfeasibleWithExplanation",
-        "OptimizerTests.ConflictingSectorLimits_AreInfeasible"
+        "OptimizerTests.ConflictingSectorLimits_AreInfeasible",
+        "GroupLimitTests.Allocations_RespectEveryLimit_AndPassTheIndependentValidator",
+        "GroupLimitTests.ACountryLimitThatCannotAbsorbTheBudget_IsExplained",
+        "GroupLimitTests.LimitsThatConflictOnlyInCombination_AreReportedInfeasible",
+        "GroupLimitTests.ALimitOutsideZeroToOne_IsInvalidInput",
+        "GroupLimitTests.Validator_RejectsAnAllocationAboveAGroupLimit",
+        "GroupRangeTests.EveryCurrencyAt20Percent_CannotHoldTheBudget_AndTheMessageNamesThemAndTheGap",
+        "GroupRangeTests.AMinimum_IsMet_AndAMaximumStillBinds",
+        "GroupRangeTests.MinimumsAboveTheBudget_AreExplainedWithTheExcess",
+        "GroupRangeTests.AMinimumAboveWhatTheGroupCanHold_OrAboveItsMaximum_IsExplained",
+        "GroupRangeTests.AConflictBetweenTwoKinds_IsNamed",
+        "GroupRangeTests.Validator_RejectsAWeightBelowAGroupMinimum"
       ],
       "skills": [
         "optimization-backtesting"
       ],
-      "verified": "2026-12-01"
+      "verified": "2026-12-03"
     },
     {
       "id": "F-OPT-003",
@@ -620,12 +631,15 @@
       ],
       "tests": [
         "OptimizerTests.MaximumReturn_IsTheExactLinearProgramOptimum_WithBoundsAndSectorCaps",
-        "OptimizerTests.MaximumReturn_WithATurnoverLimit_IsTheGreedyPortfolio_WhenItMeetsTheLimit"
+        "OptimizerTests.MaximumReturn_WithATurnoverLimit_IsTheGreedyPortfolio_WhenItMeetsTheLimit",
+        "GroupLimitTests.MaximumReturn_WithOverlappingSectorAndCountryLimits_IsTheLinearProgramOptimum",
+        "GroupLimitTests.MaximumReturn_KeepsTheExactGreedyOptimum_WhenTheGroupLimitDoesNotBind",
+        "GroupRangeTests.MaximumReturn_WithAMinimum_IsTheLinearProgramOptimum"
       ],
       "skills": [
         "optimization-backtesting"
       ],
-      "verified": "2026-11-30"
+      "verified": "2026-12-03"
     },
     {
       "id": "F-OPT-007",

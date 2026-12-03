@@ -176,6 +176,15 @@ export interface PortfolioSettings {
   cashReserve: number
   maxTurnover: number | null
   sectorLimits: Record<string, number>
+  /** Maximum weight per market, currency and stock label (AMIR-66); label limits are left out of backtests. */
+  countryLimits: Record<string, number>
+  currencyLimits: Record<string, number>
+  labelLimits: Record<string, number>
+  /** Minimum weight per sector, market, currency and label (AMIR-66); with the limits above a range per group. */
+  sectorMinimums: Record<string, number>
+  countryMinimums: Record<string, number>
+  currencyMinimums: Record<string, number>
+  labelMinimums: Record<string, number>
   excludedSymbols: string[]
   targetReturn: number | null
   maxVolatility: number | null

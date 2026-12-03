@@ -89,7 +89,9 @@ The **risk-free rate** is a user assumption (default 4%), not observed market da
 Variables are asset weights `w` as fractions of **total portfolio value** (assets + cash).
 
 Constraints (all linear): `Σw = 1 − cash reserve`, per-asset bounds `[min, max]` (long-only, short selling not
-supported), sector caps `Σ_{i∈s} wᵢ ≤ cap`, and an optional turnover limit `½Σ|w − w₀| ≤ T` (linearized with one
+supported), sector caps `Σ_{i∈s} wᵢ ≤ cap`, group ranges `min ≤ Σ_{i∈g} wᵢ ≤ max` for sectors, markets, trading currencies and
+stock labels (AMIR-66; set with two-ended bars, checked live kind by kind with "Make it fit"; any number at once – a stock is in several groups; label limits use today's labels and are therefore left
+out of backtests and comparisons, with a note, since they would look ahead), and an optional turnover limit `½Σ|w − w₀| ≤ T` (linearized with one
 auxiliary variable per held asset; an asset not held enters with its weight, since |w − 0| = w for long-only weights;
 ignored when the portfolio holds only cash). Excluded symbols and assets with zero sample variance are
 fixed at 0. Before any solve, a turnover limit that the other limits make impossible (positions that must be
@@ -120,9 +122,10 @@ mixed-integer QP).
 **Validation of every result.** Weights are cleaned (|w| < 1e-8 → 0, re-normalized within 1e-5) and then checked
 against every constraint with tolerance 1e-6. Any violation is reported as a solver failure – arbitrary weights are
 never returned. Infeasible configurations are detected before solving where possible (sum of minimum weights, sum of
-maximum weights, holdings × max weight, sector capacities, target above maximum achievable return, volatility limit
+maximum weights, holdings × max weight, sector capacities, the room of each kind of range (naming the groups and the points missing), target above maximum achievable return, volatility limit
 below the minimum-variance volatility, no asset above the risk-free rate) and otherwise via the solver's primal
-infeasibility certificate, and always come with an explanation.
+infeasibility certificate, and always come with an explanation. When two kinds of ranges clash, the solver's certificate is followed by
+re-solves without each kind, and the kinds that cause it are named.
 
 **Efficient frontier.** Minimum-variance portfolios for 30 evenly spaced target returns between the GMV return and
 the maximum achievable return under the base constraints (cardinality heuristics are not applied to the frontier).

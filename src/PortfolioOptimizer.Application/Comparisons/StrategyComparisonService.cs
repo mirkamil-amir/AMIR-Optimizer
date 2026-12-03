@@ -203,11 +203,15 @@ public sealed class StrategyComparisonRunner(
                            $"before the experiment's out-of-sample test period ({s.MlTestStart:yyyy-MM-dd}). Its result is partly in-sample.");
             if (data.UsesSimulatedData) notes.Add("Prices are SIMULATED – not real market data.");
 
+            // Sector, market and currency limits; label limits would look ahead at past rebalances (AMIR-66) and are left out.
+            var groups = await Optimization.AssetGroups.LoadAsync(db, data.Panel.Symbols.ToList(), withLabels: false, timeout.Token);
+            foreach (var s in snapshots.Where(s => s.MathSettings is not null))
+                if (Optimization.AssetGroups.LabelLimitsNote(s.MathSettings!.LabelLimits, s.MathSettings.LabelMinimums) is { } labelNote) notes.Add($"{s.Label}: {labelNote}");
             var inputs = new ComparisonInputs(
                 data.Panel, start, end, request.InitialCapital, request.TransactionCostBps,
                 request.Rebalance == RebalanceKind.Quarterly ? RebalanceFrequency.Quarterly : RebalanceFrequency.Monthly,
                 request.RiskFreeRate ?? 0.04,
-                snapshots.Select((s, i) => StrategyInput(s, i, request, data.Panel)).ToList(),
+                snapshots.Select((s, i) => StrategyInput(s, i, request, groups)).ToList(),
                 request.IncludeHybrid);
 
             var progress = new ProgressRelay();
@@ -259,7 +263,7 @@ public sealed class StrategyComparisonRunner(
     }
 
     /// <summary>Strategy "A"/"B" of a comparison from its frozen snapshot.</summary>
-    private static ComparisonStrategyInput StrategyInput(StrategySnapshotDto s, int index, CreateStrategyComparisonRequest request, PortfolioOptimizer.MachineLearning.Data.MarketPanel panel)
+    private static ComparisonStrategyInput StrategyInput(StrategySnapshotDto s, int index, CreateStrategyComparisonRequest request, Optimization.AssetGroups groups)
     {
         var key = index == 0 ? "a" : "b";
         var name = $"{(index == 0 ? "A" : "B")}: {s.Label}";
@@ -269,7 +273,7 @@ public sealed class StrategyComparisonRunner(
             return new ComparisonStrategyInput(key, name, StrategyKind.Mathematical,
                 $"{s.MathObjective} with the optimization run's constraints (max weight {m.MaxWeight:P0}, cash {m.CashReserve:P0}), " +
                 $"re-estimated on a trailing {m.LookbackDays}-day window at every rebalance.",
-                Math: BuildMathSettings(m, start: request.StartDate!.Value, end: request.EndDate!.Value, panel));
+                Math: BuildMathSettings(m, start: request.StartDate!.Value, end: request.EndDate!.Value, groups));
         }
         var c = s.MlConfiguration!;
         return new ComparisonStrategyInput(key, name, StrategyKind.MachineLearning,
@@ -281,12 +285,9 @@ public sealed class StrategyComparisonRunner(
     }
 
     /// <summary>Mean-variance settings of a stored optimization run for a simulation of [start, end] (shared with backtests).</summary>
-    internal static BacktestSettings BuildMathSettings(PortfolioSettingsDto settings, DateOnly start, DateOnly end, PortfolioOptimizer.MachineLearning.Data.MarketPanel? panel)
+    internal static BacktestSettings BuildMathSettings(PortfolioSettingsDto settings, DateOnly start, DateOnly end, Optimization.AssetGroups groups)
     {
         var s = settings.ToDomain();
-        var sectors = panel is null ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            : panel.Symbols.Select((sym, i) => (sym, sector: panel.Sectors[i]))
-                .Where(x => x.sector is not null).ToDictionary(x => x.sym, x => x.sector!, StringComparer.OrdinalIgnoreCase);
         return new BacktestSettings
         {
             Start = start,
@@ -297,7 +298,7 @@ public sealed class StrategyComparisonRunner(
             MinimumObservations = Math.Min(60, s.LookbackDays),
             RiskFreeRate = s.RiskFreeRate,
             // Turnover caps relative to a live portfolio do not apply to a simulation that starts in cash.
-            Constraints = s.ToConstraints(sectors) with { MaxTurnover = null },
+            Constraints = s.ToConstraints(groups) with { MaxTurnover = null },
         };
     }
 

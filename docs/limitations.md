@@ -200,6 +200,11 @@
   deployment would need parallel workers with the same lease rules).
 
 ## Quant & ML
+- Ranges per sector, market, currency and label (AMIR-66): the form's live check covers each kind alone (exact); a clash
+  between kinds is found by the solver and named afterwards (a re-solve that does not converge counts as "does not fit", so
+  the named kinds can be too many). Group sizes in the form count the universe, not stocks later excluded for short
+  history. Label ranges use today's labels and are left out of backtests and comparisons; ML Optimization's portfolio rule
+  has sector limits only.
 - Open quantitative risks are tracked in the [quant audit's risk register](quant/audit-2026-10-28.md#remaining-risk-register),
   notably: annualization assumes 252 observations a year, which a union calendar with Sunday sessions (Tel Aviv before
   2026) exceeds; the Overview "Total return" (on net contributions) is shown next to the benchmark's price return.

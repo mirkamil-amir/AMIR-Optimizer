@@ -95,7 +95,8 @@ public sealed class RealityCheckService(
         // Out-of-sample: prices after the window, if any were stored since.
         var (outOfSample, oosReason) = await OutOfSampleAsync(symbols, saved, end, benchmark, run.PriceSource, currency, ct);
 
-        var scenarios = Sensitivity(run, settings, symbols, saved, matrix, est, sectors);
+        var groups = await Optimization.AssetGroups.LoadAsync(db, symbols, withLabels: true, ct);
+        var scenarios = Sensitivity(run, settings, symbols, saved, matrix, est, groups);
         var costs = Costs(settings, saved, scenarios);
         var findings = Findings(run, concentration, risk, stress, inSample, outOfSample, scenarios, costs, dataChanged);
 
@@ -154,9 +155,9 @@ public sealed class RealityCheckService(
     // ------------------------------------------------------------------ sensitivity
 
     private List<SensitivityScenarioDto> Sensitivity(OptimizationRun run, PortfolioSettings settings, List<string> symbols, double[] saved, ReturnMatrix matrix,
-        MomentEstimates est, Dictionary<string, string> sectors)
+        MomentEstimates est, Optimization.AssetGroups groups)
     {
-        var constraints = settings.ToConstraints(sectors) with { MaxTurnover = null }; // no holdings context in a what-if
+        var constraints = settings.ToConstraints(groups) with { MaxTurnover = null }; // no holdings context in a what-if
         var objective = settings.Objective.ToOptimization();
         var result = new List<SensitivityScenarioDto>();
 
