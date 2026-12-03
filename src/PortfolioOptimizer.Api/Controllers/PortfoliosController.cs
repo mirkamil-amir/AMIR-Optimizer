@@ -200,6 +200,15 @@ public sealed class PortfoliosController(
         return CreatedAtAction(nameof(OptimizationRunsController.Get), "OptimizationRuns", new { runId = run.Id }, run);
     }
 
+    /// <summary>Checks a Math Optimization setup without running it (AMIR-67): every problem, each with its fixes. Stores nothing.</summary>
+    [HttpPost("{id:guid}/optimization-check")]
+    [EnableRateLimiting(RateLimitPolicies.SetupCheck)]
+    [ProducesResponseType<OptimizationCheckDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<OptimizationCheckDto> CheckOptimization(Guid id, CheckOptimizationRequest request, CancellationToken ct) =>
+        optimization.CheckAsync(id, request, ct);
+
     /// <summary>Optimization runs of a portfolio, newest first.</summary>
     [HttpGet("{id:guid}/optimization-runs")]
     public Task<PagedResult<OptimizationRunSummaryDto>> Runs(Guid id, CancellationToken ct, [FromQuery] int page = 1, [FromQuery] int pageSize = 20) =>

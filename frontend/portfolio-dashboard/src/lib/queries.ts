@@ -1,6 +1,7 @@
 import { keepPreviousData, useQueries, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './api'
 import type {
+  OptimizationCheck,
   AppSettings, Asset, AuditEvent, Backtest, BacktestRequest, BacktestSummary, CashEntry, CatalogueImportResult, HoldingsResponse,
   FxSync, MarketDataStatus, OptimizationRun, OptimizationRunSummary, Order, PagedResult, PaperTradeResult, Performance, Portfolio,
   PortfolioSettings, PortfolioSummary, PriceBar, Risk, RunStatus, Sector, StockAnalyst, StockDetail, StockFacets, StockLabels, StockLabelSummary, StockFinancials, StockFundamentals, StockListItem, StockTrend, SyncJob, TradeProposal,
@@ -240,6 +241,15 @@ export const useRuns = (id?: string) =>
 
 export const useRun = (runId?: string) =>
   useQuery({ queryKey: keys.run(runId ?? ''), queryFn: () => api.get<OptimizationRun>(`${V1}/optimization-runs/${runId}`), enabled: !!runId })
+
+/** The setup check before a Math Optimization (AMIR-67): every problem with its fixes; stores nothing. */
+export function useCheckOptimization(portfolioId: string) {
+  return useMutation({
+    // A newer check aborts the older request (the server stops between solves; AMIR-67, checks took 30–50 s when they piled up).
+    mutationFn: ({ settings, signal }: { settings: PortfolioSettings; signal?: AbortSignal }) =>
+      api.post<OptimizationCheck>(`${V1}/portfolios/${portfolioId}/optimization-check`, { settings }, undefined, signal),
+  })
+}
 
 /** Runs and stores an optimization. The settings are saved as portfolio defaults only when `persistSettings` is set. */
 export function useRunOptimization(portfolioId: string) {

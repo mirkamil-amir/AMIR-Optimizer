@@ -534,6 +534,9 @@
         "src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#SolveMinVariance",
         "src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#ProblemSpec",
         "src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#PreCheckFeasibility",
+        "src/PortfolioOptimizer.Optimization/Portfolio/SetupCheck.cs#Check",
+        "src/PortfolioOptimizer.Optimization/Portfolio/SetupCheck.cs#NestedFindings",
+        "src/PortfolioOptimizer.Optimization/Portfolio/SetupCheck.cs#SmallestChange",
         "src/PortfolioOptimizer.Optimization/Portfolio/OptimizationModels.cs#PortfolioConstraints"
       ],
       "tests": [
@@ -557,7 +560,17 @@
         "GroupRangeTests.AMinimum_IsMet_AndAMaximumStillBinds",
         "GroupRangeTests.MinimumsAboveTheBudget_AreExplainedWithTheExcess",
         "GroupRangeTests.AMinimumAboveWhatTheGroupCanHold_OrAboveItsMaximum_IsExplained",
-        "GroupRangeTests.AConflictBetweenTwoKinds_IsNamed",
+        "GroupRangeTests.ANestedClash_IsNamedWithItsGroups_BeforeSolving",
+        "SetupCheckTests.ReportsEveryStructuralProblemAtOnce_WithFixes",
+        "SetupCheckTests.ANestedRange_IsBlocked_WithBothFixes",
+        "SetupCheckTests.MinimumsOfSeveralGroupsInsideOne_AreAddedUp",
+        "SetupCheckTests.AClashTheRulesCannotSee_IsFoundBySolving_WithTheSmallestChange",
+        "SetupCheckTests.AClashBetweenKinds_GetsTheSmallestChange_ThatMakesItSolvable",
+        "SetupCheckOwnerCaseTests.TheOwnersSetup_IsBlocked_AndTheSmallestChange_MakesItSolvable",
+        "SetupCheckTests.ATargetAboveTheReachableReturn_IsBlocked_WithTheHighestReachableTarget",
+        "SetupCheckTests.AVolatilityLimitBelowTheMinimum_IsBlocked_WithTheLowestLimit",
+        "SetupCheckTests.MaximumSharpe_WithEveryReturnBelowTheRiskFreeRate_IsBlocked",
+        "SetupCheckTests.TheRunRefusesWhatTheCheckBlocks_WithTheSameMessage",
         "GroupRangeTests.Validator_RejectsAWeightBelowAGroupMinimum"
       ],
       "skills": [
@@ -634,7 +647,8 @@
         "OptimizerTests.MaximumReturn_WithATurnoverLimit_IsTheGreedyPortfolio_WhenItMeetsTheLimit",
         "GroupLimitTests.MaximumReturn_WithOverlappingSectorAndCountryLimits_IsTheLinearProgramOptimum",
         "GroupLimitTests.MaximumReturn_KeepsTheExactGreedyOptimum_WhenTheGroupLimitDoesNotBind",
-        "GroupRangeTests.MaximumReturn_WithAMinimum_IsTheLinearProgramOptimum"
+        "GroupRangeTests.MaximumReturn_WithAMinimum_IsTheLinearProgramOptimum",
+        "SetupCheckTests.TheMaximumReturnSolve_StartsWithAFixedRho_AndRetriesAdaptively_WhenItDoesNotSettle"
       ],
       "skills": [
         "optimization-backtesting"
@@ -728,7 +742,9 @@
         "LargeUniverseTests.Universe120_MaxSharpeAndFrontier_ArePinned_AndEveryPointIsValid",
         "LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid",
         "OptimizerTests.QpSolver_PolishWithBoundsAndBudget_GivesTheClosedFormAndMultipliers",
-        "OptimizerTests.QpSolver_VariablePinnedTwice_AndEveryVariablePinned_StillSolve"
+        "OptimizerTests.QpSolver_VariablePinnedTwice_AndEveryVariablePinned_StillSolve",
+        "SetupCheckTests.TheMaximumReturnSolve_StartsWithAFixedRho_AndRetriesAdaptively_WhenItDoesNotSettle",
+        "SetupCheckTests.ASolveThatNeverSettles_FailsTheRun_AndTheCheckSaysSoBeforehand"
       ],
       "skills": [
         "optimization-backtesting"

@@ -62,9 +62,9 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   await runOptimization(page, portfolioId, 'Equal weight')
   await expectAllSectionsVisible(page, ['Allocation', 'Efficient frontier', 'Correlation', 'Risk contribution'], 'math-optimization.png')
   await expect(page.getByText('Weight by sector', { exact: true })).toBeVisible()
-  // Optimization history sits above the stocks; picking the earlier run switches the results to it.
+  // Optimization history comes last, below the stocks and the setup (AMIR-67); picking the earlier run switches the results to it.
   const history = page.getByRole('main').getByText('Optimization history', { exact: true })
-  expect((await history.boundingBox())!.y).toBeLessThan((await page.getByText('Equity universe').boundingBox())!.y)
+  expect((await history.boundingBox())!.y).toBeGreaterThan((await page.getByText('Optimization setup', { exact: true }).boundingBox())!.y)
   await page.getByRole('link', { name: /^Minimum variance/ }).click()
   await expect(page.getByRole('heading', { level: 2, name: 'Minimum variance' })).toBeVisible()
   await expect(page.getByRole('link', { name: /^Minimum variance/ })).toHaveAttribute('aria-current', 'true')
@@ -220,6 +220,8 @@ test('Math Optimization: market ranges set on the bars, too tight, made to fit a
   await expect(markets.getByRole('status')).toContainText('19 points short')
   await expect(page.getByRole('button', { name: 'Solve', exact: true })).toBeDisabled()
   if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.SCREENSHOT_DIR}/group-ranges.png`, fullPage: true })
+  // The section's own Make it fit (the setup check has one for every section at once, AMIR-67).
+  await expect(page.getByRole('region', { name: 'Setup check' }).getByRole('button', { name: 'Make it fit' })).toBeVisible()
   await markets.getByRole('button', { name: 'Make it fit' }).click()
   await expect(page.getByRole('slider', { name: 'Germany maximum' })).toHaveAttribute('aria-valuenow', '50')
   await expect(page.getByRole('button', { name: 'Solve', exact: true })).toBeEnabled()
@@ -231,4 +233,56 @@ test('Math Optimization: market ranges set on the bars, too tight, made to fit a
   await expect(page.getByText('What your result means')).toBeVisible({ timeout: 30_000 })
   await page.getByRole('button', { name: /^What your result means/ }).click()
   await expect(page.getByRole('region', { name: 'Inputs & methodology', exact: true })).toContainText('Germany ≤ 50 %, United States ≤ 50 %')
+})
+
+test('Math Optimization: the setup check blocks a nested clash, Apply fixes it, then Solve (AMIR-67)', async ({ page }) => {
+  test.setTimeout(180_000)
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Forge a portfolio' }).first().click()
+  await page.getByLabel('Name', { exact: true }).fill(`Setup check ${Date.now()}`)
+  const search = page.getByLabel('Search company name or ticker')
+  for (const s of ['AAPL', 'MSFT', 'SAP.DE', 'SIE.DE']) {
+    await search.fill(s)
+    await page.getByRole('checkbox', { name: `Select ${s}` }).check()
+  }
+  await page.getByRole('button', { name: 'Forge portfolio' }).click()
+  await expect(page).toHaveURL(/\/portfolios\/[0-9a-f-]{36}\?created=1$/)
+  const portfolioId = page.url().match(/portfolios\/([0-9a-f-]{36})/)![1]
+
+  await page.goto(`/portfolios/${portfolioId}/optimize`)
+  // Layout: Run (with Solve) first, then the stocks, the setup and – once there are runs – the history.
+  const solve = page.getByRole('button', { name: 'Solve', exact: true })
+  expect((await solve.boundingBox())!.y).toBeLessThan((await page.getByText('Optimization setup', { exact: true }).boundingBox())!.y)
+  // A fresh stack has no prices for the German stocks: the check leaves them out and offers to fetch them.
+  const check = page.getByRole('region', { name: 'Setup check' })
+  const fetch = check.getByRole('button', { name: /^Fetch prices for/ })
+  await expect(check.getByRole('status')).not.toHaveText(/Not checked yet|Checking|Changed/, { timeout: 30_000 })
+  if (await fetch.count() > 0) {
+    await fetch.click()
+    await expect(fetch).toBeHidden({ timeout: 60_000 })
+  }
+  await page.getByText('Limits per sector, market, currency and label (optional)').click()
+  // United States at least 60 % while USD (all US stocks) is at most 40 %: each kind fits alone, together they cannot.
+  const us = page.getByRole('slider', { name: 'United States minimum' })
+  await us.focus()
+  for (let i = 0; i < 6; i++) await us.press('PageUp')
+  await expect(us).toHaveAttribute('aria-valuenow', '60')
+  const usd = page.getByRole('slider', { name: 'USD maximum' })
+  await usd.focus()
+  for (let i = 0; i < 6; i++) await usd.press('PageDown')
+  await expect(usd).toHaveAttribute('aria-valuenow', '40')
+
+  await expect(check.getByRole('status')).toHaveText('Blocked', { timeout: 30_000 })
+  await expect(check).toContainText('needs at least 60')
+  await expect(solve).toBeDisabled()
+  if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.SCREENSHOT_DIR}/setup-check.png`, fullPage: true })
+  // The fix changes the form only when clicked: the minimum goes down to what USD allows.
+  await check.getByRole('button', { name: /^Apply: country US at least 40/ }).click()
+  await expect(us).toHaveAttribute('aria-valuenow', '40')
+  await expect(check.getByRole('status')).toHaveText(/^Ready/, { timeout: 30_000 })
+  await expect(solve).toBeEnabled()
+  await solve.click()
+  await acceptDownloadIfAsked(page)
+  await expect(page).toHaveURL(new RegExp(`/portfolios/${portfolioId}/optimize/[0-9a-f-]{36}$`), { timeout: 120_000 })
+  await expect(page.getByText('What your result means')).toBeVisible({ timeout: 30_000 })
 })

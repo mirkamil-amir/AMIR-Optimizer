@@ -200,9 +200,12 @@
   deployment would need parallel workers with the same lease rules).
 
 ## Quant & ML
-- Ranges per sector, market, currency and label (AMIR-66): the form's live check covers each kind alone (exact); a clash
-  between kinds is found by the solver and named afterwards (a re-solve that does not converge counts as "does not fit", so
-  the named kinds can be too many). Group sizes in the form count the universe, not stocks later excluded for short
+- Ranges per sector, market, currency and label (AMIR-66): the form's live check covers each kind alone (exact); the setup
+  check (AMIR-67) adds nested ranges (a group whose stocks all lie in another group), any other clash between kinds is found
+  by the solver and named afterwards (a re-solve that does not converge counts as "does not fit", so the named kinds can be
+  too many). The setup check is guidance: prices can arrive between the check and Solve, and the holdings count and the
+  minimum position size are only checked while solving (heuristic). It exists for Math Optimization only, not yet for ML
+  Optimization. Group sizes in the form count the universe, not stocks later excluded for short
   history. Label ranges use today's labels and are left out of backtests and comparisons; ML Optimization's portfolio rule
   has sector limits only.
 - Open quantitative risks are tracked in the [quant audit's risk register](quant/audit-2026-10-28.md#remaining-risk-register),

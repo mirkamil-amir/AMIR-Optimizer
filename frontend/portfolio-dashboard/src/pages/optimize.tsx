@@ -1,4 +1,4 @@
-import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Controller, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -27,18 +27,21 @@ import { interpretOptimization } from '@/lib/interpretation'
 import { guideForObjective } from '@/lib/strategy-guide'
 import { errorMessage } from '@/lib/api'
 import { portfolioPath, usePortfolioContext } from '@/lib/portfolio-context'
-import { useAssets, useCreateProposal, useFetchPrices, useHistoryCoverage, usePortfolio, useRun, useRunOptimization, useRuns, useStockLabelSummary, useStocks, useStocksBySymbols } from '@/lib/queries'
+import { useAssets, useCheckOptimization, useCreateProposal, useFetchPrices, useHistoryCoverage, usePortfolio, useRun, useRunOptimization, useRuns, useStockLabelSummary, useStocks, useStocksBySymbols } from '@/lib/queries'
 import { countryNames } from '@/lib/markets'
 import { GroupRanges, type RangeRow } from '@/components/group-ranges'
-import { roomOf, type RangeGroup, type WeightRules } from '@/lib/group-limits'
+import { makeItFit, roomOf, type RangeGroup, type WeightRules } from '@/lib/group-limits'
 import { useMissingDataGuard } from '@/components/missing-data-dialog'
 import { lookbackStart } from '@/lib/data-check'
 import { useSelection } from '@/lib/selection'
 import { CurrencyExposureList } from '@/components/currency'
-import type { Allocation, Asset, ObjectiveKind, OptimizationRun, Portfolio, PortfolioSettings, StockListItem, TradeProposal } from '@/lib/types'
+import type { Allocation, Asset, ObjectiveKind, OptimizationCheck, OptimizationRun, Portfolio, SetupFix, PortfolioSettings, StockListItem, TradeProposal } from '@/lib/types'
 import { date, dateTime, num, objectiveLabels, pct } from '@/lib/format'
 import { InvestableValueCard, NoPortfolio } from './shared'
 import { MatrixLoader } from '@/components/matrix-loader'
+import { SetupCheckPanel } from '@/components/setup-check'
+import { fixUpdate } from '@/lib/setup-check'
+import { cn } from '@/lib/utils'
 
 // ------------------------------------------------------------------ form schema (percent units in the UI)
 
@@ -187,6 +190,7 @@ export function OptimizePage() {
   const runs = useRuns(portfolioId)
   const activeRunId = runId ?? runs.data?.items[0]?.id
   const run = useRun(activeRunId)
+  const [wide, setWide] = useState(false)
 
   if (!isLoading && !portfolioId) return <NoPortfolio />
   // A run always opens inside its own portfolio (a link with another portfolio's id must not mix the two).
@@ -200,17 +204,18 @@ export function OptimizePage() {
         title="Math Optimization"
         info="Configure the universe and constraints of this portfolio, run a mean-variance optimization, then review its allocation and confirm a simulated trade proposal. A result never changes holdings by itself."
       />
-      <div className="grid gap-6 xl:grid-cols-[400px_minmax(0,1fr)]">
-        <div className="space-y-4">
-          {/* History first: picking an earlier run is the first thing many visits do. */}
+      {/* Enlarge gives the setup the whole width; the results then follow below it. */}
+      <div className={cn('grid gap-6', !wide && 'xl:grid-cols-[400px_minmax(0,1fr)]')}>
+        <div className="min-w-0 space-y-4">
+          {portfolioId && <ConfigForm portfolioId={portfolioId} wide={wide} onToggleWide={() => setWide((w) => !w)} />}
+          {/* History last (owner, 2026-12-03): Run, stocks and setup come first. */}
           <RunHistory activeId={activeRunId} />
-          {portfolioId && <ConfigForm portfolioId={portfolioId} />}
         </div>
         <div className="min-w-0 scroll-mt-4" id="optimization-results">
           {run.isLoading || runs.isLoading ? <LoadingBlock height="h-96" /> : run.error ? <ErrorState error={run.error} /> : run.data ? (
             <RunResults run={run.data} />
           ) : (
-            <EmptyState title="No optimization yet" description="Configure the inputs on the left and click Solve." />
+            <EmptyState title="No optimization yet" description="Choose the stocks and the setup, then click Solve." />
           )}
         </div>
       </div>
@@ -218,15 +223,15 @@ export function OptimizePage() {
   )
 }
 
-function ConfigForm({ portfolioId }: { portfolioId: string }) {
+function ConfigForm({ portfolioId, wide, onToggleWide }: { portfolioId: string; wide: boolean; onToggleWide: () => void }) {
   const portfolio = usePortfolio(portfolioId)
   const assets = useAssets()
   if (!portfolio.data || !assets.data) return <LoadingBlock height="h-[640px]" />
   // Mount the form only once its data exists so every input is controlled from the first render.
-  return <ConfigFormInner key={portfolio.data.id} portfolio={portfolio.data} assets={assets.data} />
+  return <ConfigFormInner key={portfolio.data.id} portfolio={portfolio.data} assets={assets.data} wide={wide} onToggleWide={onToggleWide} />
 }
 
-function ConfigFormInner({ portfolio: portfolioData, assets: assetList }: { portfolio: Portfolio; assets: Asset[] }) {
+function ConfigFormInner({ portfolio: portfolioData, assets: assetList, wide, onToggleWide }: { portfolio: Portfolio; assets: Asset[]; wide: boolean; onToggleWide: () => void }) {
   const portfolioId = portfolioData.id
   const portfolio = { data: portfolioData }
   const assets = { data: assetList }
@@ -310,19 +315,23 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList }: { port
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [universeGroups.items, labelCatalogue.data, JSON.stringify(rangeValues)])
   const rangeProblems = rangeKinds.filter((k) => !roomOf(k.groups, k.other, rangeRules).fits).map((k) => k.title.toLowerCase())
-  const setRanges = (k: RangeKind, groups: RangeGroup[]) => {
-    for (const end of ['Limits', 'Minimums'] as const) {
-      const field = `${k.field}${end}` as const
-      const next: Record<string, number | undefined> = { ...(rangeValues[field] ?? {}) }
-      for (const g of groups) {
-        const v = end === 'Limits' ? g.max : g.min
-        if (v === undefined) delete next[g.key]
-        else next[g.key] = v
+  // Sets the ranges of one or more kinds; label dimensions share one field, so each kind builds on the previous one.
+  const setRanges = (changes: [RangeKind, RangeGroup[]][]) => {
+    const ranges: Record<string, Record<string, number | undefined>> = {}
+    for (const [k, groups] of changes) {
+      for (const end of ['Limits', 'Minimums'] as const) {
+        const field = `${k.field}${end}` as const
+        const next: Record<string, number | undefined> = { ...(ranges[field] ?? rangeValues[field] ?? {}) }
+        for (const g of groups) {
+          const v = end === 'Limits' ? g.max : g.min
+          if (v === undefined) delete next[g.key]
+          else next[g.key] = v
+        }
+        ranges[field] = next
       }
-      setValue(field, next, { shouldDirty: true })
     }
+    for (const [field, next] of Object.entries(ranges)) setValue(field as keyof typeof rangeValues, next, { shouldDirty: true })
   }
-
   // Missing prices or exchange rates for the lookback window are offered for download first.
   const onSubmit = handleSubmit((values) => missingData.guard({
     symbols: values.universe, benchmarkSymbol: values.benchmarkSymbol || null, from: lookbackStart(new Date(), values.lookbackDays),
@@ -342,108 +351,129 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList }: { port
     }
   }
 
+  // The setup check (AMIR-67): instant checks of the form, then the server's check of the whole setup with the stored
+  // prices about a second after the last change. An older answer never replaces a newer one; the run repeats every check.
+  const checkMutation = useCheckOptimization(portfolioId)
+  const allValues = watch()
+  const parsed = schema.safeParse(allValues)
+  const excludedFor = (universe: string[]) => portfolio.data.settings.excludedSymbols.filter((s) => universe.includes(s))
+  const checkSettings = parsed.success ? fromForm(parsed.data, excludedFor(parsed.data.universe)) : null
+  const checkKey = checkSettings ? JSON.stringify(checkSettings) : null
+  const localProblems = [
+    ...(parsed.success ? [] : parsed.error.issues.map((i) => `${fieldLabels[String(i.path[0])] ?? String(i.path[0])}: ${i.message}`)),
+    ...rangeProblems.map((k) => `The ${k} limits cannot hold the share to invest – see the note under their bars.`),
+  ]
+  const [checked, setChecked] = useState<{ key: string; result: OptimizationCheck } | null>(null)
+  const [checkError, setCheckError] = useState<string>()
+  const [checking, setChecking] = useState(false)
+  const latestCheck = useRef(0)
+  const inFlight = useRef<AbortController | null>(null)
+  const fitAfterCheck = useRef(false)
+  const [fitting, setFitting] = useState(false)
+  const runCheck = async () => {
+    if (!checkSettings || !checkKey) return
+    const id = ++latestCheck.current
+    inFlight.current?.abort()
+    const controller = new AbortController()
+    inFlight.current = controller
+    setChecking(true)
+    try {
+      const result = await checkMutation.mutateAsync({ settings: checkSettings, signal: controller.signal })
+      if (id === latestCheck.current) {
+        setChecked({ key: checkKey, result })
+        setCheckError(undefined)
+        // Make it fit, second step: the change the server computed for a clash between kinds.
+        if (fitAfterCheck.current) {
+          fitAfterCheck.current = false
+          const fixes = fixesToFit(result)
+          if (fixes.length > 0) { applyFixes(fixes); checkNow() }
+        }
+      }
+    } catch (e) {
+      if (id === latestCheck.current && !controller.signal.aborted) setCheckError(errorMessage(e))
+    } finally {
+      if (id === latestCheck.current) { setChecking(false); if (!fitAfterCheck.current) setFitting(false) }
+    }
+  }
+  // The check starts when a bar is released (checkNow), otherwise one second after the last change of another field.
+  const [commits, setCommits] = useState(0)
+  const soon = useRef(false)
+  const checkNow = () => { soon.current = true; setCommits((c) => c + 1) }
+  const autoCheck = checkKey !== null && localProblems.length === 0
+  useEffect(() => {
+    if (!autoCheck || checked?.key === checkKey) return
+    // 0.3 s after a release lets a burst of key presses become one check (12 at once hit the rate limit).
+    const t = setTimeout(() => { soon.current = false; void runCheck() }, soon.current ? 300 : 1000)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkKey, autoCheck, commits])
+  // A check of settings that changed since is outdated: stop it at once (also when the page closes).
+  useEffect(() => () => inFlight.current?.abort(), [checkKey])
+  const stale = !checked || checked.key !== checkKey
+  // Missing data never disables Solve: Solve offers to download missing prices and rates first (useMissingDataGuard).
+  const fresh = checked && !stale ? checked.result : undefined
+  const checkBlocked = !!fresh?.findings.some((f) => f.severity === 'Blocked' && f.area !== 'Data')
+  const dataBlocked = !!fresh && !fresh.canRun && !checkBlocked
+  const applyFix = async (fix: SetupFix) => {
+    if (fix.target === 'FetchPrices') {
+      const symbols = (fix.group ?? '').split(',').filter(Boolean)
+      try {
+        const job = await fetchPrices.mutateAsync(symbols)
+        if (job.assetsFailed === 0) toast.success('Price history downloaded', { description: `${job.assetsCompleted} stock(s). The setup is checked again.` })
+        else toast.warning(`Price history: ${job.assetsCompleted} downloaded, ${job.assetsFailed} failed`, { description: job.message ?? undefined })
+        setTimeout(() => { universeStocks.refetch(); void runCheck() }, 5000)
+      } catch (e) {
+        toast.error('Could not queue the download', { description: errorMessage(e) })
+      }
+      return
+    }
+    const update = fixUpdate(fix, rangeValues)
+    if (update) setValue(update.field, update.value as never, { shouldDirty: true, shouldValidate: true })
+  }
+  // Several range fixes at once (a clash of limits): each builds on the ranges the previous one set.
+  const applyFixes = (fixes: SetupFix[]) => {
+    const ranges: Partial<Record<string, Record<string, number | undefined>>> = { ...rangeValues }
+    for (const fix of fixes) {
+      const update = fixUpdate(fix, ranges)
+      if (!update) continue
+      if (typeof update.value === 'object') ranges[update.field] = update.value
+      setValue(update.field, update.value as never, { shouldDirty: true, shouldValidate: true })
+    }
+  }
+  // Make it fit (AMIR-67, owner 2026-12-03): one button for every range. First each kind that cannot hold the share to
+  // invest (makeItFit, moving its ends by the same points); then the check answers at once and the smallest change it
+  // computed for a clash between kinds is applied (for a nested range: its minimum comes down).
+  const fixesToFit = (r?: OptimizationCheck) => (r?.findings ?? [])
+    .filter((x) => x.severity === 'Blocked' && (x.area === 'Limits' || x.area === 'Ranges') && x.fixes.length > 0)
+    .flatMap((x) => (x.area === 'Limits' ? x.fixes : x.fixes.slice(0, 1)))
+  const unfit = rangeKinds.filter((k) => !roomOf(k.groups, k.other, rangeRules).fits)
+  const fittable = unfit.filter((k) => roomOf(makeItFit(k.groups, k.other, rangeRules), k.other, rangeRules).fits)
+  const canFit = fittable.length > 0 || (unfit.length === 0 && fixesToFit(fresh).length > 0)
+  const fitAll = () => {
+    if (fittable.length > 0) {
+      setRanges(fittable.map((k) => [k, makeItFit(k.groups, k.other, rangeRules)]))
+      fitAfterCheck.current = fittable.length === unfit.length && parsed.success
+      setFitting(fitAfterCheck.current)
+    } else applyFixes(fixesToFit(fresh))
+    checkNow()
+  }
+  // Make it fit for one section (owner, 2026-12-03): its own room first; otherwise its part of the change the setup check
+  // computed for a clash (fixes whose field and group belong to this kind). The check then runs again at once.
+  const fitOf = (k: RangeKind): (() => void) | undefined => {
+    if (fittable.includes(k)) return () => { setRanges([[k, makeItFit(k.groups, k.other, rangeRules)]]); checkNow() }
+    if (unfit.length > 0) return undefined
+    const mine = fixesToFit(fresh).filter((x) => x.group !== null && k.groups.some((g) => g.key === x.group) && fixUpdate(x, {})?.field.startsWith(k.field))
+    return mine.length > 0 ? () => { applyFixes(mine); checkNow() } : undefined
+  }
+
   return (
-    <Card>
-      <CardContent>
-        <form onSubmit={onSubmit} className="space-y-5" noValidate>
-          <div className="space-y-2">
-            <Controller
-              control={control}
-              name="universe"
-              render={({ field }) => (
-                <UniverseField symbols={field.value ?? []} onChange={(v) => setValue('universe', v, { shouldDirty: true, shouldValidate: true })}
-                  browseTo={portfolioPath(portfolioId, 'optimize/stocks')} />
-              )}
-            />
-            {errors.universe && <FieldError msg={errors.universe.message} />}
-            {insufficient.length > 0 && (
-              <div className="space-y-1.5 rounded-md border border-warn/40 p-2 text-xs">
-                <p className="text-warn">{insufficient.join(', ')}: fewer than 61 stored prices – excluded from the optimization until prices are fetched.</p>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  disabled={fetchPrices.isPending}
-                  onClick={async () => {
-                    try {
-                      const job = await fetchPrices.mutateAsync(insufficient.slice(0, 50))
-                      if (job.assetsFailed === 0) toast.success('Price history downloaded', { description: `${job.assetsCompleted} stock(s). You can run the optimization now.` })
-                      else toast.warning(`Price history: ${job.assetsCompleted} downloaded, ${job.assetsFailed} failed`, { description: job.message ?? undefined })
-                      setTimeout(() => universeStocks.refetch(), 5000)
-                    } catch (e) {
-                      toast.error('Could not queue the download', { description: errorMessage(e) })
-                    }
-                  }}
-                >
-                  {fetchPrices.isPending && <MatrixLoader />} Fetch prices
-                </Button>
-              </div>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Lookback period" hint="Trailing window of daily returns used to estimate expected returns and covariances.">
-              <Controller control={control} name="lookbackDays" render={({ field }) => (
-                <Select value={field.value} onValueChange={(v) => field.onChange(Number(v))} items={lookbacks}>
-                  <SelectTrigger className="w-full" aria-label="Lookback period"><SelectValue /></SelectTrigger>
-                  <SelectContent>{lookbacks.map((l) => <SelectItem key={l.value} value={l.value}>{l.label}</SelectItem>)}</SelectContent>
-                </Select>
-              )} />
-            </Field>
-            <Field label="Covariance" hint="Ledoit–Wolf shrinkage stabilizes the covariance matrix for small samples; Sample uses the plain estimator.">
-              <Controller control={control} name="covarianceMethod" render={({ field }) => (
-                <Select value={field.value} onValueChange={(v) => field.onChange(v)} items={[{ value: 'LedoitWolf', label: 'Ledoit–Wolf' }, { value: 'Sample', label: 'Sample' }]}>
-                  <SelectTrigger className="w-full" aria-label="Covariance estimator"><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="LedoitWolf">Ledoit–Wolf</SelectItem><SelectItem value="Sample">Sample</SelectItem></SelectContent>
-                </Select>
-              )} />
-            </Field>
-          </div>
-
-          <Field label="Optimization method">
-            <Controller control={control} name="objective" render={({ field }) => (
-              <Select value={field.value} onValueChange={(v) => field.onChange(v as ObjectiveKind)} items={Object.entries(objectiveLabels).map(([value, label]) => ({ value, label }))}>
-                <SelectTrigger className="w-full" aria-label="Optimization method"><SelectValue /></SelectTrigger>
-                <SelectContent>{Object.entries(objectiveLabels).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent>
-              </Select>
-            )} />
-          </Field>
-          {objective === 'TargetReturn' && (
-            <NumField label="Target expected return (% p.a.)" error={errors.targetReturn?.message} {...register('targetReturn', num_)} step="0.5" />
-          )}
-          {objective === 'MaximumReturnForRisk' && (
-            <NumField label="Volatility limit (% p.a.)" error={errors.maxVolatility?.message} {...register('maxVolatility', num_)} step="0.5" />
-          )}
-
-          <Separator />
-          <div className="grid grid-cols-2 gap-3">
-            <NumField label="Max weight per asset (%)" error={errors.maxWeight?.message} {...register('maxWeight', num_)} />
-            <NumField label="Min weight per asset (%)" error={errors.minWeight?.message} {...register('minWeight', num_)} hint="Applied to every asset in the universe (forces inclusion if > 0)." />
-            <NumField label="Max number of holdings" error={errors.maxHoldings?.message} {...register('maxHoldings', num_)} placeholder="No limit" hint="Heuristic: the smallest positions are removed and the problem re-solved until the limit is met." />
-            <NumField label="Min position size (%)" error={errors.minPositionWeight?.message} {...register('minPositionWeight', num_)} placeholder="None" hint="Positions smaller than this are removed (heuristic) rather than held as dust." />
-            <NumField label="Cash reserve (%)" error={errors.cashReserve?.message} {...register('cashReserve', num_)} />
-            <NumField label="Max turnover (%)" error={errors.maxTurnover?.message} {...register('maxTurnover', num_)} placeholder="No limit" hint="One-way turnover ½Σ|w − w₀| versus current holdings. Ignored when the portfolio holds only cash." />
-          </div>
-
-          {rangeKinds.length > 0 && (
-            <details className="rounded-md border px-3 py-2" open={rangeKinds.some((k) => k.groups.some((g) => g.min !== undefined || g.max !== undefined))}>
-              <summary className="cursor-pointer text-sm font-medium">Limits per sector, market, currency and label (optional)</summary>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Drag the two ends of a bar to set the smallest and the largest share of a group; both ends at the edges mean no limit.
-                Limits of different kinds overlap freely. Labels describe today&apos;s figures, so backtests and comparisons leave label
-                limits out – they would look ahead.
-              </p>
-              <div className="mt-3 space-y-4">
-                {rangeKinds.map((k) => (
-                  <GroupRanges key={k.id} title={k.title} noun={k.noun} groups={k.groups} otherStocks={k.other} rules={rangeRules}
-                    onChange={(groups) => setRanges(k, groups)} />
-                ))}
-              </div>
-            </details>
-          )}
-
-          <Separator />
-          <div className="grid grid-cols-2 gap-3">
+    <>
+    <form onSubmit={onSubmit} className="space-y-4" noValidate aria-label="Math Optimization setup">
+      {/* Run: what is assumed around the optimization and Solve – at the top (owner, 2026-12-03). */}
+      <Card>
+        <CardHeader><CardTitle className="text-sm">Run</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
+          <div className={cn('grid grid-cols-2 gap-3', wide && 'md:grid-cols-4')}>
             <NumField label="Risk-free rate (% p.a.)" error={errors.riskFreeRate?.message} {...register('riskFreeRate', num_)} step="0.05" hint="Assumption used for Sharpe ratios – not observed market data." />
             <Field label="Benchmark">
               <Controller control={control} name="benchmarkSymbol" render={({ field }) => (
@@ -465,34 +495,147 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList }: { port
             </Field>
             <NumField label="Drift threshold (%)" {...register('rebalanceDriftThreshold', num_)} step="0.5" hint="During rebalancing, positions within this weight drift of target are not traded." />
           </div>
-          <div className="flex items-center gap-2">
-            <Controller control={control} name="allowFractionalShares" render={({ field }) => (
-              <Switch id="fractional" checked={field.value} onCheckedChange={field.onChange} />
-            )} />
-            <Label htmlFor="fractional" className="font-normal">Allow fractional shares</Label>
-          </div>
-          <div className="flex items-center gap-2">
-            <Switch id="persist" checked={persistSettings} onCheckedChange={setPersistSettings} />
-            <Label htmlFor="persist" className="font-normal">Save these settings as the portfolio's defaults</Label>
-            <InfoTip>Every run stores its own inputs. Turn this on to also make this universe and these constraints the portfolio's saved configuration.</InfoTip>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <div className="flex items-center gap-2">
+              <Controller control={control} name="allowFractionalShares" render={({ field }) => (
+                <Switch id="fractional" checked={field.value} onCheckedChange={field.onChange} />
+              )} />
+              <Label htmlFor="fractional" className="font-normal">Allow fractional shares</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch id="persist" checked={persistSettings} onCheckedChange={setPersistSettings} />
+              <Label htmlFor="persist" className="font-normal">Save these settings as the portfolio's defaults</Label>
+              <InfoTip>Every run stores its own inputs. Turn this on to also make this universe and these constraints the portfolio's saved configuration.</InfoTip>
+            </div>
           </div>
           {benchmarkMissing && (
             <p className="text-xs text-warn">The benchmark has no price data – synchronize it in Atlas (Market Data).</p>
           )}
-
-          {rangeProblems.length > 0 && (
-            <p role="alert" className="text-xs text-destructive">The {rangeProblems.join(', ')} limits cannot hold the share to invest – see the note under them, or use Make it fit.</p>
-          )}
-          <Button type="submit" className="w-full" disabled={runMutation.isPending || missingData.checking || rangeProblems.length > 0}>
+          <Button type="submit" className="w-full" disabled={runMutation.isPending || missingData.checking || localProblems.length > 0 || checkBlocked}>
             {(runMutation.isPending || missingData.checking) && <MatrixLoader />}
             {runMutation.isPending ? 'Solving…' : 'Solve'}
           </Button>
-          <p className="text-[11px] text-muted-foreground">Saves these settings to the portfolio and stores the run for reproducibility.</p>
-        </form>
-        {missingData.dialog}
-      </CardContent>
-    </Card>
+          <p className="text-[11px] text-muted-foreground">
+            {checkBlocked || localProblems.length > 0
+              ? 'Solve is available once the setup check in Optimization setup finds nothing blocked.'
+              : dataBlocked ? 'Solve first offers to download the missing prices and exchange rates.'
+              : 'Stores the run with its inputs; the run repeats every check on the server.'}
+          </p>
+        </CardContent>
+      </Card>
+
+      {/* Stocks: the universe on its own card, apart from the optimization setup. */}
+      <Card>
+        <CardContent className="space-y-2">
+          <Controller
+            control={control}
+            name="universe"
+            render={({ field }) => (
+              <UniverseField symbols={field.value ?? []} onChange={(v) => setValue('universe', v, { shouldDirty: true, shouldValidate: true })}
+                browseTo={portfolioPath(portfolioId, 'optimize/stocks')} />
+            )}
+          />
+          {errors.universe && <FieldError msg={errors.universe.message} />}
+          {insufficient.length > 0 && (
+            <div className="space-y-1.5 rounded-md border border-warn/40 p-2 text-xs">
+              <p className="text-warn">{insufficient.join(', ')}: fewer than 61 stored prices – excluded from the optimization until prices are fetched.</p>
+              <Button type="button" size="xs" variant="outline" disabled={fetchPrices.isPending}
+                onClick={() => { void applyFix({ target: 'FetchPrices', group: insufficient.slice(0, 50).join(','), value: 0, label: 'Fetch prices' }) }}>
+                {fetchPrices.isPending && <MatrixLoader />} Fetch prices
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Optimization setup: the setup check (owner, 2026-12-03), method, weights and ranges; Enlarge widens it to the whole page. */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <CardTitle className="text-sm">Optimization setup</CardTitle>
+          <Button type="button" size="xs" variant="outline" onClick={onToggleWide} aria-pressed={wide}>
+            {wide ? 'Shrink' : 'Enlarge'}
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <SetupCheckPanel check={checked?.result} stale={stale} checking={checking} error={checkError} localProblems={localProblems}
+            onCheck={() => { void runCheck() }} onFix={(f) => { void applyFix(f) }} onFit={canFit ? fitAll : undefined} fitting={fitting} />
+          <Separator />
+          <div className={cn('grid grid-cols-2 gap-3', wide && 'md:grid-cols-3')}>
+            <Field label="Lookback period" hint="Trailing window of daily returns used to estimate expected returns and covariances.">
+              <Controller control={control} name="lookbackDays" render={({ field }) => (
+                <Select value={field.value} onValueChange={(v) => field.onChange(Number(v))} items={lookbacks}>
+                  <SelectTrigger className="w-full" aria-label="Lookback period"><SelectValue /></SelectTrigger>
+                  <SelectContent>{lookbacks.map((l) => <SelectItem key={l.value} value={l.value}>{l.label}</SelectItem>)}</SelectContent>
+                </Select>
+              )} />
+            </Field>
+            <Field label="Covariance" hint="Ledoit–Wolf shrinkage stabilizes the covariance matrix for small samples; Sample uses the plain estimator.">
+              <Controller control={control} name="covarianceMethod" render={({ field }) => (
+                <Select value={field.value} onValueChange={(v) => field.onChange(v)} items={[{ value: 'LedoitWolf', label: 'Ledoit–Wolf' }, { value: 'Sample', label: 'Sample' }]}>
+                  <SelectTrigger className="w-full" aria-label="Covariance estimator"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="LedoitWolf">Ledoit–Wolf</SelectItem><SelectItem value="Sample">Sample</SelectItem></SelectContent>
+                </Select>
+              )} />
+            </Field>
+            <div className={cn('col-span-2', wide && 'md:col-span-1')}>
+              <Field label="Optimization method">
+                <Controller control={control} name="objective" render={({ field }) => (
+                  <Select value={field.value} onValueChange={(v) => field.onChange(v as ObjectiveKind)} items={Object.entries(objectiveLabels).map(([value, label]) => ({ value, label }))}>
+                    <SelectTrigger className="w-full" aria-label="Optimization method"><SelectValue /></SelectTrigger>
+                    <SelectContent>{Object.entries(objectiveLabels).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent>
+                  </Select>
+                )} />
+              </Field>
+            </div>
+            {objective === 'TargetReturn' && (
+              <NumField label="Target expected return (% p.a.)" error={errors.targetReturn?.message} {...register('targetReturn', num_)} step="0.5" />
+            )}
+            {objective === 'MaximumReturnForRisk' && (
+              <NumField label="Volatility limit (% p.a.)" error={errors.maxVolatility?.message} {...register('maxVolatility', num_)} step="0.5" />
+            )}
+          </div>
+
+          <Separator />
+          <div className={cn('grid grid-cols-2 gap-3', wide && 'md:grid-cols-3')}>
+            <NumField label="Max weight per asset (%)" error={errors.maxWeight?.message} {...register('maxWeight', num_)} />
+            <NumField label="Min weight per asset (%)" error={errors.minWeight?.message} {...register('minWeight', num_)} hint="Applied to every asset in the universe (forces inclusion if > 0)." />
+            <NumField label="Max number of holdings" error={errors.maxHoldings?.message} {...register('maxHoldings', num_)} placeholder="No limit" hint="Heuristic: the smallest positions are removed and the problem re-solved until the limit is met." />
+            <NumField label="Min position size (%)" error={errors.minPositionWeight?.message} {...register('minPositionWeight', num_)} placeholder="None" hint="Positions smaller than this are removed (heuristic) rather than held as dust." />
+            <NumField label="Cash reserve (%)" error={errors.cashReserve?.message} {...register('cashReserve', num_)} />
+            <NumField label="Max turnover (%)" error={errors.maxTurnover?.message} {...register('maxTurnover', num_)} placeholder="No limit" hint="One-way turnover ½Σ|w − w₀| versus current holdings. Ignored when the portfolio holds only cash." />
+          </div>
+
+          {rangeKinds.length > 0 && (
+            <details className="rounded-md border px-3 py-2" open={wide || rangeKinds.some((k) => k.groups.some((g) => g.min !== undefined || g.max !== undefined))}>
+              <summary className="cursor-pointer text-sm font-medium">Limits per sector, market, currency and label (optional)</summary>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Drag the two ends of a bar to set the smallest and the largest share of a group; both ends at the edges mean no limit.
+                Limits of different kinds overlap freely. Labels describe today&apos;s figures, so backtests and comparisons leave label
+                limits out – they would look ahead.
+              </p>
+              <div className={cn('mt-3 grid gap-4', wide && 'lg:grid-cols-2')}>
+                {rangeKinds.map((k) => (
+                  <GroupRanges key={k.id} title={k.title} noun={k.noun} groups={k.groups} otherStocks={k.other} rules={rangeRules}
+                    onChange={(groups) => setRanges([[k, groups]])} onCommit={checkNow} onFit={fitOf(k)} />
+                ))}
+              </div>
+            </details>
+          )}
+        </CardContent>
+      </Card>
+    </form>
+    {missingData.dialog}
+    </>
   )
+}
+
+/** Names of the form fields in the setup check's instant findings. */
+const fieldLabels: Record<string, string> = {
+  universe: 'Stocks', lookbackDays: 'Lookback period', riskFreeRate: 'Risk-free rate', benchmarkSymbol: 'Benchmark',
+  minWeight: 'Min weight per asset', maxWeight: 'Max weight per asset', maxHoldings: 'Max number of holdings',
+  minPositionWeight: 'Min position size', cashReserve: 'Cash reserve', maxTurnover: 'Max turnover', targetReturn: 'Target expected return',
+  maxVolatility: 'Volatility limit', transactionCostBps: 'Transaction cost', minimumFee: 'Minimum fee per order',
+  rebalanceDriftThreshold: 'Drift threshold',
 }
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {

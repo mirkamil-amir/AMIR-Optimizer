@@ -169,3 +169,32 @@ public sealed record PaperTradeResultDto(
     decimal CashAfter,
     IReadOnlyList<OrderDto> Orders,
     IReadOnlyList<string> Notes);
+
+/// <summary>Settings to check before a Math Optimization (AMIR-67); the portfolio's saved settings when omitted.</summary>
+public sealed record CheckOptimizationRequest
+{
+    public PortfolioSettingsDto? Settings { get; init; }
+}
+
+/// <summary>A change that resolves a finding; applied in the form only when the user chooses it.</summary>
+/// <param name="Target">MaxWeight, MinWeight, MaxHoldings, TargetReturn, MaxVolatility, RiskFreeRate, MaxTurnover, FetchPrices,
+/// or a range end "Min:&lt;kind&gt;" / "Max:&lt;kind&gt;" (kind Sector, Country, Currency or a label dimension).</param>
+/// <param name="Group">The group of a range end; the symbols (comma-separated) for FetchPrices.</param>
+/// <param name="Value">A fraction (0.05 = 5 %), a count for MaxHoldings, 0 for FetchPrices.</param>
+public sealed record SetupFixDto(string Target, string? Group, double Value, string Label);
+
+/// <summary>One finding: Blocked = the run would fail; Warning = it runs, but worth knowing.</summary>
+public sealed record SetupFindingDto(string Severity, string Area, string Message, IReadOnlyList<SetupFixDto> Fixes);
+
+/// <summary>The result of a setup check. Nothing is stored; a run repeats every check.</summary>
+public sealed record OptimizationCheckDto(
+    bool CanRun,
+    IReadOnlyList<SetupFindingDto> Findings,
+    int Stocks,
+    int Usable,
+    IReadOnlyList<string> Excluded,
+    DateOnly? PeriodStart,
+    DateOnly? PeriodEnd,
+    int Observations,
+    string Currency,
+    DateTime CheckedAtUtc);
