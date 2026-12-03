@@ -178,10 +178,10 @@ public sealed class OptimizationService(
         timer.Mark("returns");
         var est = CovarianceEstimator.Estimate(matrix.Returns, settings.CovarianceMethod.ToOptimization(), conventions);
         timer.Mark("estimate");
-        var sectors = assets.Values.Where(a => a.Sector is not null).ToDictionary(a => a.Symbol, a => a.Sector!, StringComparer.OrdinalIgnoreCase);
+        var groups = await AssetGroups.LoadAsync(db, usable, withLabels: true, ct);
         var current = portfolio is null ? null : await CurrentWeightsAsync(portfolio, usable, diagnostics, ct);
         var input = new OptimizationInput(usable, est.ExpectedReturns, est.Covariance, settings.Objective.ToOptimization(),
-            settings.ToConstraints(sectors), settings.RiskFreeRate, current);
+            settings.ToConstraints(groups), settings.RiskFreeRate, current);
 
         timer.Mark("holdings");
         var result = optimizer.Optimize(input);

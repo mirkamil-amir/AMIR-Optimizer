@@ -17,6 +17,12 @@ public sealed record PortfolioSettings
     public double CashReserve { get; init; } = 0.01;
     public double? MaxTurnover { get; init; }
     public Dictionary<string, double> SectorLimits { get; init; } = [];
+    /// <summary>Maximum weight per market (ISO country code, AMIR-66).</summary>
+    public Dictionary<string, double> CountryLimits { get; init; } = [];
+    /// <summary>Maximum weight per trading currency (ISO code, AMIR-66).</summary>
+    public Dictionary<string, double> CurrencyLimits { get; init; } = [];
+    /// <summary>Maximum weight per stock label (e.g. Growth, AMIR-66); today's labels, so not applied in backtests.</summary>
+    public Dictionary<string, double> LabelLimits { get; init; } = [];
     public List<string> ExcludedSymbols { get; init; } = [];
     public double? TargetReturn { get; init; }
     public double? MaxVolatility { get; init; }

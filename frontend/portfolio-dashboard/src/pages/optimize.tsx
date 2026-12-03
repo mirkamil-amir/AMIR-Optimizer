@@ -27,7 +27,8 @@ import { interpretOptimization } from '@/lib/interpretation'
 import { guideForObjective } from '@/lib/strategy-guide'
 import { errorMessage } from '@/lib/api'
 import { portfolioPath, usePortfolioContext } from '@/lib/portfolio-context'
-import { useAssets, useCreateProposal, useFetchPrices, useHistoryCoverage, usePortfolio, useRun, useRunOptimization, useRuns, useStocks } from '@/lib/queries'
+import { useAssets, useCreateProposal, useFetchPrices, useHistoryCoverage, usePortfolio, useRun, useRunOptimization, useRuns, useStockLabelSummary, useStocks, useStocksBySymbols } from '@/lib/queries'
+import { countryNames } from '@/lib/markets'
 import { useMissingDataGuard } from '@/components/missing-data-dialog'
 import { lookbackStart } from '@/lib/data-check'
 import { useSelection } from '@/lib/selection'
@@ -66,6 +67,9 @@ const schema = z.object({
   rebalanceFrequency: z.enum(['None', 'Monthly', 'Quarterly']),
   rebalanceDriftThreshold: z.number().min(0).max(100),
   sectorLimits: z.record(z.string(), z.number().min(0).max(100).optional()),
+  countryLimits: z.record(z.string(), z.number().min(0).max(100).optional()),
+  currencyLimits: z.record(z.string(), z.number().min(0).max(100).optional()),
+  labelLimits: z.record(z.string(), z.number().min(0).max(100).optional()),
 }).superRefine((v, ctx) => {
   if (v.minWeight > v.maxWeight) ctx.addIssue({ code: 'custom', path: ['minWeight'], message: 'Must not exceed the maximum weight' })
   if (v.objective === 'TargetReturn' && v.targetReturn === undefined) ctx.addIssue({ code: 'custom', path: ['targetReturn'], message: 'Required for the target-return objective' })
@@ -74,6 +78,15 @@ const schema = z.object({
 })
 
 type FormValues = z.infer<typeof schema>
+
+// Group limits (AMIR-66) in the form as percentages; an empty field means no limit.
+const toPercents = (m: Record<string, number> | undefined) => Object.fromEntries(Object.entries(m ?? {}).map(([k, v]) => [k, round(v * 100)]))
+const toFractions = (m: Record<string, number | undefined>) =>
+  Object.fromEntries(Object.entries(m).filter(([, x]) => x !== undefined && Number.isFinite(x)).map(([k, x]) => [k, x! / 100]))
+
+/** "Germany ≤ 20 %, US ≤ 40 %" or "none". */
+const limitText = (m: Record<string, number> | undefined, name: (k: string) => string = (k) => k) =>
+  Object.entries(m ?? {}).map(([k, v]) => `${name(k)} ≤ ${Math.round(v * 100)} %`).join(', ') || 'none'
 
 const toForm = (s: PortfolioSettings): FormValues => ({
   universe: s.universe,
@@ -96,6 +109,9 @@ const toForm = (s: PortfolioSettings): FormValues => ({
   rebalanceFrequency: s.rebalanceFrequency,
   rebalanceDriftThreshold: round(s.rebalanceDriftThreshold * 100),
   sectorLimits: Object.fromEntries(Object.entries(s.sectorLimits).map(([k, v]) => [k, round(v * 100)])),
+  countryLimits: toPercents(s.countryLimits),
+  currencyLimits: toPercents(s.currencyLimits),
+  labelLimits: toPercents(s.labelLimits),
 })
 
 const fromForm = (v: FormValues, excluded: string[]): PortfolioSettings => ({
@@ -112,6 +128,9 @@ const fromForm = (v: FormValues, excluded: string[]): PortfolioSettings => ({
   cashReserve: v.cashReserve / 100,
   maxTurnover: v.maxTurnover !== undefined ? v.maxTurnover / 100 : null,
   sectorLimits: Object.fromEntries(Object.entries(v.sectorLimits).filter(([, x]) => x !== undefined && Number.isFinite(x)).map(([k, x]) => [k, x! / 100])),
+  countryLimits: toFractions(v.countryLimits),
+  currencyLimits: toFractions(v.currencyLimits),
+  labelLimits: toFractions(v.labelLimits),
   excludedSymbols: excluded,
   targetReturn: v.targetReturn !== undefined ? v.targetReturn / 100 : null,
   maxVolatility: v.maxVolatility !== undefined ? v.maxVolatility / 100 : null,
@@ -216,6 +235,13 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList }: { port
   const universeStocks = useStocks({ symbols: watchedUniverse, pageSize: 200 }, watchedUniverse.length > 0)
   const insufficient = (universeStocks.data?.items ?? []).filter((s) => s.observations < 61).map((s) => s.symbol)
   const sectors = [...new Set(watchedUniverse.map((s) => assetBySymbol.get(s)?.sector).filter((x): x is string => !!x))].sort()
+  // Markets, currencies and labels of the universe for the group limits (AMIR-66); one request per 200 stocks.
+  const universeGroups = useStocksBySymbols(watchedUniverse)
+  const countries = [...new Set(universeGroups.items.map((s) => s.country).filter((x): x is string => !!x))].sort((a, b) => (countryNames[a] ?? a).localeCompare(countryNames[b] ?? b))
+  const currencies = [...new Set(universeGroups.items.map((s) => s.currency))].sort()
+  const labelCatalogue = useStockLabelSummary()
+  const universeLabels = new Set(universeGroups.items.flatMap((s) => s.labels ?? []))
+  const labelOptions = (labelCatalogue.data?.labels ?? []).filter((l) => universeLabels.has(l.label))
 
   // Missing prices or exchange rates for the lookback window are offered for download first.
   const onSubmit = handleSubmit((values) => missingData.guard({
@@ -327,6 +353,47 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList }: { port
                   <NumField key={s} label={`${s} max (%)`} {...register(`sectorLimits.${s}` as const, num_)} placeholder="No limit" />
                 ))}
               </div>
+            </details>
+          )}
+          {countries.length > 0 && (
+            <details className="rounded-md border px-3 py-2">
+              <summary className="cursor-pointer text-sm font-medium">Country limits (optional)</summary>
+              <p className="mt-1 text-xs text-muted-foreground">Maximum weight of the stocks of one market. Combine freely with sector, currency and label limits.</p>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                {countries.map((c) => (
+                  <NumField key={c} label={`${countryNames[c] ?? c} max (%)`} {...register(`countryLimits.${c}` as const, num_)} placeholder="No limit" />
+                ))}
+              </div>
+            </details>
+          )}
+          {currencies.length > 1 && (
+            <details className="rounded-md border px-3 py-2">
+              <summary className="cursor-pointer text-sm font-medium">Currency limits (optional)</summary>
+              <p className="mt-1 text-xs text-muted-foreground">Maximum weight of the stocks trading in one currency.</p>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                {currencies.map((c) => (
+                  <NumField key={c} label={`${c} max (%)`} {...register(`currencyLimits.${c}` as const, num_)} placeholder="No limit" />
+                ))}
+              </div>
+            </details>
+          )}
+          {labelOptions.length > 0 && (
+            <details className="rounded-md border px-3 py-2">
+              <summary className="cursor-pointer text-sm font-medium">Label limits (optional)</summary>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Maximum weight of the stocks with a label (ranked within each market). Labels describe today's figures, so backtests and
+                comparisons leave these limits out – they would look ahead.
+              </p>
+              {[...new Set(labelOptions.map((l) => l.dimensionName))].map((dimension) => (
+                <div key={dimension} role="group" aria-label={`${dimension} limits`} className="mt-2">
+                  <p className="text-xs font-medium text-muted-foreground">{dimension}</p>
+                  <div className="mt-1 grid grid-cols-2 gap-2">
+                    {labelOptions.filter((l) => l.dimensionName === dimension).map((l) => (
+                      <NumField key={l.label} label={`${l.label} max (%)`} {...register(`labelLimits.${l.label}` as const, num_)} placeholder="No limit" hint={l.definition} />
+                    ))}
+                  </div>
+                </div>
+              ))}
             </details>
           )}
 
@@ -626,6 +693,8 @@ function RunResults({ run }: { run: OptimizationRun }) {
               <Def k="Holdings / min position" v={`${run.settings.maxHoldings ?? 'no limit'} / ${run.settings.minPositionWeight !== null ? pct(run.settings.minPositionWeight) : 'none'}`} />
               <Def k="Turnover limit" v={run.settings.maxTurnover !== null ? pct(run.settings.maxTurnover) : 'none'} />
               <Def k="Sector limits" v={Object.entries(run.settings.sectorLimits).map(([k, v]) => `${k} ≤ ${pct(v, 0)}`).join(', ') || 'none'} />
+              <Def k="Country / currency limits" v={`${limitText(run.settings.countryLimits, (k) => countryNames[k] ?? k)} / ${limitText(run.settings.currencyLimits)}`} />
+              <Def k="Label limits" v={limitText(run.settings.labelLimits)} />
               <Def k="Risk-free rate · benchmark" v={`${pct(run.settings.riskFreeRate)} · ${run.settings.benchmarkSymbol}`} />
               <Def k="Solver" v={`${run.solverCalls} QP solve(s), ${run.solverIterations} ADMM iterations, ${num(run.durationMs, 0)} ms`} />
             </dl>

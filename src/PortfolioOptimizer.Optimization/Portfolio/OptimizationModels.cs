@@ -53,6 +53,20 @@ public sealed record PortfolioConstraints
     /// <summary>Maximum aggregate weight per sector.</summary>
     public IReadOnlyDictionary<string, double> SectorMaxWeights { get; init; } = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Group of each symbol per kind of grouping (AMIR-66), e.g. "Country" → {AAPL: US, SAP.DE: DE}, "Style" → {AAPL: Growth}.
+    /// Within one kind a symbol is in at most one group; groups of different kinds (and sectors) overlap.
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Groups { get; init; } =
+        new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Maximum aggregate weight per group of <see cref="Groups"/> (any number of kinds at once).</summary>
+    public IReadOnlyList<GroupLimit> GroupLimits { get; init; } = [];
+
+    /// <summary>Whether <paramref name="symbol"/> belongs to the group of <paramref name="limit"/>.</summary>
+    public bool InGroup(GroupLimit limit, string symbol) =>
+        Groups.TryGetValue(limit.Kind, out var map) && map.TryGetValue(symbol, out var g) && string.Equals(g, limit.Group, StringComparison.OrdinalIgnoreCase);
+
     public IReadOnlyCollection<string> ExcludedSymbols { get; init; } = [];
 
     /// <summary>Annualized target return for <see cref="OptimizationObjective.TargetReturn"/>.</summary>
@@ -62,6 +76,12 @@ public sealed record PortfolioConstraints
     public double? MaxVolatility { get; init; }
 
     public double InvestedFraction => 1d - CashReserve;
+}
+
+/// <summary>At most <paramref name="MaxWeight"/> in the stocks whose <paramref name="Kind"/> is <paramref name="Group"/> (e.g. Country US ≤ 40 %).</summary>
+public sealed record GroupLimit(string Kind, string Group, double MaxWeight)
+{
+    public string Label => $"{Kind.ToLowerInvariant()} {Group}";
 }
 
 public sealed record OptimizationInput(

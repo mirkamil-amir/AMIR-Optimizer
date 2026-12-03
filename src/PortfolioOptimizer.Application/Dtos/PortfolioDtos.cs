@@ -24,6 +24,12 @@ public sealed record PortfolioSettingsDto : IValidatableObject
     [Range(0, 0.99)] public double CashReserve { get; init; } = 0.01;
     [Range(0, 1)] public double? MaxTurnover { get; init; }
     public Dictionary<string, double> SectorLimits { get; init; } = [];
+    /// <summary>Maximum weight per market, e.g. {"US": 0.4} (AMIR-66).</summary>
+    public Dictionary<string, double> CountryLimits { get; init; } = [];
+    /// <summary>Maximum weight per trading currency, e.g. {"USD": 0.5}.</summary>
+    public Dictionary<string, double> CurrencyLimits { get; init; } = [];
+    /// <summary>Maximum weight per stock label, e.g. {"Growth": 0.3}; today's labels, not applied in backtests.</summary>
+    public Dictionary<string, double> LabelLimits { get; init; } = [];
     public List<string> ExcludedSymbols { get; init; } = [];
     [Range(-1, 5)] public double? TargetReturn { get; init; }
     [Range(0.001, 5)] public double? MaxVolatility { get; init; }
@@ -48,6 +54,17 @@ public sealed record PortfolioSettingsDto : IValidatableObject
             if (cap is < 0 or > 1)
                 yield return new ValidationResult($"Sector limit for '{sector}' must be between 0 and 1.", [nameof(SectorLimits)]);
         }
+        foreach (var (kind, limits, field) in new[] { ("Country", CountryLimits, nameof(CountryLimits)), ("Currency", CurrencyLimits, nameof(CurrencyLimits)), ("Label", LabelLimits, nameof(LabelLimits)) })
+            foreach (var (key, cap) in limits)
+            {
+                if (cap is < 0 or > 1) yield return new ValidationResult($"{kind} limit for '{key}' must be between 0 and 1.", [field]);
+                if (string.IsNullOrWhiteSpace(key) || key.Length > 32) yield return new ValidationResult($"{kind} limit needs a name of at most 32 characters.", [field]);
+            }
+        foreach (var (kind, keys, field) in new[] { ("Country", CountryLimits.Keys.Select(k => k.Trim().ToUpperInvariant()), nameof(CountryLimits)), ("Currency", CurrencyLimits.Keys.Select(k => k.Trim().ToUpperInvariant()), nameof(CurrencyLimits)), ("Label", LabelLimits.Keys.Select(k => MarketData.StockLabelCatalog.Canonical(k) ?? k), nameof(LabelLimits)) })
+            if (keys.GroupBy(k => k).FirstOrDefault(g => g.Count() > 1) is { } twice)
+                yield return new ValidationResult($"{kind} limit for '{twice.Key}' is given twice.", [field]);
+        foreach (var label in LabelLimits.Keys.Where(l => MarketData.StockLabelCatalog.Canonical(l) is null))
+            yield return new ValidationResult($"Unknown label '{label}' in the label limits.", [nameof(LabelLimits)]);
     }
 }
 

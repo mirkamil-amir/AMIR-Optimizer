@@ -2,6 +2,18 @@
 
 Short records of decisions that are not obvious from the code. Newest first. Format: context → decision → consequences.
 
+## D-73 Country, currency and label limits in Math Optimization (2026-12-03)
+**Context:** Math Optimization limited weights per stock and per sector only, although the universe spans 36 markets;
+Matrix Pilot's mandate had country and currency limits that only checked a proposal afterwards. The owner asked for a
+country limit and agreed to general group limits incl. the stock labels (D-72), stacked on AMIR-65.
+**Decision:** one generic constraint, a maximum weight per group, for three kinds of groups: market (`Asset.Country`),
+trading currency and stock label. They are solver rows, checked again by the independent `AllocationValidator`, and
+may overlap each other and the sectors (the greedy max-return shortcut is kept only when its portfolio meets them). Label
+limits use today's labels: backtests and comparisons apply sector, market and currency limits but leave label limits out with a
+note (look-ahead). ML Optimization's own portfolio rule keeps its sector limits only.
+**Consequences:** stored in the portfolio settings (JSON, no migration); a conflict between two kinds is found by the solver
+(infeasible, with the generic explanation), not named by a pre-check.
+
 ## D-72 Stock labels ranked within each market (2026-12-03)
 **Context:** the owner asked which stock types (value, growth, size, momentum, …) Matrix supports and then to apply all
 of them to the stock universe. Matrix showed the raw figures (P/E, P/B, market cap, ROIC) but no labels or filters.
@@ -11,7 +23,7 @@ dividend, cycle, blue chip – computed from stored prices and company figures, 
 price levels would dominate). Top/bottom 30 % (Fama–French breakpoints), MSCI's 70 % cumulative coverage for Large cap (the rest Mid; no Small cap, since index members are roughly the large and mid caps – owner, 2026-12-03),
 Morningstar super-sectors for cycle; at least 10 peers; no label (with the reason) when an input is missing or stale.
 Labels can be filtered and are explained on the stock page. ESG, penny/meme, ADR and preferred-share labels are left
-out: there is no data for them. Style limits in Math Optimization follow separately (AMIR-66).
+out: there is no data for them. Label limits in Math Optimization: D-73 (AMIR-66).
 **Consequences:** one derived table recomputed every 12 hours (`StockClassifications`), one more query per stock-list
 page; labels are current only (no history), so they must not be used to judge the past. F-CLS-001..008.
 

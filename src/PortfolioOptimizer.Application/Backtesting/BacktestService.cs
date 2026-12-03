@@ -214,7 +214,8 @@ public sealed class BacktestService(
             var result = await Task.Run(() => engine.Run(input, settings, ct), ct);
             var warnings = result.Warnings.ToList();
             if (config.Strategy is { } snapshot)
-                warnings.Insert(0, $"Strategy of the optimization run {snapshot.Label}: re-optimized with its stored settings (objective, constraints, sector limits, lookback) at every rebalance.");
+                warnings.Insert(0, $"Strategy of the optimization run {snapshot.Label}: re-optimized with its stored settings (objective, constraints, sector, country and currency limits, lookback) at every rebalance.");
+            if (config.Strategy is { MathSettings: { } ms } && Optimization.AssetGroups.LabelLimitsNote(ms.LabelLimits) is { } labelNote) warnings.Insert(1, labelNote);
             warnings.InsertRange(0, missing.Select(m => conversion.Excluded.TryGetValue(m, out var why) ? $"{m}: excluded – {why}" : $"{m}: no price data; excluded from the backtest."));
             warnings.InsertRange(0, conversion.Notes);
             warnings.AddRange(series.Values.Where(s => !s.UsesAdjustedClose && s.Points.Count > 0)
@@ -262,15 +263,14 @@ public sealed class BacktestService(
     /// <summary>The stored run's settings (incl. sector limits) for the backtest period, capital, rebalancing and costs.</summary>
     private async Task<BacktestSettings> StoredMathSettingsAsync(PortfolioSettingsDto stored, CreateBacktestRequest config, CancellationToken ct)
     {
-        var sectors = await db.Assets.AsNoTracking().Where(a => config.Universe.Contains(a.Symbol) && a.Sector != null)
-            .ToDictionaryAsync(a => a.Symbol, a => a.Sector!, StringComparer.OrdinalIgnoreCase, ct);
-        var settings = Comparisons.StrategyComparisonRunner.BuildMathSettings(stored, config.StartDate, config.EndDate, null);
+        // Past rebalances: sector, market and currency limits apply; label limits would look ahead (today's labels) – left out.
+        var groups = await Optimization.AssetGroups.LoadAsync(db, config.Universe, withLabels: false, ct);
+        var settings = Comparisons.StrategyComparisonRunner.BuildMathSettings(stored, config.StartDate, config.EndDate, groups);
         return settings with
         {
             InitialCapital = config.InitialCapital,
             Frequency = config.RebalanceFrequency.ToOptimization(),
             TransactionCostBps = config.TransactionCostBps,
-            Constraints = stored.ToDomain().ToConstraints(sectors) with { MaxTurnover = null },
         };
     }
 

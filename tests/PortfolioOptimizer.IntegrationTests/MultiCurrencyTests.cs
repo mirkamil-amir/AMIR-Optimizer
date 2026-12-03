@@ -111,6 +111,38 @@ public sealed class MultiCurrencyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CountryAndCurrencyLimits_BindTheAllocation_AndAreStoredWithTheRun()
+    {
+        var p = await CreatePortfolioAsync("EUR");
+        var settings = p.Settings with
+        {
+            Objective = ObjectiveKind.MaximumSharpe, RiskFreeRate = -0.05, MaxWeight = 0.5,
+            CountryLimits = new() { ["de"] = 0.1 }, CurrencyLimits = new() { ["USD"] = 0.3 }, LabelLimits = new() { ["growth"] = 0.5 },
+        };
+        var run = await (await _client.PostJsonAsync($"/api/v1/portfolios/{p.Id}/optimization-runs", new RunOptimizationRequest { Settings = settings }))
+            .ReadAsync<OptimizationRunDto>();
+        Assert.True(run.Status == OptimizationRunStatus.Succeeded, run.Message);
+        double Sum(params string[] s) => run.Allocation.Where(a => s.Contains(a.Symbol)).Sum(a => a.Weight);
+        Assert.True(Sum("SAP.DE", "SIE.DE") <= 0.1 + 1e-6);
+        Assert.True(Sum("AAPL", "MSFT") <= 0.3 + 1e-6);
+        Assert.Equal(0.1, run.Settings.CountryLimits["DE"]);              // normalized keys
+        Assert.Equal(0.5, run.Settings.LabelLimits["Growth"]);
+
+        var unknown = await _client.PostJsonAsync($"/api/v1/portfolios/{p.Id}/optimization-runs",
+            new RunOptimizationRequest { Settings = settings with { LabelLimits = new() { ["Cheap"] = 0.2 } } });
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        var twice = await _client.PostJsonAsync($"/api/v1/portfolios/{p.Id}/optimization-runs",
+            new RunOptimizationRequest { Settings = settings with { CountryLimits = new() { ["US"] = 0.2, ["us"] = 0.3 } } });
+        Assert.Equal(HttpStatusCode.BadRequest, twice.StatusCode);
+        // US ≤ 5 % and DE ≤ 5 %: JP and GB hold at most 2 × 50 % – feasible; US, DE, JP ≤ 5 % leaves 50 % + 15 % < 99 %.
+        var tight = await (await _client.PostJsonAsync($"/api/v1/portfolios/{p.Id}/optimization-runs",
+            new RunOptimizationRequest { Settings = settings with { CurrencyLimits = [], CountryLimits = new() { ["US"] = 0.05, ["DE"] = 0.05, ["JP"] = 0.05 } } }))
+            .ReadAsync<OptimizationRunDto>();
+        Assert.Equal(OptimizationRunStatus.Infeasible, tight.Status);
+        Assert.Contains("Country limits allow at most", tight.Message);
+    }
+
+    [Fact]
     public async Task NewListings_TakeTheCurrencyOfTheirExchange()
     {
         var de = await (await _client.PostJsonAsync("/api/v1/assets", new CreateAssetRequest { Symbol = "ZZTEST.DE" })).ReadAsync<AssetDto>();

@@ -1,5 +1,14 @@
 # Implementation status
 
+## 2026-12-03 (2): Country, currency and label limits in Math Optimization (AMIR-66, D-73)
+
+* Math Optimization takes a maximum weight per market, trading currency and stock label next to the sector limits (form:
+  three folded sections; run inputs list them). Solver rows, independent validator check, capacity pre-check per kind.
+* Backtests and comparisons apply market and currency limits; label limits are left out with a note (today's labels
+  would look ahead). Not in ML Optimization's portfolio rule or the Reality Check's findings (only its re-solves).
+* Tests: `GroupLimitTests` (hand-computed LP optimum with overlapping limits), `MultiCurrencyTests` (API, validation,
+  infeasible explanation), e2e `optimizations.spec.ts` (country limit in the form and the run inputs).
+
 ## 2026-12-03: Stock labels – style, size, momentum and more (AMIR-65, D-72)
 
 * Every listed company gets labels in eight dimensions (Value/Blend/Growth, Large/Mid cap, High/Low momentum,
