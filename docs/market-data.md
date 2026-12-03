@@ -466,6 +466,9 @@ and `StockLabelService` (inputs, freshness, storage).
   `GET /api/v1/stocks/{symbol}/labels` (each dimension with its numbers and explanation). Stock list rows carry `labels`.
 * **UI:** Choose stocks has a folded "Labels" group in the filter and a Labels column; the stock page and the stock-detail
   panel show a Labels card with the explanation of every dimension.
+* **Single listings:** Atlas › Add asset (administrators, `POST /api/v1/assets`) adds one listing outside the indices
+  (e.g. a new IPO such as ANT). Its market, MIC and currency follow from the symbol's venue (no suffix = United States), so
+  the market filter and the labels find it; listings added before 2026-12-03 get their market at the next start.
 * **Cross-filtered counts:** every count of the filter panel (regions, markets, indices, sectors, labels) comes from
   `GET /api/v1/stocks/facets` (same parameters as `/stocks`) and applies every other filter but not its own group's ticks,
   like a dashboard: it says how many stocks the list would show with that entry ticked as well; entries with none are
