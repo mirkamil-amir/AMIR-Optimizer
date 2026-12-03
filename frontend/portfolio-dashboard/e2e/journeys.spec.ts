@@ -29,7 +29,7 @@ test('stock selection loads prices automatically and refreshes the page on reque
 test('markets and indices organise the universe, with prices in local currency', async ({ page }) => {
   await page.goto('/stocks')
   // Markets are grouped by folded regions; ticking a region ticks all its markets, and it unticks the same way.
-  const nav = page.getByRole('navigation', { name: 'Markets, indices and sectors' }).first()
+  const nav = page.getByRole('navigation', { name: 'Markets, indices, sectors and labels' }).first()
   await expect(nav.getByRole('checkbox', { name: 'Germany' })).toHaveCount(0)
   await nav.getByRole('checkbox', { name: 'Europe' }).click()
   await expect(page.getByRole('button', { name: 'Remove filter Europe' })).toBeVisible()
@@ -69,7 +69,7 @@ test('markets and indices organise the universe, with prices in local currency',
   // Full screen has the same filters, already ticked, and changes there are kept on the page.
   await page.getByRole('button', { name: 'Full screen', exact: true }).first().click()
   const dialog = page.getByRole('dialog')
-  const fullNav = dialog.getByRole('navigation', { name: 'Markets, indices and sectors' })
+  const fullNav = dialog.getByRole('navigation', { name: 'Markets, indices, sectors and labels' })
   await expect(fullNav.getByRole('checkbox', { name: 'Japan' })).toBeChecked()
   await fullNav.getByRole('checkbox', { name: 'Energy' }).click()
   await fullNav.getByRole('checkbox', { name: 'Utilities' }).click()

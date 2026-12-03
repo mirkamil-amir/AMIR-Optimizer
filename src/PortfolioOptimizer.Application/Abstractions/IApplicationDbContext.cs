@@ -37,6 +37,7 @@ public interface IApplicationDbContext
     DbSet<CompanyProfile> CompanyProfiles { get; }
     DbSet<FundamentalFact> FundamentalFacts { get; }
     DbSet<FundamentalsFetchState> FundamentalsFetchStates { get; }
+    DbSet<StockClassification> StockClassifications { get; }
     DbSet<AnalystSnapshot> AnalystSnapshots { get; }
     DbSet<AnalystRatingChange> AnalystRatingChanges { get; }
     DbSet<NewsArticle> NewsArticles { get; }

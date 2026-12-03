@@ -85,6 +85,17 @@
 - ROIC uses book invested capital (debt + equity, cash not deducted) and the effective tax rate; not meaningful for banks
   and insurers (shown as "—"). Market cap is the source's figure and can lag the latest close.
 
+## Stock labels
+- Labels compare a stock only with the index members Matrix covers in its market, not with the whole exchange: there is no
+  Small cap label (index members are roughly the large and mid caps), and markets with fewer than 10 comparable stocks (the Netherlands) get no
+  ranked labels. Thresholds (30 %/70 %, 70 % coverage, three profitable years) are conventions, documented in
+  F-CLS-001..008; Style and Quality are simplified versions of the MSCI methods (no forward earnings, growth rates or
+  earnings variability).
+- Labels are current only: they are recomputed from today's figures and the history of labels is not kept, so they must
+  not be used to judge past decisions (look-ahead). The source publishes no dates for its figures; a stale figure (older
+  than the freshness limits) gives no label rather than an old one. A company without a dividends-paid figure gets no
+  dividend label (absence is not read as zero).
+
 ## News
 - Company news comes from Yahoo's unofficial search (personal, non-commercial use) and is linked to stocks only via
   Yahoo's own ticker tags: non-US coverage is sparse and untagged articles are missing. No summaries from that source.

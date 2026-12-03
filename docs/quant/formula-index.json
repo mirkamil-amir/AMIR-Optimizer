@@ -1239,6 +1239,145 @@
       "verified": "2026-12-02"
     },
     {
+      "id": "F-CLS-001",
+      "name": "Percentile rank within a market (stock labels)",
+      "status": "Correct under documented assumptions",
+      "severity": null,
+      "code": [
+        "src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#PercentileRanks"
+      ],
+      "tests": [
+        "StockClassifierTests.PercentileRanks_AreZeroToOne_WithTiesAveraged",
+        "StockClassifierTests.PeersAreTheSameMarketOnly",
+        "StockClassifierTests.FewerThanTenPeers_GiveNoRankedLabel"
+      ],
+      "skills": [
+        "market-data-fx"
+      ],
+      "verified": "2026-12-03"
+    },
+    {
+      "id": "F-CLS-002",
+      "name": "12-1 momentum and one-year volatility (stock labels)",
+      "status": "Correct under documented assumptions",
+      "severity": null,
+      "code": [
+        "src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#Momentum12To1",
+        "src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#AnnualizedVolatility"
+      ],
+      "tests": [
+        "StockClassifierTests.Momentum_IsTwelveMinusOneReturn",
+        "StockClassifierTests.Volatility_IsSampleStandardDeviationOfTheLastYear_Annualized"
+      ],
+      "skills": [
+        "market-data-fx"
+      ],
+      "verified": "2026-12-03"
+    },
+    {
+      "id": "F-CLS-003",
+      "name": "Size by cumulative market coverage (Large/Mid cap)",
+      "status": "Correct under documented assumptions",
+      "severity": null,
+      "code": [
+        "src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#SizeLabels"
+      ],
+      "tests": [
+        "StockClassifierTests.Size_IsLargeUpTo70PercentCoverage_OtherwiseMid"
+      ],
+      "skills": [
+        "market-data-fx"
+      ],
+      "verified": "2026-12-03"
+    },
+    {
+      "id": "F-CLS-004",
+      "name": "Style score (Value/Blend/Growth)",
+      "status": "Correct under documented assumptions",
+      "severity": null,
+      "code": [
+        "src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#StyleLabels",
+        "src/PortfolioOptimizer.Application/MarketData/StockLabelService.cs#EarningsYield"
+      ],
+      "tests": [
+        "StockClassifierTests.Style_RanksTheAverageOfValueRatios_Top30Value_Bottom30Growth",
+        "StockLabelTests.Recompute_LabelsTheMarket_FilterCountsAndStockPage"
+      ],
+      "skills": [
+        "market-data-fx"
+      ],
+      "verified": "2026-12-03"
+    },
+    {
+      "id": "F-CLS-005",
+      "name": "Momentum and volatility labels",
+      "status": "Correct under documented assumptions",
+      "severity": null,
+      "code": [
+        "src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#SingleRank"
+      ],
+      "tests": [
+        "StockClassifierTests.PeersAreTheSameMarketOnly"
+      ],
+      "skills": [
+        "market-data-fx"
+      ],
+      "verified": "2026-12-03"
+    },
+    {
+      "id": "F-CLS-006",
+      "name": "Quality score",
+      "status": "Correct under documented assumptions",
+      "severity": null,
+      "code": [
+        "src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#QualityLabels",
+        "src/PortfolioOptimizer.Application/MarketData/StockLabelService.cs#DebtToEquity"
+      ],
+      "tests": [
+        "StockClassifierTests.Quality_CombinesReturnOnEquityAndLowDebt_FinancialsUseReturnOnEquityOnly"
+      ],
+      "skills": [
+        "market-data-fx"
+      ],
+      "verified": "2026-12-03"
+    },
+    {
+      "id": "F-CLS-007",
+      "name": "Dividend yield label",
+      "status": "Correct under documented assumptions",
+      "severity": null,
+      "code": [
+        "src/PortfolioOptimizer.Application/MarketData/StockLabelService.cs#DividendYield",
+        "src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#DividendLabels"
+      ],
+      "tests": [
+        "StockClassifierTests.Dividend_ZeroIsNoDividend_PayersAreRankedAmongThemselves",
+        "StockLabelTests.Recompute_LabelsTheMarket_FilterCountsAndStockPage"
+      ],
+      "skills": [
+        "market-data-fx"
+      ],
+      "verified": "2026-12-03"
+    },
+    {
+      "id": "F-CLS-008",
+      "name": "Cycle and blue chip",
+      "status": "Correct under documented assumptions",
+      "severity": null,
+      "code": [
+        "src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#CycleOf",
+        "src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#BlueChipLabel"
+      ],
+      "tests": [
+        "StockClassifierTests.Cycle_FollowsMorningstarSuperSectors",
+        "StockClassifierTests.BlueChip_IsLargeCapProfitableInThreeYears"
+      ],
+      "skills": [
+        "market-data-fx"
+      ],
+      "verified": "2026-12-03"
+    },
+    {
       "id": "F-TRD-001",
       "name": "Trade proposal sizing",
       "status": "Verified correct",

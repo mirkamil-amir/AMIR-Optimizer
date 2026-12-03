@@ -16,7 +16,7 @@ namespace PortfolioOptimizer.Api.Controllers;
 [ApiController]
 [Route("api/v1")]
 public sealed class StocksController(StockDiscoveryService stocks, MarketDataService marketData, QuoteRefreshService quoteRefresh,
-    CompanyProfileService profiles, FundamentalsService fundamentals, AnalystService analyst) : ControllerBase
+    CompanyProfileService profiles, FundamentalsService fundamentals, AnalystService analyst, StockLabelService labels) : ControllerBase
 {
     /// <summary>Markets (countries) with their index universes, provenance and price coverage.</summary>
     [HttpGet("markets")]
@@ -37,6 +37,7 @@ public sealed class StocksController(StockDiscoveryService stocks, MarketDataSer
     /// <param name="tracked">Filter on tracked (scheduled refresh) instruments.</param>
     /// <param name="withPrices">Filter on instruments with stored daily prices from the active source.</param>
     /// <param name="symbols">Comma-separated tickers to look up (e.g. the current selection).</param>
+    /// <param name="label">Label (Value, Large cap, Defensive, …); repeat for several: any label of one dimension matches, and every dimension named must match.</param>
     /// <param name="sort">symbol (default), name, sector, change (ascending) or change-desc.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <param name="page">1-based page.</param>
@@ -44,9 +45,29 @@ public sealed class StocksController(StockDiscoveryService stocks, MarketDataSer
     [HttpGet("stocks")]
     public Task<PagedResult<StockListItemDto>> Search([FromQuery] string? country, [FromQuery] string? index, [FromQuery] string[]? sector,
         [FromQuery] string? search, [FromQuery] bool? tracked, [FromQuery] bool? withPrices, [FromQuery] string? symbols, [FromQuery] string? sort,
-        CancellationToken ct, [FromQuery] int page = 1, [FromQuery] int pageSize = 50) =>
+        CancellationToken ct, [FromQuery] int page = 1, [FromQuery] int pageSize = 50, [FromQuery] string[]? label = null) =>
         stocks.SearchAsync(new StockQuery(country, index, sector, search, tracked, withPrices, sort, page, pageSize,
-            symbols?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)), ct);
+            symbols?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), label), ct);
+
+    /// <summary>
+    /// Every stock label (AMIR-65) with its definition and how many stocks of the chosen markets and/or indices carry it
+    /// (each comma-separated; none = all), and when the labels were computed.
+    /// </summary>
+    [HttpGet("stocks/labels")]
+    public Task<StockLabelSummaryDto> Labels([FromQuery] string? country, [FromQuery] string? index, CancellationToken ct) =>
+        labels.GetSummaryAsync(country, index, ct);
+
+    /// <summary>The labels of one stock per dimension, with the numbers and peer group behind each (or why there is none).</summary>
+    [HttpGet("stocks/{symbol}/labels")]
+    [ProducesResponseType<StockLabelsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<StockLabelsDto> StockLabels(string symbol, CancellationToken ct) => labels.GetForStockAsync(symbol, ct);
+
+    /// <summary>Recomputes every stock's labels now from the stored prices and company figures (otherwise daily).</summary>
+    [HttpPost("admin/stock-labels/recompute")]
+    [Authorize(Policy = Policies.Administrator)]
+    [EnableRateLimiting("expensive")]
+    public Task<StockLabelRunResult> RecomputeLabels(CancellationToken ct) => labels.RecomputeAsync(ct);
 
     /// <summary>Change and sparkline per stock over a range (default 1M) for one page of the stock list (up to 200 symbols).</summary>
     /// <param name="symbols">Comma-separated symbols.</param>

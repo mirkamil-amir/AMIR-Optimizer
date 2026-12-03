@@ -9,6 +9,7 @@ import { ErrorState } from '@/components/common'
 import { CompanyOverview } from '@/components/company-overview'
 import { StockDataCard, type StockDataTab } from '@/components/stock-data-card'
 import { ValuationFacts } from '@/components/valuation-facts'
+import { StockLabelsCard } from '@/components/stock-labels'
 import { QuoteProvenance, RefreshQuoteButton } from '@/components/stock-selection'
 import { ChangeText, PriceHistoryCard, WatchToggle } from '@/components/watchlist'
 import { errorMessage } from '@/lib/api'
@@ -179,6 +180,7 @@ function StockDetailBody({ symbol, listItem, markets, position, range, onRangeCh
               ) : (
                 <PriceHistoryCard symbol={symbol} range={range} onRangeChange={onRangeChange} height={chartHeight} bare />
               )} />
+            <StockLabelsCard symbol={symbol} />
             <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
               <CompanyOverview className="min-w-0" symbol={symbol} />
               <KeyFacts symbol={symbol} s={s} d={d} markets={markets} />

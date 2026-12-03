@@ -46,6 +46,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<WatchlistEntry> WatchlistEntries => Set<WatchlistEntry>();
     public DbSet<CompanyProfile> CompanyProfiles => Set<CompanyProfile>();
     public DbSet<FundamentalFact> FundamentalFacts => Set<FundamentalFact>();
+    public DbSet<StockClassification> StockClassifications => Set<StockClassification>();
     public DbSet<FundamentalsFetchState> FundamentalsFetchStates => Set<FundamentalsFetchState>();
     public DbSet<AnalystSnapshot> AnalystSnapshots => Set<AnalystSnapshot>();
     public DbSet<AnalystRatingChange> AnalystRatingChanges => Set<AnalystRatingChange>();
@@ -189,6 +190,19 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasIndex(x => new { x.AssetId, x.Source, x.Concept, x.PeriodType, x.PeriodEnd }).IsUnique()
                 .HasFilter("\"SupersededAtUtc\" IS NULL");
             // Shared reference data: removing an asset removes its figures.
+            e.HasOne(x => x.Asset).WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Stock labels (AMIR-65): derived reference data, one row per company and dimension, replaced by each recomputation.
+        b.Entity<StockClassification>(e =>
+        {
+            e.HasKey(x => new { x.AssetId, x.Dimension });
+            e.Property(x => x.Dimension).HasMaxLength(16);
+            e.Property(x => x.Label).HasMaxLength(32);
+            e.Property(x => x.PeerGroup).HasMaxLength(8);
+            e.Property(x => x.Explanation).HasMaxLength(600);
+            // The stock list filters by label.
+            e.HasIndex(x => new { x.Dimension, x.Label });
             e.HasOne(x => x.Asset).WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Cascade);
         });
 

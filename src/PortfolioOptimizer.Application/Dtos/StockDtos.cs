@@ -125,7 +125,9 @@ public sealed record StockListItemDto(
     int Observations,
     DateOnly? FirstDate,
     DateOnly? LastDate,
-    StockQuoteDto Quote);
+    StockQuoteDto Quote,
+    // The stock's labels (AMIR-65: Value, Large cap, Defensive, …) in dimension order; empty for ETFs, indices and before the first computation.
+    IReadOnlyList<string>? Labels = null);
 
 /// <summary>Stock metadata; the company description has its own endpoint (<c>/stocks/{symbol}/profile</c>).</summary>
 public sealed record StockDetailDto(

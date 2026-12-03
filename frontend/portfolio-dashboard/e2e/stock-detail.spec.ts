@@ -7,7 +7,7 @@ test.use({ storageState: ADMIN_STATE })
 test('detail panel: large layout, Previous/Next/Close, ranges, description and selection kept', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/stocks')
-  const nav = page.getByRole('navigation', { name: 'Markets, indices and sectors' }).first()
+  const nav = page.getByRole('navigation', { name: 'Markets, indices, sectors and labels' }).first()
   await nav.getByRole('button', { name: 'Show Europe' }).click()
   await nav.getByRole('button', { name: 'Show Germany indices' }).click()
   await nav.getByRole('checkbox', { name: 'DAX 40' }).click()

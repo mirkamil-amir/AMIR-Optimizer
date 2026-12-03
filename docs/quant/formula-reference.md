@@ -1061,6 +1061,126 @@ and combined ratio divide by earned premiums, which the source does not provide;
 so both read lower than the official ratios, and changes in accounting (IFRS 17 from 2023) shift them. Insurers get no
 cost/income or net interest share (their net interest income may be negative).
 
+### F-CLS-001 · Percentile rank within a market (stock labels)
+
+| Field | Value |
+|---|---|
+| Status | Correct under documented assumptions |
+| Code | `src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#PercentileRanks` |
+| Tests | `StockClassifierTests.PercentileRanks_AreZeroToOne_WithTiesAveraged`; `StockClassifierTests.PeersAreTheSameMarketOnly`; `StockClassifierTests.FewerThanTenPeers_GiveNoRankedLabel` |
+| Skills | market-data-fx |
+| Verified | 2026-12-03 |
+
+$p_i = (\bar r_i - 1)/(n - 1)$ with $\bar r_i$ the 1-based ascending rank of the value among the $n$ stocks of the same
+market (ISO country of the listing) that have it, ties sharing their average rank: 0 for the lowest, 1 for the highest.
+A ranked label needs $n \ge 10$ (`StockClassifier.MinPeers`); $p \ge 0.7$ is the top, $p \le 0.3$ the bottom 30 %
+(Fama–French breakpoints). Peers are the index members Matrix covers, not the whole market.
+
+### F-CLS-002 · 12-1 momentum and one-year volatility (stock labels)
+
+| Field | Value |
+|---|---|
+| Status | Correct under documented assumptions |
+| Code | `src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#Momentum12To1`; `src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#AnnualizedVolatility` |
+| Tests | `StockClassifierTests.Momentum_IsTwelveMinusOneReturn`; `StockClassifierTests.Volatility_IsSampleStandardDeviationOfTheLastYear_Annualized` |
+| Skills | market-data-fx |
+| Verified | 2026-12-03 |
+
+From the last 253 stored adjusted closes of the active source in the trading currency (t = last):
+momentum $= P_{t-21}/P_{t-252} - 1$ (Jegadeesh–Titman, skipping the last month); volatility = sample standard deviation
+(n − 1) of the 252 daily simple returns × √252 (`PerformanceMetrics.AnnualizedVolatility`). Null with fewer than 253
+closes, a missing adjusted close, a close ≤ 0, or a last close older than 10 days (`StockLabelService.MaxPriceAgeDays`).
+Local currency, unhedged: within one market the peers mostly share it.
+
+### F-CLS-003 · Size by cumulative market coverage (Large/Mid cap)
+
+| Field | Value |
+|---|---|
+| Status | Correct under documented assumptions |
+| Code | `src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#SizeLabels` |
+| Tests | `StockClassifierTests.Size_IsLargeUpTo70PercentCoverage_OtherwiseMid` |
+| Skills | market-data-fx |
+| Verified | 2026-12-03 |
+
+Latest reported market capitalization (≤ 90 days old), converted to EUR with the dated rate of its as-of date
+(`FxService`, F-FX-003). Within a market, sorted descending, $s_i$ = share of the market's total held by larger companies:
+$s_i < 0.70$ → Large, else Mid (MSCI's 70 % cumulative coverage for large caps). No Small cap: Matrix covers index
+members only, roughly MSCI's large and mid caps (owner, 2026-12-03 – the 85 % cut-off had called 1,313 of 2,221 index
+members Small cap).
+
+### F-CLS-004 · Style score (Value/Blend/Growth)
+
+| Field | Value |
+|---|---|
+| Status | Correct under documented assumptions |
+| Code | `src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#StyleLabels`; `src/PortfolioOptimizer.Application/MarketData/StockLabelService.cs#EarningsYield` |
+| Tests | `StockClassifierTests.Style_RanksTheAverageOfValueRatios_Top30Value_Bottom30Growth`; `StockLabelTests.Recompute_LabelsTheMarket_FilterCountsAndStockPage` |
+| Skills | market-data-fx |
+| Verified | 2026-12-03 |
+
+B/P = 1/(P/B), E/P = 1/(P/E), S/P = 1/(P/S) from the source's latest trailing ratios (≤ 90 days old, > 0); a loss over
+the trailing twelve months (no P/E published, net income ≤ 0) counts as E/P = 0. Each is ranked within the market
+(F-CLS-001, ≥ 10 peers); the score is the mean of a stock's ranks (at least two of three), ranked again: top 30 % Value,
+bottom 30 % Growth, otherwise Blend. Simplified from MSCI's value/growth method (no forward earnings or growth rates).
+
+### F-CLS-005 · Momentum and volatility labels
+
+| Field | Value |
+|---|---|
+| Status | Correct under documented assumptions |
+| Code | `src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#SingleRank` |
+| Tests | `StockClassifierTests.PeersAreTheSameMarketOnly` |
+| Skills | market-data-fx |
+| Verified | 2026-12-03 |
+
+F-CLS-002 ranked within the market: top 30 % High momentum / High volatility, bottom 30 % Low momentum / Low volatility,
+the middle no label.
+
+### F-CLS-006 · Quality score
+
+| Field | Value |
+|---|---|
+| Status | Correct under documented assumptions |
+| Code | `src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#QualityLabels`; `src/PortfolioOptimizer.Application/MarketData/StockLabelService.cs#DebtToEquity` |
+| Tests | `StockClassifierTests.Quality_CombinesReturnOnEquityAndLowDebt_FinancialsUseReturnOnEquityOnly` |
+| Skills | market-data-fx |
+| Verified | 2026-12-03 |
+
+Return on equity of the latest fiscal year (F-FUN-008, ending ≤ 550 days ago) and debt/equity = total debt ÷
+shareholders' equity at the latest fiscal-year end with both (equity > 0, one currency). Score = mean of the rank of ROE
+and the rank of −debt/equity (non-financials with debt/equity), or the ROE rank alone (financials, or no debt figure);
+ranked again: top 30 % High quality, bottom 30 % Low quality. Simplified from MSCI Quality (no earnings variability).
+
+### F-CLS-007 · Dividend yield label
+
+| Field | Value |
+|---|---|
+| Status | Correct under documented assumptions |
+| Code | `src/PortfolioOptimizer.Application/MarketData/StockLabelService.cs#DividendYield`; `src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#DividendLabels` |
+| Tests | `StockClassifierTests.Dividend_ZeroIsNoDividend_PayersAreRankedAmongThemselves`; `StockLabelTests.Recompute_LabelsTheMarket_FilterCountsAndStockPage` |
+| Skills | market-data-fx |
+| Verified | 2026-12-03 |
+
+Yield = −(cash dividends paid, trailing twelve months ending ≤ 400 days ago; an outflow in the cash-flow statement) ÷
+market capitalization, both in EUR at their own dates. A reported 0 → No dividend; positive yields are ranked among the
+market's payers (≥ 10): top 30 % High dividend. No dividends-paid figure → no label (absence is not read as zero); a
+positive (inflow) figure is not used.
+
+### F-CLS-008 · Cycle and blue chip
+
+| Field | Value |
+|---|---|
+| Status | Correct under documented assumptions |
+| Code | `src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#CycleOf`; `src/PortfolioOptimizer.Application/MarketData/StockClassifier.cs#BlueChipLabel` |
+| Tests | `StockClassifierTests.Cycle_FollowsMorningstarSuperSectors`; `StockClassifierTests.BlueChip_IsLargeCapProfitableInThreeYears` |
+| Skills | market-data-fx |
+| Verified | 2026-12-03 |
+
+Cycle from the GICS sector by Morningstar's super-sectors: Cyclical (Materials, Consumer Discretionary, Financials, Real
+Estate), Sensitive (Communication Services, Energy, Industrials, Information Technology), Defensive (Consumer Staples,
+Health Care, Utilities). Blue chip = Large cap (F-CLS-003) and net income > 0 in each of the last three reported fiscal
+years (the latest ending ≤ 550 days ago). A convention of Matrix; "blue chip" has no standard definition.
+
 ---
 
 ## Portfolio accounting and trading

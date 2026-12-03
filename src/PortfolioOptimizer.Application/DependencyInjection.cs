@@ -50,6 +50,7 @@ public static class DependencyInjection
         services.AddScoped<CompanyProfileService>();
         services.AddScoped<FundamentalsService>();
         services.AddScoped<AnalystService>();
+        services.AddScoped<StockLabelService>();
         services.AddScoped<QuoteRefreshService>();
         services.AddScoped<UniverseService>();
         services.AddScoped<MlDataLoader>();

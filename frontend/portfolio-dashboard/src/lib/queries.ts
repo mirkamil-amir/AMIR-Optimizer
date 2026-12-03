@@ -3,7 +3,7 @@ import { api } from './api'
 import type {
   AppSettings, Asset, AuditEvent, Backtest, BacktestRequest, BacktestSummary, CashEntry, CatalogueImportResult, HoldingsResponse,
   FxSync, MarketDataStatus, OptimizationRun, OptimizationRunSummary, Order, PagedResult, PaperTradeResult, Performance, Portfolio,
-  PortfolioSettings, PortfolioSummary, PriceBar, Risk, RunStatus, Sector, StockAnalyst, StockDetail, StockFinancials, StockFundamentals, StockListItem, StockTrend, SyncJob, TradeProposal,
+  PortfolioSettings, PortfolioSummary, PriceBar, Risk, RunStatus, Sector, StockAnalyst, StockDetail, StockLabels, StockLabelSummary, StockFinancials, StockFundamentals, StockListItem, StockTrend, SyncJob, TradeProposal,
   Transaction, UserAccountStatus, UserSummary, OneTimeCredential, MlCatalog, MlExperiment, MlExperimentRequest, MlExperimentSummary, MlBacktest,
   MlPredictionSet, StrategyComparison, StrategyComparisonRequest, StrategyComparisonSummary, Market, QuoteRefreshRun, QuoteRefreshResult,
   AdminOverview, HistoryRange, PriceHistory, Watchlist, WatchlistAddResult, NewsFeed, NewsFilters, EventComparison, RealityCheck, CompanyProfile,
@@ -432,6 +432,29 @@ export const useSectors = (filter: { country?: string; index?: string } = {}) =>
   })
 }
 
+/** Every stock label with its definition, counted within the chosen markets/indices (AMIR-65). */
+export const useStockLabelSummary = (filter: { country?: string; index?: string } = {}) => {
+  const p = new URLSearchParams()
+  if (filter.country) p.set('country', filter.country)
+  if (filter.index) p.set('index', filter.index)
+  const qs = p.toString()
+  return useQuery({
+    queryKey: ['stock-label-summary', qs] as const,
+    queryFn: () => api.get<StockLabelSummary>(`${V1}/stocks/labels${qs ? `?${qs}` : ''}`),
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60_000,
+  })
+}
+
+/** The labels of one stock with the numbers behind each (AMIR-65). */
+export const useStockLabels = (symbol: string) =>
+  useQuery({
+    queryKey: ['stock-labels', symbol] as const,
+    queryFn: ({ signal }) => api.get<StockLabels>(`${V1}/stocks/${encodeURIComponent(symbol)}/labels`, signal),
+    staleTime: 5 * 60_000,
+    enabled: !!symbol,
+  })
+
 export type StockSort = 'symbol' | 'name' | 'sector' | 'change' | 'change-desc'
 
 export interface StockQuery {
@@ -439,6 +462,8 @@ export interface StockQuery {
   index?: string
   /** Any of these sectors (sent as one `sector` parameter each). */
   sectors?: string[]
+  /** Stock labels (one `label` parameter each): any label of a dimension, every dimension named. */
+  labels?: string[]
   search?: string
   symbols?: string[]
   withPrices?: boolean
@@ -453,6 +478,7 @@ function stockParams(q: StockQuery) {
   if (q.index) p.set('index', q.index)
   if (q.sort && q.sort !== 'symbol') p.set('sort', q.sort)
   q.sectors?.forEach((s) => p.append('sector', s))
+  q.labels?.forEach((l) => p.append('label', l))
   if (q.search) p.set('search', q.search)
   if (q.symbols?.length) p.set('symbols', q.symbols.join(','))
   if (q.withPrices !== undefined) p.set('withPrices', String(q.withPrices))

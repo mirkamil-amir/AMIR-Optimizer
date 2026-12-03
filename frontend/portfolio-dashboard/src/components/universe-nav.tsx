@@ -6,21 +6,24 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { LoadingBlock } from '@/components/common'
 import { regions, type Region } from '@/lib/markets'
-import type { Market, Sector } from '@/lib/types'
+import type { Market, Sector, StockLabelSummary } from '@/lib/types'
 import { marketCount, marketsOf, type UniverseScope } from '@/lib/universe-scope'
+import { dateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 /**
  * Region → market → index checkboxes, then sector checkboxes, for a large stock universe. Any number can be ticked: a
  * region ticks all its markets (a dash shows a region that is partly chosen), a market includes all its indices, and an
  * index adds only its members. Regions fold so 37 markets stay one short list; "Find a market" narrows the list. Every
- * entry shows how many stocks it contains; the sector counts follow the chosen markets.
+ * entry shows how many stocks it contains; the sector and label counts follow the chosen markets. Labels (AMIR-65) are
+ * grouped by dimension and fold away until opened.
  */
 export function UniverseNav({
-  markets, sectors, scope, onChange, loading,
+  markets, sectors, labels, scope, onChange, loading,
 }: {
   markets: Market[] | undefined
   sectors: Sector[] | undefined
+  labels?: StockLabelSummary
   scope: UniverseScope
   onChange: (scope: UniverseScope) => void
   loading: boolean
@@ -60,11 +63,20 @@ export function UniverseNav({
     onChange({ ...scope, indices: chosenIndices.has(code) ? scope.indices.filter((i) => i !== code) : [...scope.indices, code] })
   const toggleSector = (name: string) =>
     onChange({ ...scope, sectors: scope.sectors.includes(name) ? scope.sectors.filter((s) => s !== name) : [...scope.sectors, name] })
+  const toggleLabel = (name: string) =>
+    onChange({ ...scope, labels: scope.labels.includes(name) ? scope.labels.filter((l) => l !== name) : [...scope.labels, name] })
+  const [labelsOpen, setLabelsOpen] = useState(() => scope.labels.length > 0)
+  const labelGroups = (labels?.labels ?? []).reduce<{ key: string; name: string; items: NonNullable<typeof labels>['labels'] }[]>((groups, l) => {
+    const group = groups.find((g) => g.key === l.dimension)
+    if (group) group.items.push(l)
+    else groups.push({ key: l.dimension, name: l.dimensionName, items: [l] })
+    return groups
+  }, [])
 
   const placesChosen = scope.countries.length + scope.indices.length
 
   return (
-    <nav aria-label="Markets, indices and sectors" className="space-y-4">
+    <nav aria-label="Markets, indices, sectors and labels" className="space-y-4">
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2 px-2.5">
           <h2 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Market &amp; index</h2>
@@ -164,6 +176,42 @@ export function UniverseNav({
           Sectors are GICS-style groups mapped from each index&apos;s own classification; the original industry is shown per stock.
         </p>
       </div>
+
+      {labels && (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2 px-2.5">
+            <div className="flex min-w-0 items-center gap-1">
+              <FoldButton open={labelsOpen} label="labels" onClick={() => setLabelsOpen((o) => !o)} />
+              <h2 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Labels</h2>
+            </div>
+            {scope.labels.length > 0 && <Button variant="ghost" size="xs" onClick={() => onChange({ ...scope, labels: [] })}>Clear</Button>}
+          </div>
+          <p className="px-2.5 text-[11px] leading-snug text-muted-foreground">
+            {scope.labels.length === 0
+              ? 'Style, size, momentum and more, each stock compared with its own market. Tick to narrow the list.'
+              : 'Stocks with any ticked label of a group, in every group ticked.'}
+          </p>
+          {labelsOpen && labelGroups.map((g) => (
+            <div key={g.key} role="group" aria-label={g.name} className="space-y-0.5 pt-1">
+              <h3 className="px-2.5 text-[11px] font-medium text-muted-foreground">{g.name}</h3>
+              {g.items.map((l) => (
+                <CheckRow key={l.label} label={l.label} checked={scope.labels.includes(l.label)} onToggle={() => toggleLabel(l.label)}
+                  count={l.count} title={l.definition} />
+              ))}
+            </div>
+          ))}
+          {!labelsOpen && scope.labels.map((l) => (
+            <CheckRow key={l} label={l} checked onToggle={() => toggleLabel(l)} />
+          ))}
+          {labelsOpen && (
+            <p className="px-2.5 pt-1 text-[11px] leading-snug text-muted-foreground">
+              {labels.computedAtUtc
+                ? `Computed ${dateTime(labels.computedAtUtc)} from stored prices and company figures; each stock page explains its labels.`
+                : 'Not computed yet: labels appear after the first daily computation.'}
+            </p>
+          )}
+        </div>
+      )}
     </nav>
   )
 }
