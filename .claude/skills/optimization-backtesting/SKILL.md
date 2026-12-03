@@ -26,8 +26,9 @@ Formulas: `docs/quant/formula-reference.md` (F-OPT-*, F-BT-*, F-RISK-003..007). 
 ## Business rules and assumptions
 * Weights are fractions of total value; `Σw = 1 − cash reserve`; long only (negative bounds rejected); cash earns 0.
 * Infeasible → explanation and no weights; a validator violation fails the run – nothing is relaxed or repaired.
-* Group limits (AMIR-66, D-73): max weight per market, trading currency or stock label (`GroupLimit`, `AssetGroups`); they
-  overlap sectors and each other, so greedy max-return is accepted only if it meets them. Label limits are today's labels:
+* Group ranges (AMIR-66, D-73): min–max weight per sector (minimums; maximums stay sector caps), market, currency or label
+  (`GroupLimit`, `AssetGroups`); they overlap each other, so greedy max-return is accepted only if it meets them. Room
+  pre-check per kind (`GroupRoomProblem`, mirrored in `lib/group-limits.ts` – change both), clash naming (`DiagnoseConflict`). Label limits are today's labels:
   backtests and comparisons load groups `withLabels: false` and add a note – never apply them to past rebalances.
 * Turnover limit applies only when an asset of the universe is held (optimizer and validator agree – audit Q-02).
 * Max holdings / min position are a heuristic (remove smallest, re-solve), not MIQP; say so in diagnostics.

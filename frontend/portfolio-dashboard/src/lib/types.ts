@@ -180,6 +180,11 @@ export interface PortfolioSettings {
   countryLimits: Record<string, number>
   currencyLimits: Record<string, number>
   labelLimits: Record<string, number>
+  /** Minimum weight per sector, market, currency and label (AMIR-66); with the limits above a range per group. */
+  sectorMinimums: Record<string, number>
+  countryMinimums: Record<string, number>
+  currencyMinimums: Record<string, number>
+  labelMinimums: Record<string, number>
   excludedSymbols: string[]
   targetReturn: number | null
   maxVolatility: number | null

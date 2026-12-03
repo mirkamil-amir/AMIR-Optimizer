@@ -73,11 +73,12 @@ public static class AllocationValidator
             checks.Add("group limits");
             foreach (var limit in c.GroupLimits)
             {
-                if (!c.Groups.TryGetValue(limit.Kind, out var groupOf)) continue; // no stock has this kind: nothing to hold
+                var groupOf = c.GroupsOf(limit.Kind) ?? new Dictionary<string, string>(); // no stock of the kind: weight 0
                 var s = 0d;
                 for (var i = 0; i < weights.Count; i++)
                     if (groupOf.TryGetValue(symbols[i], out var g) && string.Equals(g, limit.Group, StringComparison.OrdinalIgnoreCase)) s += weights[i];
                 if (s > limit.MaxWeight + Tolerance) v.Add($"{limit.Kind} {limit.Group}: {s:P4} above the limit {limit.MaxWeight:P2}.");
+                if (s < limit.MinWeight - Tolerance) v.Add($"{limit.Kind} {limit.Group}: {s:P4} below the minimum {limit.MinWeight:P2}.");
             }
         }
 

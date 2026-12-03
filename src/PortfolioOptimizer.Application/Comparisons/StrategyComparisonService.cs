@@ -206,7 +206,7 @@ public sealed class StrategyComparisonRunner(
             // Sector, market and currency limits; label limits would look ahead at past rebalances (AMIR-66) and are left out.
             var groups = await Optimization.AssetGroups.LoadAsync(db, data.Panel.Symbols.ToList(), withLabels: false, timeout.Token);
             foreach (var s in snapshots.Where(s => s.MathSettings is not null))
-                if (Optimization.AssetGroups.LabelLimitsNote(s.MathSettings!.LabelLimits) is { } labelNote) notes.Add($"{s.Label}: {labelNote}");
+                if (Optimization.AssetGroups.LabelLimitsNote(s.MathSettings!.LabelLimits, s.MathSettings.LabelMinimums) is { } labelNote) notes.Add($"{s.Label}: {labelNote}");
             var inputs = new ComparisonInputs(
                 data.Panel, start, end, request.InitialCapital, request.TransactionCostBps,
                 request.Rebalance == RebalanceKind.Quarterly ? RebalanceFrequency.Quarterly : RebalanceFrequency.Monthly,

@@ -1,13 +1,17 @@
 # Implementation status
 
-## 2026-12-03 (2): Country, currency and label limits in Math Optimization (AMIR-66, D-73)
+## 2026-12-03 (2): Ranges per sector, market, currency and label in Math Optimization (AMIR-66, D-73)
 
-* Math Optimization takes a maximum weight per market, trading currency and stock label next to the sector limits (form:
-  three folded sections; run inputs list them). Solver rows, independent validator check, capacity pre-check per kind.
+* Math Optimization takes a minimum and a maximum weight per sector, market, trading currency and stock label, set with a
+  two-ended bar per group (`components/group-ranges.tsx`, Base UI slider, keyboard and drag). Each kind shows its room
+  against the share to invest (`lib/group-limits.ts`, the server's rule); Solve waits until every kind fits; "Make it fit"
+  moves all limited ends of a kind by the same points. Solver rows, independent validator check, room pre-check per kind
+  with the groups and points named; a clash between kinds is named by re-solving without each kind.
 * Backtests and comparisons apply market and currency limits; label limits are left out with a note (today's labels
   would look ahead). Not in ML Optimization's portfolio rule or the Reality Check's findings (only its re-solves).
-* Tests: `GroupLimitTests` (hand-computed LP optimum with overlapping limits), `MultiCurrencyTests` (API, validation,
-  infeasible explanation), e2e `optimizations.spec.ts` (country limit in the form and the run inputs).
+* Tests: `GroupLimitTests`, `GroupRangeTests` (hand-computed LP optima, the owner's four-currency case, minimums, named
+  clash), `MultiCurrencyTests` (API, validation), `group-limits.test.ts`, `group-ranges.test.tsx`, e2e `optimizations.spec.ts`
+  (two markets at 40 % → blocked → Make it fit → solved, ranges in the run inputs).
 
 ## 2026-12-03: Stock labels – style, size, momentum and more (AMIR-65, D-72)
 

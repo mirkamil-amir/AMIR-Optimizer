@@ -215,7 +215,7 @@ public sealed class BacktestService(
             var warnings = result.Warnings.ToList();
             if (config.Strategy is { } snapshot)
                 warnings.Insert(0, $"Strategy of the optimization run {snapshot.Label}: re-optimized with its stored settings (objective, constraints, sector, country and currency limits, lookback) at every rebalance.");
-            if (config.Strategy is { MathSettings: { } ms } && Optimization.AssetGroups.LabelLimitsNote(ms.LabelLimits) is { } labelNote) warnings.Insert(1, labelNote);
+            if (config.Strategy is { MathSettings: { } ms } && Optimization.AssetGroups.LabelLimitsNote(ms.LabelLimits, ms.LabelMinimums) is { } labelNote) warnings.Insert(1, labelNote);
             warnings.InsertRange(0, missing.Select(m => conversion.Excluded.TryGetValue(m, out var why) ? $"{m}: excluded – {why}" : $"{m}: no price data; excluded from the backtest."));
             warnings.InsertRange(0, conversion.Notes);
             warnings.AddRange(series.Values.Where(s => !s.UsesAdjustedClose && s.Points.Count > 0)

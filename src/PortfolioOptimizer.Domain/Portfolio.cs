@@ -23,6 +23,11 @@ public sealed record PortfolioSettings
     public Dictionary<string, double> CurrencyLimits { get; init; } = [];
     /// <summary>Maximum weight per stock label (e.g. Growth, AMIR-66); today's labels, so not applied in backtests.</summary>
     public Dictionary<string, double> LabelLimits { get; init; } = [];
+    /// <summary>Minimum weight per sector, market, currency and label (AMIR-66); a minimum without a maximum is allowed.</summary>
+    public Dictionary<string, double> SectorMinimums { get; init; } = [];
+    public Dictionary<string, double> CountryMinimums { get; init; } = [];
+    public Dictionary<string, double> CurrencyMinimums { get; init; } = [];
+    public Dictionary<string, double> LabelMinimums { get; init; } = [];
     public List<string> ExcludedSymbols { get; init; } = [];
     public double? TargetReturn { get; init; }
     public double? MaxVolatility { get; init; }

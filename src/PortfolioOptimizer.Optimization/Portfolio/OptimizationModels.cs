@@ -60,12 +60,15 @@ public sealed record PortfolioConstraints
     public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Groups { get; init; } =
         new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Maximum aggregate weight per group of <see cref="Groups"/> (any number of kinds at once).</summary>
+    /// <summary>Minimum and maximum aggregate weight per group of <see cref="Groups"/> (any number of kinds at once).</summary>
     public IReadOnlyList<GroupLimit> GroupLimits { get; init; } = [];
 
     /// <summary>Whether <paramref name="symbol"/> belongs to the group of <paramref name="limit"/>.</summary>
-    public bool InGroup(GroupLimit limit, string symbol) =>
-        Groups.TryGetValue(limit.Kind, out var map) && map.TryGetValue(symbol, out var g) && string.Equals(g, limit.Group, StringComparison.OrdinalIgnoreCase);
+    public bool InGroup(GroupLimit limit, string symbol) => GroupsOf(limit.Kind) is { } map && map.TryGetValue(symbol, out var g) && string.Equals(g, limit.Group, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The groups of a kind; kind "Sector" falls back to <see cref="Sectors"/> (sector minimums).</summary>
+    public IReadOnlyDictionary<string, string>? GroupsOf(string kind) =>
+        Groups.TryGetValue(kind, out var map) ? map : string.Equals(kind, "Sector", StringComparison.OrdinalIgnoreCase) ? Sectors : null;
 
     public IReadOnlyCollection<string> ExcludedSymbols { get; init; } = [];
 
@@ -78,10 +81,14 @@ public sealed record PortfolioConstraints
     public double InvestedFraction => 1d - CashReserve;
 }
 
-/// <summary>At most <paramref name="MaxWeight"/> in the stocks whose <paramref name="Kind"/> is <paramref name="Group"/> (e.g. Country US ≤ 40 %).</summary>
-public sealed record GroupLimit(string Kind, string Group, double MaxWeight)
+/// <summary>
+/// Between <paramref name="MinWeight"/> and <paramref name="MaxWeight"/> in the stocks whose <paramref name="Kind"/> is
+/// <paramref name="Group"/> (e.g. Country US 10–40 %). A minimum of 0 and a maximum of 1 are no limit.
+/// </summary>
+public sealed record GroupLimit(string Kind, string Group, double MaxWeight, double MinWeight = 0)
 {
     public string Label => $"{Kind.ToLowerInvariant()} {Group}";
+    public bool HasMinimum => MinWeight > 0;
 }
 
 public sealed record OptimizationInput(

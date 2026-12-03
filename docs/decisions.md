@@ -2,17 +2,22 @@
 
 Short records of decisions that are not obvious from the code. Newest first. Format: context → decision → consequences.
 
-## D-73 Country, currency and label limits in Math Optimization (2026-12-03)
+## D-73 Ranges per sector, market, currency and label in Math Optimization (2026-12-03)
 **Context:** Math Optimization limited weights per stock and per sector only, although the universe spans 36 markets;
 Matrix Pilot's mandate had country and currency limits that only checked a proposal afterwards. The owner asked for a
 country limit and agreed to general group limits incl. the stock labels (D-72), stacked on AMIR-65.
-**Decision:** one generic constraint, a maximum weight per group, for three kinds of groups: market (`Asset.Country`),
-trading currency and stock label. They are solver rows, checked again by the independent `AllocationValidator`, and
+**Decision:** one generic constraint, a range (minimum and maximum weight) per group, for sectors, markets
+(`Asset.Country`), trading currencies and stock labels, set with a two-ended bar per group (owner: "move the edges of a
+bar"). Every kind is checked live against the share to invest with the server's own rule (all groups limited at 20 % in
+four currencies hold 80 % of 99 %); "Make it fit" moves every limited end by the same points, only when clicked – limits
+are never relaxed silently. Messages name the groups and the points missing; a clash between kinds is named by re-solving
+without each kind. Rejected: a rule that limits must add up to 100 % (wrong both ways: one limit of 40 % is fine, a group of
+two stocks at 35 % cannot hold 80 %), automatic relaxing and soft limits. They are solver rows, checked again by the independent `AllocationValidator`, and
 may overlap each other and the sectors (the greedy max-return shortcut is kept only when its portfolio meets them). Label
 limits use today's labels: backtests and comparisons apply sector, market and currency limits but leave label limits out with a
 note (look-ahead). ML Optimization's own portfolio rule keeps its sector limits only.
-**Consequences:** stored in the portfolio settings (JSON, no migration); a conflict between two kinds is found by the solver
-(infeasible, with the generic explanation), not named by a pre-check.
+**Consequences:** stored in the portfolio settings (JSON, no migration; minimums in `…Minimums`, maximums in `…Limits`);
+sector maximums stay sector caps (exact greedy, turnover bound); a failed solve with ranges costs up to one re-solve per kind.
 
 ## D-72 Stock labels ranked within each market (2026-12-03)
 **Context:** the owner asked which stock types (value, growth, size, momentum, …) Matrix supports and then to apply all

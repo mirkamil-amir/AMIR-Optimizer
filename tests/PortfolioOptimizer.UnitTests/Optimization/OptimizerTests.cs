@@ -200,7 +200,7 @@ public class OptimizerTests
         };
         var result = _optimizer.Optimize(Input(OptimizationObjective.MinimumVariance, c));
         Assert.Equal(OptimizationStatus.Infeasible, result.Status);
-        Assert.Contains("Sector limits", result.Message);
+        Assert.Contains("The 2 sectors of the universe (Energy, Tech) can hold at most 60.00", result.Message.Replace("\u00a0", " "));
     }
 
     [Fact]

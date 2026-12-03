@@ -552,7 +552,13 @@
         "GroupLimitTests.ACountryLimitThatCannotAbsorbTheBudget_IsExplained",
         "GroupLimitTests.LimitsThatConflictOnlyInCombination_AreReportedInfeasible",
         "GroupLimitTests.ALimitOutsideZeroToOne_IsInvalidInput",
-        "GroupLimitTests.Validator_RejectsAnAllocationAboveAGroupLimit"
+        "GroupLimitTests.Validator_RejectsAnAllocationAboveAGroupLimit",
+        "GroupRangeTests.EveryCurrencyAt20Percent_CannotHoldTheBudget_AndTheMessageNamesThemAndTheGap",
+        "GroupRangeTests.AMinimum_IsMet_AndAMaximumStillBinds",
+        "GroupRangeTests.MinimumsAboveTheBudget_AreExplainedWithTheExcess",
+        "GroupRangeTests.AMinimumAboveWhatTheGroupCanHold_OrAboveItsMaximum_IsExplained",
+        "GroupRangeTests.AConflictBetweenTwoKinds_IsNamed",
+        "GroupRangeTests.Validator_RejectsAWeightBelowAGroupMinimum"
       ],
       "skills": [
         "optimization-backtesting"
@@ -627,7 +633,8 @@
         "OptimizerTests.MaximumReturn_IsTheExactLinearProgramOptimum_WithBoundsAndSectorCaps",
         "OptimizerTests.MaximumReturn_WithATurnoverLimit_IsTheGreedyPortfolio_WhenItMeetsTheLimit",
         "GroupLimitTests.MaximumReturn_WithOverlappingSectorAndCountryLimits_IsTheLinearProgramOptimum",
-        "GroupLimitTests.MaximumReturn_KeepsTheExactGreedyOptimum_WhenTheGroupLimitDoesNotBind"
+        "GroupLimitTests.MaximumReturn_KeepsTheExactGreedyOptimum_WhenTheGroupLimitDoesNotBind",
+        "GroupRangeTests.MaximumReturn_WithAMinimum_IsTheLinearProgramOptimum"
       ],
       "skills": [
         "optimization-backtesting"

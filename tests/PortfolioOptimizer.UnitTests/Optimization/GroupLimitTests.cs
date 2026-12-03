@@ -94,7 +94,8 @@ public class GroupLimitTests
         // US ≤ 10 %: DE holds at most 2 × 40 % = 80 %, so at most 90 % can be invested.
         var result = Run(OptimizationObjective.MinimumVariance, Constraints(0.1, techCap: null));
         Assert.Equal(OptimizationStatus.Infeasible, result.Status);
-        Assert.Contains("Country limits allow at most 90", result.Message);
+        Assert.Contains("Under the maximums of the markets US (other stocks at their maximum weight) at most 90.00", result.Message.Replace("\u00a0", " "));
+        Assert.Contains("raise these maximums by 10 percentage points", result.Message);
     }
 
     [Fact]
@@ -104,6 +105,8 @@ public class GroupLimitTests
         var result = Run(OptimizationObjective.MinimumVariance, Constraints(0.3, techCap: 0.25));
         Assert.Equal(OptimizationStatus.Infeasible, result.Status);
         Assert.Contains("country", result.Message);
+        // Without either kind the other fits, so both are named.
+        Assert.Contains("The sector and country limits clash", result.Message);
     }
 
     [Fact]
@@ -122,5 +125,91 @@ public class GroupLimitTests
         Assert.False(v.IsValid);
         Assert.Contains(v.Violations, x => x.StartsWith("Country US: 50"));
         Assert.Contains("group limits", v.Checks);
+    }
+}
+
+/// <summary>Group minimums, the room of one kind (AMIR-66 follow-up) and naming the kinds behind a conflict.</summary>
+public class GroupRangeTests
+{
+    private static readonly string[] Four = ["A", "B", "C", "D"];
+    private static readonly double[] Mu = [0.10, 0.12, 0.15, 0.05];
+    private static readonly double[,] Cov =
+    {
+        { 0.04, 0.01, 0.012, 0.0044 }, { 0.01, 0.0625, 0.0375, 0.0055 }, { 0.012, 0.0375, 0.09, 0.0066 }, { 0.0044, 0.0055, 0.0066, 0.0484 },
+    };
+    private static readonly Dictionary<string, IReadOnlyDictionary<string, string>> Currencies = new()
+    {
+        ["Currency"] = new Dictionary<string, string> { ["A"] = "USD", ["B"] = "EUR", ["C"] = "GBP", ["D"] = "CHF" },
+        ["Country"] = new Dictionary<string, string> { ["A"] = "US", ["B"] = "DE", ["C"] = "GB", ["D"] = "CH" },
+    };
+
+    private static OptimizationResult Run(PortfolioConstraints c, OptimizationObjective objective = OptimizationObjective.MinimumVariance) =>
+        new MeanVarianceOptimizer().Optimize(new OptimizationInput(Four, Mu, Cov, objective, c with { Groups = Currencies }, 0.02));
+
+    private static PortfolioConstraints Limits(params GroupLimit[] limits) => new() { MaxWeight = 0.6, CashReserve = 0.01, GroupLimits = limits };
+
+    [Fact]
+    public void EveryCurrencyAt20Percent_CannotHoldTheBudget_AndTheMessageNamesThemAndTheGap()
+    {
+        // The owner's run (2026-12-03): four currencies, each ≤ 20 % → 80 % of the 99 % invested.
+        var r = Run(Limits(new GroupLimit("Currency", "USD", 0.2), new GroupLimit("Currency", "EUR", 0.2), new GroupLimit("Currency", "GBP", 0.2), new GroupLimit("Currency", "CHF", 0.2)));
+        Assert.Equal(OptimizationStatus.Infeasible, r.Status);
+        var message = r.Message.Replace(" ", " ");
+        Assert.Contains("The 4 currencies of the universe (CHF, EUR, GBP, USD) can hold at most 80.00 %", message);
+        Assert.Contains("raise these maximums by 19 percentage points in total", message);
+    }
+
+    [Fact]
+    public void AMinimum_IsMet_AndAMaximumStillBinds()
+    {
+        // D has the lowest return and would get less on its own; GBP (C) is capped. Minimum variance with USD 30–35 %.
+        var r = Run(Limits(new GroupLimit("Currency", "CHF", 1, 0.3), new GroupLimit("Currency", "GBP", 0.1)));
+        Assert.True(r.Succeeded, r.Message);
+        Assert.True(r.Weights![3] >= 0.3 - 1e-6);
+        Assert.True(r.Weights[2] <= 0.1 + 1e-6);
+        Assert.True(AllocationValidator.Validate(Four, r.Weights, Limits(new GroupLimit("Currency", "CHF", 1, 0.3), new GroupLimit("Currency", "GBP", 0.1)) with { Groups = Currencies }).IsValid);
+    }
+
+    [Fact]
+    public void MaximumReturn_WithAMinimum_IsTheLinearProgramOptimum()
+    {
+        // Greedy: C 60 %, B 39 %. With CHF (D) ≥ 30 %: C 60 %, D 30 %, B 9 % → 0.09 + 0.0108 + 0.015 = 0.1158 (by hand).
+        var c = Limits(new GroupLimit("Currency", "CHF", 1, 0.3)) with { Groups = Currencies };
+        var frontier = new MeanVarianceOptimizer().EfficientFrontier(new OptimizationInput(Four, Mu, Cov, OptimizationObjective.MinimumVariance, c, 0.02), 5);
+        Assert.Equal(0.1158, frontier[^1].ExpectedReturn, 5);
+    }
+
+    [Fact]
+    public void MinimumsAboveTheBudget_AreExplainedWithTheExcess()
+    {
+        var r = Run(Limits(new GroupLimit("Currency", "USD", 1, 0.5), new GroupLimit("Currency", "EUR", 1, 0.6)));
+        Assert.Equal(OptimizationStatus.Infeasible, r.Status);
+        Assert.Contains("lower them by 11 percentage points", r.Message);
+    }
+
+    [Fact]
+    public void AMinimumAboveWhatTheGroupCanHold_OrAboveItsMaximum_IsExplained()
+    {
+        Assert.Contains("can hold at most 60.00", Run(Limits(new GroupLimit("Currency", "USD", 1, 0.7))).Message.Replace(" ", " "));
+        var crossed = Run(Limits(new GroupLimit("Currency", "USD", 0.2, 0.3)));
+        Assert.Equal(OptimizationStatus.InvalidInput, crossed.Status);
+        Assert.Contains("is above its maximum", crossed.Message);
+    }
+
+    [Fact]
+    public void AConflictBetweenTwoKinds_IsNamed()
+    {
+        // Currency USD ≥ 50 % and country US ≤ 30 %: A is both, so the two kinds clash; either alone fits.
+        var r = Run(Limits(new GroupLimit("Currency", "USD", 1, 0.5), new GroupLimit("Country", "US", 0.3)));
+        Assert.Equal(OptimizationStatus.Infeasible, r.Status);
+        Assert.Contains("The currency and country limits clash", r.Message);
+    }
+
+    [Fact]
+    public void Validator_RejectsAWeightBelowAGroupMinimum()
+    {
+        var c = Limits(new GroupLimit("Currency", "CHF", 1, 0.3)) with { Groups = Currencies };
+        var v = AllocationValidator.Validate(Four, [0.3, 0.3, 0.29, 0.1], c);
+        Assert.Contains(v.Violations, x => x.StartsWith("Currency CHF: 10") && x.Contains("below the minimum"));
     }
 }
