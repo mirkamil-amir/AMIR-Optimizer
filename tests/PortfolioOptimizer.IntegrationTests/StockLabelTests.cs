@@ -60,8 +60,8 @@ public sealed class StockLabelTests : IAsyncLifetime
             db.FundamentalFacts.AddRange(
                 Fact("MarketCap", "TTM", today.AddDays(-5), i * 1_000_000_000m),
                 Fact("PbRatio", "TTM", today.AddDays(-5), 13 - i, null),
-                Fact("PeRatio", "TTM", today.AddDays(-5), 26 - 2 * i, null),
-                Fact("CashDividendsPaid", "TTM", today.AddDays(-60), i == 1 ? 0 : -i * i * 10_000_000m),
+                Fact("PeRatio", "TTM", today.AddDays(-5), 26m - 2m * i, null),
+                Fact("CashDividendsPaid", "TTM", today.AddDays(-60), i == 1 ? 0 : -(decimal)i * i * 10_000_000m),
                 Fact("NetIncome", "FY", y0, 100_000_000m), Fact("NetIncome", "FY", y0.AddDays(-365), 90_000_000m),
                 Fact("NetIncome", "FY", y0.AddDays(-730), 80_000_000m),
                 Fact("StockholdersEquity", "FY", y0, 1_000_000_000m), Fact("StockholdersEquity", "FY", y0.AddDays(-365), 1_000_000_000m),
