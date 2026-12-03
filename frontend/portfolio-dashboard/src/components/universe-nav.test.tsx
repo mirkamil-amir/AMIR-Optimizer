@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { UniverseNav } from './universe-nav'
 import { describeScope, emptyScope, marketCount, scopeParts, type UniverseScope } from '@/lib/universe-scope'
-import type { Market, MarketIndex, Sector, StockLabelSummary } from '@/lib/types'
+import type { Market, MarketIndex, Sector, StockFacets, StockLabelSummary } from '@/lib/types'
 
 const index = (code: string, name: string, country: string, members: number, isHistorical = false): MarketIndex => ({
   code, name, country, currency: 'EUR', benchmarkSymbol: null, isHistorical, description: null, members, membersWithPriceHistory: 0,
@@ -121,6 +121,26 @@ describe('UniverseNav labels (AMIR-65)', () => {
     expect(describeScope(markets, scope)).toBe('United States › Value, Large cap')
     expect(scopeParts(markets, scope).map((p) => p.key)).toEqual(['market:US', 'label:Value', 'label:Large cap'])
     expect(describeScope(markets, scopeOf({ sectors: ['Energy'], labels: ['Value', 'Growth', 'Large cap'] }))).toBe('All markets › Energy › 3 labels')
+  })
+})
+
+describe('UniverseNav cross-filtered counts', () => {
+  it('shows the counts of the other filters and dims entries without a stock', async () => {
+    const facets: StockFacets = {
+      total: 7, marketTotal: 9,
+      markets: [{ key: 'DE', count: 5 }, { key: 'FR', count: 4 }],
+      indices: [{ key: 'DAX40', count: 5 }],
+      sectors: [{ key: 'Energy', count: 7 }],
+      labels: [{ key: 'Value', count: 3 }],
+    }
+    render(<UniverseNav markets={markets} sectors={sectors} labels={labelSummary} facets={facets} scope={scopeOf({ labels: ['Value'] })} onChange={vi.fn()} loading={false} />)
+    expect(screen.getByText(/All markets · 9 stocks/)).toBeInTheDocument()
+    expect(screen.getByText('Europe').closest('label')).toHaveTextContent('9')       // DE 5 + FR 4
+    expect(screen.getByText('Energy').closest('label')).toHaveTextContent('7')
+    expect(screen.getByText('Utilities').closest('label')).toHaveTextContent('0')
+    expect(screen.getByText('Utilities').closest('label')).toHaveClass('opacity-50')
+    expect(screen.getByRole('group', { name: 'Style' })).toHaveTextContent('Value3')
+    expect(screen.getByRole('group', { name: 'Size' })).toHaveTextContent('Large cap0')
   })
 })
 

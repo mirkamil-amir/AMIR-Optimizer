@@ -219,19 +219,78 @@ public sealed class StockDiscoveryService(
         }
         if (query.Tracked is { } t) q = q.Where(a => a.IsEnabled == t);
         // Labels (AMIR-65): any ticked label of a dimension, and every dimension with a ticked label (Value AND Large cap).
-        var labels = query.Labels?.Where(x => !string.IsNullOrWhiteSpace(x)).ToList() ?? [];
-        if (labels.Count > 0)
-        {
-            var unknown = labels.Where(l => StockLabelCatalog.Canonical(l) is null).ToList();
-            if (unknown.Count > 0) throw new ValidationException("label", $"Unknown label: {string.Join(", ", unknown)}.");
-            foreach (var group in labels.Select(l => StockLabelCatalog.Canonical(l)!).Distinct().GroupBy(l => StockLabelCatalog.DimensionOf(l)!))
-            {
-                var dimension = group.Key;
-                var names = group.ToList();
-                q = q.Where(a => db.StockClassifications.Any(c => c.AssetId == a.Id && c.Dimension == dimension && names.Contains(c.Label!)));
-            }
-        }
+        foreach (var (dimension, names) in LabelGroups(query.Labels))
+            q = q.Where(a => db.StockClassifications.Any(c => c.AssetId == a.Id && c.Dimension == dimension && names.Contains(c.Label!)));
         return q;
+    }
+
+    /// <summary>
+    /// Counts for the filter panel (AMIR-65 follow-up), cross-filtered like a dashboard: each group's counts apply every
+    /// other filter of <paramref name="query"/> but not the group's own ticks, so they say how many stocks the list would
+    /// show with that entry ticked as well (markets and indices are one group, each label dimension its own group).
+    /// Search, "with prices", tracked and symbols narrow every count. One pass over the matching catalogue rows.
+    /// </summary>
+    public async Task<StockFacetsDto> GetFacetsAsync(StockQuery query, CancellationToken ct)
+    {
+        var labelGroups = LabelGroups(query.Labels);
+        var countries = SplitCodes(query.Country);
+        var indices = SplitCodes(query.Index);
+        var sectors = query.Sectors?.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).ToHashSet(StringComparer.Ordinal) ?? [];
+
+        var q = Filter(db.Assets.AsNoTracking(), query with { Country = null, Index = null, Sectors = null, Labels = null });
+        if (query.Symbols is not { Count: > 0 }) q = q.Where(a => a.AssetType != AssetType.Index);
+        if (query.WithPrices is { } w)
+        {
+            var withPrices = (await prices.AssetIdsWithPricesAsync((await prices.SettingsAsync(ct)).ActiveProvider, ct)).ToList();
+            q = w ? q.Where(a => withPrices.Contains(a.Id)) : q.Where(a => !withPrices.Contains(a.Id));
+        }
+        var rows = await q.Select(a => new { a.Id, a.Country, a.Sector }).ToListAsync(ct);
+        var ids = rows.Select(r => r.Id).ToList();
+        var codes = (await db.IndexMemberships.AsNoTracking().Where(m => ids.Contains(m.AssetId)).Select(m => new { m.AssetId, m.IndexCode }).ToListAsync(ct))
+            .ToLookup(m => m.AssetId, m => m.IndexCode);
+        var labels = (await db.StockClassifications.AsNoTracking().Where(c => ids.Contains(c.AssetId) && c.Label != null)
+                .Select(c => new { c.AssetId, c.Dimension, c.Label }).ToListAsync(ct))
+            .ToLookup(c => c.AssetId, c => (c.Dimension, Label: c.Label!));
+        var indexCountry = await db.MarketIndices.AsNoTracking().ToDictionaryAsync(i => i.Code, i => i.Country, ct);
+
+        // The same rules as Filter/Scope: a market holds its listings and the members of its indices.
+        var chosenCodes = indexCountry.Where(kv => countries.Contains(kv.Value)).Select(kv => kv.Key).Concat(indices).ToHashSet();
+        var stocks = rows.Select(r => new
+        {
+            r.Id,
+            r.Country,
+            Sector = r.Sector ?? UnclassifiedSector,
+            Codes = codes[r.Id].ToList(),
+            Labels = labels[r.Id].ToList(),
+        }).ToList();
+        bool InMarket(string? country, List<string> own) =>
+            (countries.Count == 0 && indices.Count == 0) || (country is not null && countries.Contains(country)) || own.Any(chosenCodes.Contains);
+        bool InSector(string sector) => sectors.Count == 0 || sectors.Contains(sector);
+        bool InLabels(List<(string Dimension, string Label)> own, string? except) =>
+            labelGroups.All(g => g.Key == except || own.Any(l => l.Dimension == g.Key && g.Value.Contains(l.Label)));
+
+        var forMarkets = stocks.Where(s => InSector(s.Sector) && InLabels(s.Labels, null)).ToList();
+        var markets = forMarkets
+            .SelectMany(s => s.Codes.Select(c => indexCountry.GetValueOrDefault(c)).Append(s.Country).OfType<string>().Distinct().Select(c => (Country: c, s.Id)))
+            .GroupBy(x => x.Country).Select(g => new FacetCountDto(g.Key, g.Count())).ToList();
+        var indexCounts = forMarkets.SelectMany(s => s.Codes.Distinct()).GroupBy(c => c).Select(g => new FacetCountDto(g.Key, g.Count())).ToList();
+        var sectorCounts = stocks.Where(s => InMarket(s.Country, s.Codes) && InLabels(s.Labels, null))
+            .GroupBy(s => s.Sector).Select(g => new FacetCountDto(g.Key, g.Count())).ToList();
+        var labelCounts = stocks.Where(s => InMarket(s.Country, s.Codes) && InSector(s.Sector))
+            .SelectMany(s => s.Labels.Where(l => InLabels(s.Labels, l.Dimension)).Select(l => l.Label))
+            .GroupBy(l => l).Select(g => new FacetCountDto(g.Key, g.Count())).ToList();
+        var total = stocks.Count(s => InMarket(s.Country, s.Codes) && InSector(s.Sector) && InLabels(s.Labels, null));
+        return new StockFacetsDto(total, forMarkets.Count, markets, indexCounts, sectorCounts, labelCounts);
+    }
+
+    /// <summary>Chosen labels by dimension in their canonical spelling; an unknown label → <see cref="ValidationException"/>.</summary>
+    private static Dictionary<string, List<string>> LabelGroups(IReadOnlyCollection<string>? labels)
+    {
+        var list = labels?.Where(x => !string.IsNullOrWhiteSpace(x)).ToList() ?? [];
+        var unknown = list.Where(l => StockLabelCatalog.Canonical(l) is null).ToList();
+        if (unknown.Count > 0) throw new ValidationException("label", $"Unknown label: {string.Join(", ", unknown)}.");
+        return list.Select(l => StockLabelCatalog.Canonical(l)!).Distinct().GroupBy(l => StockLabelCatalog.DimensionOf(l)!)
+            .ToDictionary(g => g.Key, g => g.ToList());
     }
 
     /// <summary>

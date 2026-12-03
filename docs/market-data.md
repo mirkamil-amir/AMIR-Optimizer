@@ -464,8 +464,13 @@ and `StockLabelService` (inputs, freshness, storage).
 * **API:** `GET /api/v1/stocks?label=Value&label=Large%20cap` (any label of a dimension, every dimension named),
   `GET /api/v1/stocks/labels?country=&index=` (every label with definition and count in the chosen markets),
   `GET /api/v1/stocks/{symbol}/labels` (each dimension with its numbers and explanation). Stock list rows carry `labels`.
-* **UI:** Choose stocks has a folded "Labels" group in the filter (counts follow the chosen markets) and a Labels column;
-  the stock page and the stock-detail panel show a Labels card with the explanation of every dimension.
+* **UI:** Choose stocks has a folded "Labels" group in the filter and a Labels column; the stock page and the stock-detail
+  panel show a Labels card with the explanation of every dimension.
+* **Cross-filtered counts:** every count of the filter panel (regions, markets, indices, sectors, labels) comes from
+  `GET /api/v1/stocks/facets` (same parameters as `/stocks`) and applies every other filter but not its own group's ticks,
+  like a dashboard: it says how many stocks the list would show with that entry ticked as well; entries with none are
+  dimmed. Each label dimension is its own group. A region adds up its markets (a stock listed in one market and in an
+  index of another counts in both).
 * Labels describe the past and are not recommendations; they are not used by optimizations, ML Optimizations, Matrix
   Pilot or the reality check (style limits in Math Optimization follow in AMIR-66).
 

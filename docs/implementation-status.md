@@ -9,6 +9,8 @@
   column; the stock page and the stock-detail panel explain every label with its numbers. Not used by any optimization yet
   (style limits in Math Optimization: AMIR-66). Tests: `StockClassifierTests`, `StockLabelTests`, `stock-labels.test.tsx`,
   `universe-nav.test.tsx`.
+* The filter panel's counts are cross-filtered (`GET /stocks/facets`, `StockDiscoveryService.GetFacetsAsync`): each group
+  counts the stocks with every other filter applied, so they narrow as filters are ticked; empty entries are dimmed.
 
 ## 2026-12-02 (6): "No rating changes from the source" for European listings (AMIR-64)
 

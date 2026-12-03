@@ -812,6 +812,23 @@ export interface Sector {
   withPriceData: number
 }
 
+/** Cross-filtered counts of the filter panel: each group applies every other filter but not its own ticks. */
+export interface StockFacets {
+  /** Stocks matching every filter. */
+  total: number
+  /** Stocks of all markets with the other filters (the "All markets" line). */
+  marketTotal: number
+  markets: FacetCount[]
+  indices: FacetCount[]
+  sectors: FacetCount[]
+  labels: FacetCount[]
+}
+
+export interface FacetCount {
+  key: string
+  count: number
+}
+
 /** A stock label of the filter (AMIR-65) with its definition and how many stocks of the chosen markets carry it. */
 export interface StockLabelCount {
   dimension: string

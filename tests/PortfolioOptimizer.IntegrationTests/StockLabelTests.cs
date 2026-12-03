@@ -134,6 +134,25 @@ public sealed class StockLabelTests : IAsyncLifetime
         Assert.Equal("High dividend", dividend.Label);
         Assert.True(dividend.Value > 0); // 1.44 bn USD ÷ 12 bn USD, both converted to EUR at their dates
 
+        // Cross-filtered counts: each group applies the other filters but not its own ticks.
+        int Count(IReadOnlyList<FacetCountDto> list, string key) => list.SingleOrDefault(x => x.Key == key)?.Count ?? 0;
+        var value = await Get<StockFacetsDto>(_user, $"/api/v1/stocks/facets?country={Market}&label=Value");
+        Assert.Equal(4, value.Total);                                  // XT9–XT12
+        Assert.Equal(2, Count(value.Sectors, "Utilities"));            // XT10, XT12
+        Assert.Equal(2, Count(value.Sectors, "Information Technology"));
+        Assert.Equal(4, Count(value.Labels, "Growth"));                // own dimension ignores the Value tick
+        Assert.Equal(4, Count(value.Labels, "Large cap"));             // other dimensions apply it: XT9–XT12 are all large
+        Assert.Equal(0, Count(value.Labels, "Mid cap"));
+        Assert.Equal(4, Count(value.Markets, Market));                 // markets apply the label, not the market tick
+        Assert.Equal(4, value.MarketTotal);
+        var utilities = await Get<StockFacetsDto>(_user, $"/api/v1/stocks/facets?country={Market}&sector=Utilities");
+        Assert.Equal(6, utilities.Total);
+        Assert.Equal(6, Count(utilities.Sectors, "Information Technology")); // own group ignores the sector tick
+        Assert.Equal(2, Count(utilities.Labels, "Value"));             // XT10, XT12
+        Assert.Equal(6, Count(utilities.Markets, Market));
+        var listed = await Get<PagedResult<StockListItemDto>>(_user, $"/api/v1/stocks?country={Market}&sector=Utilities&label=Value");
+        Assert.Equal((await Get<StockFacetsDto>(_user, $"/api/v1/stocks/facets?country={Market}&sector=Utilities&label=Value")).Total, listed.TotalCount);
+
         // Recomputing replaces the labels (one row per company and dimension).
         await (await _admin.PostAsync("/api/v1/admin/stock-labels/recompute", null)).EnsureStatus(HttpStatusCode.OK).ReadAsync<StockLabelRunResult>();
         using var scope = _factory.Services.CreateScope();

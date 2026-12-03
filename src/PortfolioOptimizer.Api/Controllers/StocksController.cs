@@ -50,6 +50,17 @@ public sealed class StocksController(StockDiscoveryService stocks, MarketDataSer
             symbols?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), label), ct);
 
     /// <summary>
+    /// Counts of the filter panel for the same filters as <c>GET /stocks</c>, cross-filtered: each group (markets and
+    /// indices, sectors, each label dimension) applies every other filter but not its own ticks.
+    /// </summary>
+    [HttpGet("stocks/facets")]
+    public Task<StockFacetsDto> Facets([FromQuery] string? country, [FromQuery] string? index, [FromQuery] string[]? sector,
+        [FromQuery] string? search, [FromQuery] bool? tracked, [FromQuery] bool? withPrices, [FromQuery] string? symbols,
+        [FromQuery] string[]? label, CancellationToken ct) =>
+        stocks.GetFacetsAsync(new StockQuery(country, index, sector, search, tracked, withPrices, null, 1, 50,
+            symbols?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), label), ct);
+
+    /// <summary>
     /// Every stock label (AMIR-65) with its definition and how many stocks of the chosen markets and/or indices carry it
     /// (each comma-separated; none = all), and when the labels were computed.
     /// </summary>

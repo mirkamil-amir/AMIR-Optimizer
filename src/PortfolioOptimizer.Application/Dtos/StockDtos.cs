@@ -5,6 +5,18 @@ namespace PortfolioOptimizer.Application.Dtos;
 
 public sealed record SectorDto(string Name, int StockCount, int WithPriceData);
 
+/// <summary>A count of the filter panel: a market (ISO country), index code, sector or label and its number of stocks.</summary>
+public sealed record FacetCountDto(string Key, int Count);
+
+/// <summary>
+/// Cross-filtered counts of the filter panel (<c>GET /stocks/facets</c>): each group applies every other filter but not its
+/// own ticks. <see cref="Total"/> = stocks matching every filter; <see cref="MarketTotal"/> = stocks of all markets with the
+/// other filters (the "All markets" line). Keys missing from a list have no stock.
+/// </summary>
+public sealed record StockFacetsDto(
+    int Total, int MarketTotal, IReadOnlyList<FacetCountDto> Markets, IReadOnlyList<FacetCountDto> Indices,
+    IReadOnlyList<FacetCountDto> Sectors, IReadOnlyList<FacetCountDto> Labels);
+
 /// <summary>An index universe (constituent list) with its provenance and data coverage for the active source.</summary>
 public sealed record MarketIndexDto(
     string Code,

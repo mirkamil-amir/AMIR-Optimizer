@@ -3,7 +3,7 @@ import { api } from './api'
 import type {
   AppSettings, Asset, AuditEvent, Backtest, BacktestRequest, BacktestSummary, CashEntry, CatalogueImportResult, HoldingsResponse,
   FxSync, MarketDataStatus, OptimizationRun, OptimizationRunSummary, Order, PagedResult, PaperTradeResult, Performance, Portfolio,
-  PortfolioSettings, PortfolioSummary, PriceBar, Risk, RunStatus, Sector, StockAnalyst, StockDetail, StockLabels, StockLabelSummary, StockFinancials, StockFundamentals, StockListItem, StockTrend, SyncJob, TradeProposal,
+  PortfolioSettings, PortfolioSummary, PriceBar, Risk, RunStatus, Sector, StockAnalyst, StockDetail, StockFacets, StockLabels, StockLabelSummary, StockFinancials, StockFundamentals, StockListItem, StockTrend, SyncJob, TradeProposal,
   Transaction, UserAccountStatus, UserSummary, OneTimeCredential, MlCatalog, MlExperiment, MlExperimentRequest, MlExperimentSummary, MlBacktest,
   MlPredictionSet, StrategyComparison, StrategyComparisonRequest, StrategyComparisonSummary, Market, QuoteRefreshRun, QuoteRefreshResult,
   AdminOverview, HistoryRange, PriceHistory, Watchlist, WatchlistAddResult, NewsFeed, NewsFilters, EventComparison, RealityCheck, CompanyProfile,
@@ -485,6 +485,16 @@ function stockParams(q: StockQuery) {
   p.set('page', String(q.page ?? 1))
   p.set('pageSize', String(q.pageSize ?? 50))
   return p.toString()
+}
+
+/** Cross-filtered counts for the filter panel, for the same filters as the list (paging and sort do not matter). */
+export const useStockFacets = (q: StockQuery) => {
+  const params = stockParams({ ...q, sort: undefined, page: 1, pageSize: 50 })
+  return useQuery({
+    queryKey: ['stock-facets', params] as const,
+    queryFn: ({ signal }) => api.get<StockFacets>(`${V1}/stocks/facets?${params}`, signal),
+    placeholderData: keepPreviousData,
+  })
 }
 
 export const useStocks = (q: StockQuery, enabled = true) => {

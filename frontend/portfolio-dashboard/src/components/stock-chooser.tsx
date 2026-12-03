@@ -21,7 +21,7 @@ import { UniverseNav } from '@/components/universe-nav'
 import { describeScope, emptyScope, scopeParts, type UniverseScope } from '@/lib/universe-scope'
 import { errorMessage } from '@/lib/api'
 import {
-  useFxBoard, useFxInfo, useMarkets, useStockFundamentals, useStockTrends, useQuoteRefreshCycle, useRefreshQuotes, useSectors, useStockLabelSummary, useStocks, type StockSort,
+  useFxBoard, useFxInfo, useMarkets, useStockFundamentals, useStockTrends, useQuoteRefreshCycle, useRefreshQuotes, useSectors, useStockFacets, useStockLabelSummary, useStocks, type StockSort,
 } from '@/lib/queries'
 import { age, symbolsNeedingRefresh } from '@/lib/quote-status'
 import { useSelection } from '@/lib/selection'
@@ -83,6 +83,11 @@ export function StockChooser({ trayActions, priceCurrency, onPriceCurrencyChange
   const stocks = useStocks({
     country, index, sectors: scope.sectors, labels: scope.labels, search: search || undefined, sort,
     withPrices: withPricesOnly ? true : undefined, symbols: reviewing ? selection.symbols : undefined, page, pageSize,
+  })
+  // Cross-filtered counts of the filter panel (each group: every other filter, not its own ticks), like a dashboard.
+  const facets = useStockFacets({
+    country, index, sectors: scope.sectors, labels: scope.labels, search: search || undefined,
+    withPrices: withPricesOnly ? true : undefined, symbols: reviewing ? selection.symbols : undefined,
   })
   const cycle = useQuoteRefreshCycle()
   const refreshQuotes = useRefreshQuotes()
@@ -409,7 +414,7 @@ export function StockChooser({ trayActions, priceCurrency, onPriceCurrencyChange
   )
 
   // The market, index and sector checkboxes – one shared state, so the page and full screen always show the same choice.
-  const filterNav = () => <UniverseNav markets={markets.data} sectors={sectors.data} labels={labelSummary.data} scope={scope} onChange={changeScope} loading={markets.isLoading} />
+  const filterNav = () => <UniverseNav markets={markets.data} sectors={sectors.data} labels={labelSummary.data} facets={facets.data} scope={scope} onChange={changeScope} loading={markets.isLoading} />
   // Small screens: the filters are collapsed so the stock list stays visible.
   const foldedFilters = (className: string) => (
     <details className={cn('rounded-xl border bg-background px-3 py-2', className)}>
