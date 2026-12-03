@@ -133,6 +133,9 @@ public static class DependencyInjection
         services.AddHostedService(sp => sp.GetRequiredService<FundamentalsRefreshWorker>());
         services.Configure<ScheduledFundamentalsOptions>(configuration.GetSection(ScheduledFundamentalsOptions.Section));
         services.AddHostedService<ScheduledFundamentalsRefresh>();
+        // Stock labels (AMIR-65): recomputed from stored prices and figures in the background.
+        services.Configure<ScheduledStockLabelOptions>(configuration.GetSection(ScheduledStockLabelOptions.Section));
+        services.AddHostedService<ScheduledStockLabelRefresh>();
 
         // Analyst data (AMIR-59, D-70): Yahoo quote summary (unofficial, cookie + crumb sent by hand, so the handler keeps no
         // cookies), simulated provider for tests only (registered first). Fetched by the fundamentals worker, refreshed daily.

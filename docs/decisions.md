@@ -2,6 +2,19 @@
 
 Short records of decisions that are not obvious from the code. Newest first. Format: context → decision → consequences.
 
+## D-72 Stock labels ranked within each market (2026-12-03)
+**Context:** the owner asked which stock types (value, growth, size, momentum, …) Matrix supports and then to apply all
+of them to the stock universe. Matrix showed the raw figures (P/E, P/B, market cap, ROIC) but no labels or filters.
+**Decision (owner):** every company gets labels in eight dimensions – style, size, momentum, volatility, quality,
+dividend, cycle, blue chip – computed from stored prices and company figures, **ranked within the stock's own market**
+(chosen over fixed thresholds, which would call almost all of Japan Value, and over one global ranking, which country
+price levels would dominate). Top/bottom 30 % (Fama–French breakpoints), MSCI's 70 % cumulative coverage for Large cap (the rest Mid; no Small cap, since index members are roughly the large and mid caps – owner, 2026-12-03),
+Morningstar super-sectors for cycle; at least 10 peers; no label (with the reason) when an input is missing or stale.
+Labels can be filtered and are explained on the stock page. ESG, penny/meme, ADR and preferred-share labels are left
+out: there is no data for them. Style limits in Math Optimization follow separately (AMIR-66).
+**Consequences:** one derived table recomputed every 12 hours (`StockClassifications`), one more query per stock-list
+page; labels are current only (no history), so they must not be used to judge the past. F-CLS-001..008.
+
 ## D-71 Yahoo Finance descriptions for listings without an article (2026-12-02)
 **Context:** about 330 of 2,221 companies (e.g. 4IG.BD) have no Wikipedia article in the constituent table the catalogue
 was built from, so their overview was always "unavailable". D-20 had rejected Yahoo profiles in 2026-10 because the

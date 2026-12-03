@@ -58,7 +58,8 @@ public sealed class MarketDataService(
         if (await db.Assets.AnyAsync(a => a.Symbol == symbol, ct))
             throw new ConflictException($"Asset {symbol} already exists.");
         // The listing's venue determines its trading currency; a contradicting value is an error, not a guess.
-        var venueCurrency = Markets.ForSymbol(symbol).Currency;
+        var venue = Markets.ForSymbol(symbol);
+        var venueCurrency = venue.Currency;
         if (request.Currency is { } given && given != venueCurrency)
             throw new ValidationException("currency", $"{symbol} is listed on {Markets.ForSymbol(symbol).Exchange}, which trades in {venueCurrency}, not {given}.");
         var asset = new Asset
@@ -66,6 +67,9 @@ public sealed class MarketDataService(
             Symbol = symbol,
             Name = request.Name?.Trim(),
             Exchange = request.Exchange?.Trim(),
+            // The market (filter, peer group of the labels) follows from the symbol like the currency.
+            Country = venue.Country,
+            Mic = venue.Mic,
             Currency = venueCurrency,
             AssetType = request.AssetType,
             Sector = request.Sector?.Trim(),

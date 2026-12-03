@@ -6,25 +6,33 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { LoadingBlock } from '@/components/common'
 import { regions, type Region } from '@/lib/markets'
-import type { Market, Sector } from '@/lib/types'
+import type { FacetCount, Market, Sector, StockFacets, StockLabelSummary } from '@/lib/types'
 import { marketCount, marketsOf, type UniverseScope } from '@/lib/universe-scope'
+import { dateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 /**
  * Region → market → index checkboxes, then sector checkboxes, for a large stock universe. Any number can be ticked: a
  * region ticks all its markets (a dash shows a region that is partly chosen), a market includes all its indices, and an
  * index adds only its members. Regions fold so 37 markets stay one short list; "Find a market" narrows the list. Every
- * entry shows how many stocks it contains; the sector counts follow the chosen markets.
+ * entry shows how many stocks it contains. With <code>facets</code> the counts are cross-filtered like a dashboard: each group counts
+ * the stocks the list would show with that entry ticked as well (every other filter applied, not the group's own ticks),
+ * and entries without a stock are dimmed. Labels (AMIR-65) are grouped by dimension and fold away until opened.
  */
 export function UniverseNav({
-  markets, sectors, scope, onChange, loading,
+  markets, sectors, labels, facets, scope, onChange, loading,
 }: {
   markets: Market[] | undefined
   sectors: Sector[] | undefined
+  labels?: StockLabelSummary
+  /** Cross-filtered counts; without them the counts are the plain sizes of each entry. */
+  facets?: StockFacets
   scope: UniverseScope
   onChange: (scope: UniverseScope) => void
   loading: boolean
 }) {
+  const countOf = (list: FacetCount[] | undefined, key: string, fallback: number) => (list ? list.find((x) => x.key === key)?.count ?? 0 : fallback)
+  const marketStocks = (m: Market) => countOf(facets?.markets, m.country, marketCount(m))
   const chosen = new Set(scope.countries)
   const chosenIndices = new Set(scope.indices)
   const partly = (r: Region) => marketsOf(markets ?? [], r).some((m) => chosen.has(m.country) || m.indices.some((i) => chosenIndices.has(i.code)))
@@ -60,11 +68,20 @@ export function UniverseNav({
     onChange({ ...scope, indices: chosenIndices.has(code) ? scope.indices.filter((i) => i !== code) : [...scope.indices, code] })
   const toggleSector = (name: string) =>
     onChange({ ...scope, sectors: scope.sectors.includes(name) ? scope.sectors.filter((s) => s !== name) : [...scope.sectors, name] })
+  const toggleLabel = (name: string) =>
+    onChange({ ...scope, labels: scope.labels.includes(name) ? scope.labels.filter((l) => l !== name) : [...scope.labels, name] })
+  const [labelsOpen, setLabelsOpen] = useState(() => scope.labels.length > 0)
+  const labelGroups = (labels?.labels ?? []).reduce<{ key: string; name: string; items: NonNullable<typeof labels>['labels'] }[]>((groups, l) => {
+    const group = groups.find((g) => g.key === l.dimension)
+    if (group) group.items.push(l)
+    else groups.push({ key: l.dimension, name: l.dimensionName, items: [l] })
+    return groups
+  }, [])
 
   const placesChosen = scope.countries.length + scope.indices.length
 
   return (
-    <nav aria-label="Markets, indices and sectors" className="space-y-4">
+    <nav aria-label="Markets, indices, sectors and labels" className="space-y-4">
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2 px-2.5">
           <h2 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Market &amp; index</h2>
@@ -74,7 +91,7 @@ export function UniverseNav({
         </div>
         <p className="px-2.5 text-[11px] leading-snug text-muted-foreground">
           {placesChosen === 0
-            ? `All markets · ${markets?.reduce((n, m) => n + marketCount(m), 0) ?? '…'} stocks. Tick any regions, markets or indices.`
+            ? `All markets · ${facets?.marketTotal ?? markets?.reduce((n, m) => n + marketCount(m), 0) ?? '…'} stocks. Tick any regions, markets or indices.`
             : 'Stocks in any ticked market or index.'}
         </p>
         <div className="px-1 pt-1">
@@ -93,7 +110,7 @@ export function UniverseNav({
               <div className="flex items-center">
                 <FoldButton open={isOpen} label={region} onClick={() => setOpen((o) => flip(o, region))} />
                 <CheckRow label={region} checked={all} indeterminate={some} onToggle={() => toggleRegion(inRegion, all)}
-                  count={inRegion.reduce((n, m) => n + marketCount(m), 0)} strong />
+                  count={inRegion.reduce((n, m) => n + marketStocks(m), 0)} strong />
               </div>
               {isOpen && (
                 <div className="mt-0.5 ml-3 space-y-0.5 border-l pl-1.5">
@@ -108,7 +125,7 @@ export function UniverseNav({
                           {hasLevel
                             ? <FoldButton open={showIndices} label={`${m.name} indices`} onClick={() => setOpenMarkets((o) => flip(o, m.country))} />
                             : <span className="w-[22px] shrink-0" aria-hidden />}
-                          <CheckRow label={m.name} checked={marketChosen} indeterminate={!marketChosen && indexChosen} onToggle={() => toggleMarket(m)} count={marketCount(m)} />
+                          <CheckRow label={m.name} checked={marketChosen} indeterminate={!marketChosen && indexChosen} onToggle={() => toggleMarket(m)} count={marketStocks(m)} />
                         </div>
                         {/* A market with one index needs no second level. */}
                         {showIndices && (
@@ -121,7 +138,7 @@ export function UniverseNav({
                                 disabled={marketChosen}
                                 title={marketChosen ? `Included: all of ${m.name} is ticked` : i.description ?? undefined}
                                 onToggle={() => toggleIndex(i.code)}
-                                count={i.members}
+                                count={countOf(facets?.indices, i.code, i.members)}
                                 note={i.isHistorical ? 'historical' : undefined}
                               />
                             ))}
@@ -152,8 +169,8 @@ export function UniverseNav({
             label={s.name}
             checked={scope.sectors.includes(s.name)}
             onToggle={() => toggleSector(s.name)}
-            count={s.stockCount}
-            title={`${s.stockCount} stocks, ${s.withPriceData} with stored daily history`}
+            count={countOf(facets?.sectors, s.name, s.stockCount)}
+            title={facets ? `${countOf(facets.sectors, s.name, 0)} stocks with the other filters` : `${s.stockCount} stocks, ${s.withPriceData} with stored daily history`}
           />
         ))}
         {/* A ticked sector with no stocks in the chosen markets stays visible, so it can be unticked. */}
@@ -164,6 +181,42 @@ export function UniverseNav({
           Sectors are GICS-style groups mapped from each index&apos;s own classification; the original industry is shown per stock.
         </p>
       </div>
+
+      {labels && (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2 px-2.5">
+            <div className="flex min-w-0 items-center gap-1">
+              <FoldButton open={labelsOpen} label="labels" onClick={() => setLabelsOpen((o) => !o)} />
+              <h2 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Labels</h2>
+            </div>
+            {scope.labels.length > 0 && <Button variant="ghost" size="xs" onClick={() => onChange({ ...scope, labels: [] })}>Clear</Button>}
+          </div>
+          <p className="px-2.5 text-[11px] leading-snug text-muted-foreground">
+            {scope.labels.length === 0
+              ? 'Style, size, momentum and more, each stock compared with its own market. Tick to narrow the list.'
+              : 'Stocks with any ticked label of a group, in every group ticked.'}
+          </p>
+          {labelsOpen && labelGroups.map((g) => (
+            <div key={g.key} role="group" aria-label={g.name} className="space-y-0.5 pt-1">
+              <h3 className="px-2.5 text-[11px] font-medium text-muted-foreground">{g.name}</h3>
+              {g.items.map((l) => (
+                <CheckRow key={l.label} label={l.label} checked={scope.labels.includes(l.label)} onToggle={() => toggleLabel(l.label)}
+                  count={countOf(facets?.labels, l.label, l.count)} title={l.definition} />
+              ))}
+            </div>
+          ))}
+          {!labelsOpen && scope.labels.map((l) => (
+            <CheckRow key={l} label={l} checked onToggle={() => toggleLabel(l)} />
+          ))}
+          {labelsOpen && (
+            <p className="px-2.5 pt-1 text-[11px] leading-snug text-muted-foreground">
+              {labels.computedAtUtc
+                ? `Computed ${dateTime(labels.computedAtUtc)} from stored prices and company figures; each stock page explains its labels.`
+                : 'Not computed yet: labels appear after the first daily computation.'}
+            </p>
+          )}
+        </div>
+      )}
     </nav>
   )
 }
@@ -194,6 +247,8 @@ function CheckRow({ label, checked, indeterminate, disabled, onToggle, count, ti
       className={cn(
         'flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted',
         disabled && 'cursor-default opacity-70 hover:bg-transparent',
+        // No stock with the other filters (cross-filtered counts): dimmed, still tickable.
+        count === 0 && !checked && !indeterminate && 'opacity-50',
         checked || indeterminate ? 'font-medium text-foreground' : strong ? 'font-medium text-foreground' : 'text-muted-foreground',
       )}
     >

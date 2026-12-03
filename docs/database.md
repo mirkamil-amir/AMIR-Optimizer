@@ -14,6 +14,7 @@ PostgreSQL 17 via EF Core 10 + Npgsql. Context: `src/PortfolioOptimizer.Infrastr
 | Universes | `MarketIndices`, `IndexMemberships` | index metadata with source/revision/licence/verified date/content hash; membership = (index, asset) |
 | Prices | `HistoricalPrices`, `LatestQuotes`, `PriceCoverage` | daily bars unique per (asset, date, source) in the asset's own currency, indexed by (asset, source, date) and (source, retrieval time); latest quote per (asset, source) incl. previous close; coverage per (asset, source) – bars, first/last date, latest retrieval, adjusted bars – derived from the bars only (rewritten per asset by every upsert, rebuilt in the background after every start – both under one advisory lock; never edit it by hand) |
 | Company figures | `FundamentalFacts`, `FundamentalsFetchStates` | reported figures (income statement, balance sheet, cash flow, trailing market cap and ratios) with one current value per (asset, source, concept, period type `FY`/`Q`/`TTM`, period end) – a unique index filtered on `SupersededAtUtc IS NULL`; superseded values stay as history with `FirstSeenAtUtc`/`SupersededAtUtc` (AMIR-41), periods the source stopped returning marked `MissingSinceUtc` and only changes written (AMIR-53), `numeric(28,8)` in ISO major units of the reporting currency; one fetch state per asset (status, attempt, retrieval, statements retrieval – AMIR-49, statements fingerprint – AMIR-53, last error). Shared reference data, cascade-deleted with the asset; migration `CompanyFundamentals` (additive). See [market-data.md](market-data.md#company-figures-fundamentals) |
+| Stock labels | `StockClassifications` | one row per (asset, dimension) with the label or null, value, percentile, peer group and count, explanation, as-of date and simulated flag (AMIR-65, D-72); derived reference data replaced as a whole by each recomputation, index on `(Dimension, Label)` for the stock-list filter, cascade-deleted with the asset; migration `StockLabels` (additive). See [market-data.md](market-data.md#stock-labels) |
 | Exchange rates | `FxRates` | units of a currency per 1 EUR per (source, currency, date); checks rate > 0 and currency ≠ EUR; shared, fetched on demand. See [currency.md](currency.md) |
 | Data jobs | `SyncJobs` + `SyncLogs`, `QuoteRefreshRuns` | history downloads with per-asset logs (kept 30 days, plus each instrument's latest – AMIR-49); quote refresh cycles (trigger, counts, message) |
 | Settings | `Settings` | single row: active provider, defaults, staleness threshold |
@@ -58,7 +59,7 @@ are grouped by the next scheduled run), `NewsProviderTags` (additive: `NewsArtic
 `FundamentalFacts.FirstSeenAtUtc` backfilled from `RetrievedAtUtc`, `SupersededAtUtc`, unique index filtered to current values;
 going down deletes superseded values), `FundamentalsStatementsRetrievedAt` (additive: `FundamentalsFetchStates.StatementsRetrievedAtUtc`
 backfilled from `RetrievedAtUtc`, AMIR-49), `FundamentalsChangeTracking` (additive, nullable, no rewrite of the table:
-`FundamentalFacts.MissingSinceUtc`, `FundamentalsFetchStates.StatementsFingerprint`; AMIR-53).
+`FundamentalFacts.MissingSinceUtc`, `FundamentalsFetchStates.StatementsFingerprint`; AMIR-53), `StockLabels` (additive: `StockClassifications`, derived labels; AMIR-65).
 
 ```bash
 set -a; . ./.env; set +a

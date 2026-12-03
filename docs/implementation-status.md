@@ -1,5 +1,17 @@
 # Implementation status
 
+## 2026-12-03: Stock labels – style, size, momentum and more (AMIR-65, D-72)
+
+* Every listed company gets labels in eight dimensions (Value/Blend/Growth, Large/Mid cap, High/Low momentum,
+  Low/High volatility, High/Low quality, High dividend/No dividend, Cyclical/Sensitive/Defensive, Blue chip), ranked
+  within its own market from stored prices and company figures (`StockClassifier`, `StockLabelService`, F-CLS-001..008),
+  stored in `StockClassifications` and recomputed every 12 hours. Choose stocks filters by label and shows a Labels
+  column; the stock page and the stock-detail panel explain every label with its numbers. Not used by any optimization yet
+  (style limits in Math Optimization: AMIR-66). Tests: `StockClassifierTests`, `StockLabelTests`, `stock-labels.test.tsx`,
+  `universe-nav.test.tsx`.
+* The filter panel's counts are cross-filtered (`GET /stocks/facets`, `StockDiscoveryService.GetFacetsAsync`): each group
+  counts the stocks with every other filter applied, so they narrow as filters are ticked; empty entries are dimmed.
+
 ## 2026-12-02 (6): "No rating changes from the source" for European listings (AMIR-64)
 
 * European listings without rating changes say "No rating changes from the source: it lists them almost only for US

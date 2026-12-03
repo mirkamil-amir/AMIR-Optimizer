@@ -11,6 +11,7 @@ namespace PortfolioOptimizer.Application.MarketData;
 /// Filters for the stock browser. All are optional and combine with AND, except markets and indices: <see cref="Country"/>
 /// and <see cref="Index"/> each take one value or several, comma-separated, and a stock matches if it belongs to any chosen
 /// market OR any chosen index (e.g. "all of Japan plus the DAX 40"). <see cref="Sectors"/> keeps stocks of any listed sector.
+/// <see cref="Labels"/> (AMIR-65) keeps stocks with any listed label of a dimension, for every dimension named.
 /// </summary>
 public sealed record StockQuery(
     string? Country = null,
@@ -22,7 +23,8 @@ public sealed record StockQuery(
     string? Sort = null,
     int Page = 1,
     int PageSize = 50,
-    IReadOnlyCollection<string>? Symbols = null);
+    IReadOnlyCollection<string>? Symbols = null,
+    IReadOnlyCollection<string>? Labels = null);
 
 /// <summary>
 /// Read-only stock browser over the shared catalogue: markets → indices → sectors → stocks, search, metadata and the latest
@@ -203,16 +205,7 @@ public sealed class StockDiscoveryService(
             var list = query.Symbols.Select(Asset.NormalizeSymbol).Distinct().ToList();
             q = q.Where(a => list.Contains(a.Symbol));
         }
-        var countries = SplitCodes(query.Country);
-        var indices = SplitCodes(query.Index);
-        if (countries.Count > 0 || indices.Count > 0)
-        {
-            // A market contains its listings and the members of its indices (e.g. ArcelorMittal, the Amsterdam-listed CAC 40
-            // member); a chosen index adds its members. Markets and indices are alternatives (OR), so several can be combined.
-            var codes = db.MarketIndices.Where(i => countries.Contains(i.Country)).Select(i => i.Code);
-            q = q.Where(a => countries.Contains(a.Country)
-                || a.Memberships.Any(m => codes.Contains(m.IndexCode) || indices.Contains(m.IndexCode)));
-        }
+        q = Scope(db, q, query.Country, query.Index);
         var sectors = query.Sectors?.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct().ToList() ?? [];
         if (sectors.Count > 0)
         {
@@ -225,7 +218,94 @@ public sealed class StockDiscoveryService(
             q = q.Where(a => a.Symbol.ToLower().Contains(term) || (a.Name != null && a.Name.ToLower().Contains(term)) || (a.Isin != null && a.Isin.ToLower() == term));
         }
         if (query.Tracked is { } t) q = q.Where(a => a.IsEnabled == t);
+        // Labels (AMIR-65): any ticked label of a dimension, and every dimension with a ticked label (Value AND Large cap).
+        foreach (var (dimension, names) in LabelGroups(query.Labels))
+            q = q.Where(a => db.StockClassifications.Any(c => c.AssetId == a.Id && c.Dimension == dimension && names.Contains(c.Label!)));
         return q;
+    }
+
+    /// <summary>
+    /// Counts for the filter panel (AMIR-65 follow-up), cross-filtered like a dashboard: each group's counts apply every
+    /// other filter of <paramref name="query"/> but not the group's own ticks, so they say how many stocks the list would
+    /// show with that entry ticked as well (markets and indices are one group, each label dimension its own group).
+    /// Search, "with prices", tracked and symbols narrow every count. One pass over the matching catalogue rows.
+    /// </summary>
+    public async Task<StockFacetsDto> GetFacetsAsync(StockQuery query, CancellationToken ct)
+    {
+        var labelGroups = LabelGroups(query.Labels);
+        var countries = SplitCodes(query.Country);
+        var indices = SplitCodes(query.Index);
+        var sectors = query.Sectors?.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).ToHashSet(StringComparer.Ordinal) ?? [];
+
+        var q = Filter(db.Assets.AsNoTracking(), query with { Country = null, Index = null, Sectors = null, Labels = null });
+        if (query.Symbols is not { Count: > 0 }) q = q.Where(a => a.AssetType != AssetType.Index);
+        if (query.WithPrices is { } w)
+        {
+            var withPrices = (await prices.AssetIdsWithPricesAsync((await prices.SettingsAsync(ct)).ActiveProvider, ct)).ToList();
+            q = w ? q.Where(a => withPrices.Contains(a.Id)) : q.Where(a => !withPrices.Contains(a.Id));
+        }
+        var rows = await q.Select(a => new { a.Id, a.Country, a.Sector }).ToListAsync(ct);
+        var ids = rows.Select(r => r.Id).ToList();
+        var codes = (await db.IndexMemberships.AsNoTracking().Where(m => ids.Contains(m.AssetId)).Select(m => new { m.AssetId, m.IndexCode }).ToListAsync(ct))
+            .ToLookup(m => m.AssetId, m => m.IndexCode);
+        var labels = (await db.StockClassifications.AsNoTracking().Where(c => ids.Contains(c.AssetId) && c.Label != null)
+                .Select(c => new { c.AssetId, c.Dimension, c.Label }).ToListAsync(ct))
+            .ToLookup(c => c.AssetId, c => (c.Dimension, Label: c.Label!));
+        var indexCountry = await db.MarketIndices.AsNoTracking().ToDictionaryAsync(i => i.Code, i => i.Country, ct);
+
+        // The same rules as Filter/Scope: a market holds its listings and the members of its indices.
+        var chosenCodes = indexCountry.Where(kv => countries.Contains(kv.Value)).Select(kv => kv.Key).Concat(indices).ToHashSet();
+        var stocks = rows.Select(r => new
+        {
+            r.Id,
+            r.Country,
+            Sector = r.Sector ?? UnclassifiedSector,
+            Codes = codes[r.Id].ToList(),
+            Labels = labels[r.Id].ToList(),
+        }).ToList();
+        bool InMarket(string? country, List<string> own) =>
+            (countries.Count == 0 && indices.Count == 0) || (country is not null && countries.Contains(country)) || own.Any(chosenCodes.Contains);
+        bool InSector(string sector) => sectors.Count == 0 || sectors.Contains(sector);
+        bool InLabels(List<(string Dimension, string Label)> own, string? except) =>
+            labelGroups.All(g => g.Key == except || own.Any(l => l.Dimension == g.Key && g.Value.Contains(l.Label)));
+
+        var forMarkets = stocks.Where(s => InSector(s.Sector) && InLabels(s.Labels, null)).ToList();
+        var markets = forMarkets
+            .SelectMany(s => s.Codes.Select(c => indexCountry.GetValueOrDefault(c)).Append(s.Country).OfType<string>().Distinct().Select(c => (Country: c, s.Id)))
+            .GroupBy(x => x.Country).Select(g => new FacetCountDto(g.Key, g.Count())).ToList();
+        var indexCounts = forMarkets.SelectMany(s => s.Codes.Distinct()).GroupBy(c => c).Select(g => new FacetCountDto(g.Key, g.Count())).ToList();
+        var sectorCounts = stocks.Where(s => InMarket(s.Country, s.Codes) && InLabels(s.Labels, null))
+            .GroupBy(s => s.Sector).Select(g => new FacetCountDto(g.Key, g.Count())).ToList();
+        var labelCounts = stocks.Where(s => InMarket(s.Country, s.Codes) && InSector(s.Sector))
+            .SelectMany(s => s.Labels.Where(l => InLabels(s.Labels, l.Dimension)).Select(l => l.Label))
+            .GroupBy(l => l).Select(g => new FacetCountDto(g.Key, g.Count())).ToList();
+        var total = stocks.Count(s => InMarket(s.Country, s.Codes) && InSector(s.Sector) && InLabels(s.Labels, null));
+        return new StockFacetsDto(total, forMarkets.Count, markets, indexCounts, sectorCounts, labelCounts);
+    }
+
+    /// <summary>Chosen labels by dimension in their canonical spelling; an unknown label → <see cref="ValidationException"/>.</summary>
+    private static Dictionary<string, List<string>> LabelGroups(IReadOnlyCollection<string>? labels)
+    {
+        var list = labels?.Where(x => !string.IsNullOrWhiteSpace(x)).ToList() ?? [];
+        var unknown = list.Where(l => StockLabelCatalog.Canonical(l) is null).ToList();
+        if (unknown.Count > 0) throw new ValidationException("label", $"Unknown label: {string.Join(", ", unknown)}.");
+        return list.Select(l => StockLabelCatalog.Canonical(l)!).Distinct().GroupBy(l => StockLabelCatalog.DimensionOf(l)!)
+            .ToDictionary(g => g.Key, g => g.ToList());
+    }
+
+    /// <summary>
+    /// Narrows to the chosen markets and indices (each comma-separated; none = all). A market contains its listings and the
+    /// members of its indices (e.g. ArcelorMittal, the Amsterdam-listed CAC 40 member); a chosen index adds its members.
+    /// Markets and indices are alternatives (OR), so several can be combined.
+    /// </summary>
+    public static IQueryable<Asset> Scope(IApplicationDbContext db, IQueryable<Asset> q, string? country, string? index)
+    {
+        var countries = SplitCodes(country);
+        var indices = SplitCodes(index);
+        if (countries.Count == 0 && indices.Count == 0) return q;
+        var codes = db.MarketIndices.Where(i => countries.Contains(i.Country)).Select(i => i.Code);
+        return q.Where(a => countries.Contains(a.Country)
+            || a.Memberships.Any(m => codes.Contains(m.IndexCode) || indices.Contains(m.IndexCode)));
     }
 
     private static List<string> SplitCodes(string? value) =>
@@ -286,12 +366,13 @@ public sealed class StockDiscoveryService(
         var memberships = (await db.IndexMemberships.AsNoTracking().Where(m => ids.Contains(m.AssetId)).ToListAsync(ct))
             .GroupBy(m => m.AssetId).ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(m => m.IndexCode).OrderBy(c => c).ToList());
         var quotes = await QuotesAsync(assets, settings, ct);
+        var labels = await StockLabelService.LabelsOfAsync(db, ids, ct);
         return assets.Select(a =>
         {
             coverage.TryGetValue(a.Id, out var c);
             return new StockListItemDto(a.Id, a.Symbol, a.Name, a.Sector, a.Industry, a.Exchange, a.Country,
                 memberships.TryGetValue(a.Id, out var m) ? m : [], a.Currency, a.AssetType, a.IsEnabled,
-                c?.Count ?? 0, c?.First, c?.Last, quotes[a.Id]);
+                c?.Count ?? 0, c?.First, c?.Last, quotes[a.Id], labels.TryGetValue(a.Id, out var l) ? l : []);
         }).ToList();
     }
 

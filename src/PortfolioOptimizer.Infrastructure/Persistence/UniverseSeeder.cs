@@ -75,6 +75,7 @@ public sealed class UniverseSeeder(UniverseService universes, AppDbContext db, I
     public async Task SeedAsync(CancellationToken ct)
     {
         foreach (var b in Benchmarks) await universes.EnsureBenchmarkAsync(b.Symbol, b.Name, b.Currency, b.Type, ct);
+        await AssignMarketsAsync(ct);
 
         var indicesCsv = Read("indices.csv") ?? throw new InvalidOperationException("Universe definition file indices.csv is missing.");
         var header = CatalogueService.SplitCsvLine(indicesCsv.Split('\n')[0]).Select(h => h.Trim()).ToList();
@@ -101,6 +102,24 @@ public sealed class UniverseSeeder(UniverseService universes, AppDbContext db, I
                 code, result.Members, result.Added, result.Removed, result.NewInstruments, result.Errors.Count, definition.Source);
             foreach (var error in result.Errors.Take(10)) logger.LogWarning("Universe {Code}: {Issue}", code, error);
         }
+    }
+
+    /// <summary>
+    /// Stocks and ETFs added by an administrator before 2026-12-03 have no market: give them their symbol's venue (as
+    /// <see cref="Application.MarketData.MarketDataService.CreateAssetAsync"/> now does), so the market filter and the labels
+    /// find them. Only fills an empty market; idempotent.
+    /// </summary>
+    private async Task AssignMarketsAsync(CancellationToken ct)
+    {
+        var missing = await db.Assets.Where(a => a.Country == null && a.AssetType != AssetType.Index).ToListAsync(ct);
+        foreach (var asset in missing)
+        {
+            var venue = Markets.ForSymbol(asset.Symbol);
+            asset.Country = venue.Country;
+            asset.Mic ??= venue.Mic;
+            logger.LogInformation("Asset {Symbol}: market {Country} assigned from its symbol", asset.Symbol, venue.Country);
+        }
+        if (missing.Count > 0) await db.SaveChangesAsync(ct);
     }
 
     /// <summary>Reads a universe file from the override directory (if configured and present) or the embedded resources.</summary>

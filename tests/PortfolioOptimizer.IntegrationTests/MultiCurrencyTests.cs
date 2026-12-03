@@ -120,6 +120,11 @@ public sealed class MultiCurrencyTests : IAsyncLifetime
         var wrong = await _client.PostJsonAsync("/api/v1/assets", new CreateAssetRequest { Symbol = "ZZTEST.T", Currency = "USD" });
         Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
         Assert.Contains("trades in JPY", await wrong.Content.ReadAsStringAsync());
+
+        // The market follows from the symbol too, so the market filter finds a newly added listing (ANT, 2026-12-03).
+        var listed = await (await _client.GetAsync("/api/v1/stocks?country=DE&search=ZZTEST")).ReadAsync<PagedResult<StockListItemDto>>();
+        Assert.Contains(listed.Items, s => s.Symbol == "ZZTEST.DE");
+        Assert.DoesNotContain(listed.Items, s => s.Symbol == "ZZTEST");
     }
 
     [Fact]

@@ -61,6 +61,7 @@ public sealed class ApiFactory(string connectionString) : WebApplicationFactory<
         builder.UseSetting("MarketData:Fundamentals:Yahoo:Enabled", "false");
         builder.UseSetting("MarketData:Fundamentals:Mock:Enabled", "true");
         builder.UseSetting("MarketData:Fundamentals:ScheduledRefresh:Enabled", "false");
+        builder.UseSetting("MarketData:Labels:ScheduledRefresh:Enabled", "false");
         builder.UseSetting("MarketData:Analyst:Yahoo:Enabled", "false");
         builder.UseSetting("MarketData:Analyst:Mock:Enabled", "true");
         // Shared language model off unless a test injects a scripted mock model (Matrix Pilot tests do).

@@ -54,6 +54,7 @@ const fail = (status: number) => new Response(JSON.stringify({ title: 'Provider 
 
 function defaultRoute(url: string): Response {
   const symbol = decodeURIComponent(url.split('/stocks/')[1]?.split(/[/?]/)[0] ?? '')
+  if (url.includes('/labels')) return ok({ symbol, status: 'NotComputed', computedAtUtc: null, dimensions: [] })
   if (url.includes('/financials')) return ok(financials(symbol))
   if (url.includes('/profile')) return ok(profile(symbol))
   if (url.includes('/history')) return ok(history(symbol))

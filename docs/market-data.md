@@ -434,6 +434,49 @@ allows and always in Full screen), served by `GET /api/v1/stocks/fundamentals?sy
 * **Configuration:** `MarketData:Fundamentals:Yahoo:Enabled` (default true; compose `FUNDAMENTALS_YAHOO_ENABLED`),
   `MarketData:Fundamentals:Mock:Enabled` (simulated figures for tests/e2e only; compose `FUNDAMENTALS_MOCK_ENABLED`).
 
+## Stock labels
+
+Every listed company gets up to eight labels (AMIR-65, D-72), each from stored data only and each stock compared with the
+other stocks **of its own market** (ISO country of the listing) that Matrix covers – the index members, not the whole
+exchange. Formulas F-CLS-001..008 in [formula-reference.md](quant/formula-reference.md); code `StockClassifier` (pure)
+and `StockLabelService` (inputs, freshness, storage).
+
+| Dimension | Labels | From |
+|---|---|---|
+| Style | Value · Blend · Growth | B/P, E/P, S/P ranks (≥ 2), top/bottom 30 % |
+| Size | Large cap · Mid cap | market cap in EUR, first 70 % of the market Large (MSCI), the other index members Mid; no Small cap |
+| Momentum | High momentum · Low momentum | 12-1 return of adjusted closes, top/bottom 30 % |
+| Volatility | Low volatility · High volatility | one-year volatility, bottom/top 30 % |
+| Quality | High quality · Low quality | ROE and low debt/equity (financials: ROE), top/bottom 30 % |
+| Dividend | High dividend · No dividend | trailing cash dividends ÷ market cap, top 30 % of payers; 0 paid |
+| Cycle | Cyclical · Sensitive · Defensive | sector, Morningstar super-sectors |
+| Blue chip | Blue chip | Large cap and profitable in each of the last three fiscal years |
+
+* **Peers and gaps:** a ranked label needs at least 10 stocks of the market with the input (`StockClassifier.MinPeers`),
+  so the Netherlands (2 listings) gets none. Inputs must be fresh: valuation figures ≤ 90 days, trailing figures ≤ 400
+  days, fiscal years ≤ 550 days, last price ≤ 10 days old. A missing or stale input gives no label with the reason; it is
+  never filled in. Amounts in another currency are converted to EUR with the dated rate of each figure (`FxService`).
+* **Storage:** `StockClassifications`, one row per company and dimension (label or null, value, percentile, peer group and
+  count, explanation, as-of date, simulated flag) – derived reference data, replaced as a whole by each run.
+  `ScheduledStockLabelRefresh` recomputes 5 minutes after start and every 12 hours (`MarketData:Labels:ScheduledRefresh`:
+  `Enabled`, compose `LABELS_SCHEDULED_ENABLED`, off in tests and e2e; `InitialDelaySeconds` 300, `IntervalHours` 12);
+  administrators can run it now with `POST /api/v1/admin/stock-labels/recompute`.
+* **API:** `GET /api/v1/stocks?label=Value&label=Large%20cap` (any label of a dimension, every dimension named),
+  `GET /api/v1/stocks/labels?country=&index=` (every label with definition and count in the chosen markets),
+  `GET /api/v1/stocks/{symbol}/labels` (each dimension with its numbers and explanation). Stock list rows carry `labels`.
+* **UI:** Choose stocks has a folded "Labels" group in the filter and a Labels column; the stock page and the stock-detail
+  panel show a Labels card with the explanation of every dimension.
+* **Single listings:** Atlas › Add asset (administrators, `POST /api/v1/assets`) adds one listing outside the indices
+  (e.g. a new IPO such as ANT). Its market, MIC and currency follow from the symbol's venue (no suffix = United States), so
+  the market filter and the labels find it; listings added before 2026-12-03 get their market at the next start.
+* **Cross-filtered counts:** every count of the filter panel (regions, markets, indices, sectors, labels) comes from
+  `GET /api/v1/stocks/facets` (same parameters as `/stocks`) and applies every other filter but not its own group's ticks,
+  like a dashboard: it says how many stocks the list would show with that entry ticked as well; entries with none are
+  dimmed. Each label dimension is its own group. A region adds up its markets (a stock listed in one market and in an
+  index of another counts in both).
+* Labels describe the past and are not recommendations; they are not used by optimizations, ML Optimizations, Matrix
+  Pilot or the reality check (style limits in Math Optimization follow in AMIR-66).
+
 ## Analyst data
 
 Third tab of the stock card (AMIR-59, owner's decision D-70): what analysts think of a company, **as published by the

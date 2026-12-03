@@ -21,7 +21,7 @@ import { UniverseNav } from '@/components/universe-nav'
 import { describeScope, emptyScope, scopeParts, type UniverseScope } from '@/lib/universe-scope'
 import { errorMessage } from '@/lib/api'
 import {
-  useFxBoard, useFxInfo, useMarkets, useStockFundamentals, useStockTrends, useQuoteRefreshCycle, useRefreshQuotes, useSectors, useStocks, type StockSort,
+  useFxBoard, useFxInfo, useMarkets, useStockFundamentals, useStockTrends, useQuoteRefreshCycle, useRefreshQuotes, useSectors, useStockFacets, useStockLabelSummary, useStocks, type StockSort,
 } from '@/lib/queries'
 import { age, symbolsNeedingRefresh } from '@/lib/quote-status'
 import { useSelection } from '@/lib/selection'
@@ -76,12 +76,18 @@ export function StockChooser({ trayActions, priceCurrency, onPriceCurrencyChange
   const country = scope.countries.join(',') || undefined
   const index = scope.indices.join(',') || undefined
   const sectors = useSectors({ country, index })
+  const labelSummary = useStockLabelSummary({ country, index })
   const selection = useSelection()
   // "Selected only" lists the temporary selection with the same filters, prices and paging.
   const reviewing = selectedOnly && selection.count > 0
   const stocks = useStocks({
-    country, index, sectors: scope.sectors, search: search || undefined, sort,
+    country, index, sectors: scope.sectors, labels: scope.labels, search: search || undefined, sort,
     withPrices: withPricesOnly ? true : undefined, symbols: reviewing ? selection.symbols : undefined, page, pageSize,
+  })
+  // Cross-filtered counts of the filter panel (each group: every other filter, not its own ticks), like a dashboard.
+  const facets = useStockFacets({
+    country, index, sectors: scope.sectors, labels: scope.labels, search: search || undefined,
+    withPrices: withPricesOnly ? true : undefined, symbols: reviewing ? selection.symbols : undefined,
   })
   const cycle = useQuoteRefreshCycle()
   const refreshQuotes = useRefreshQuotes()
@@ -239,6 +245,17 @@ export function StockChooser({ trayActions, priceCurrency, onPriceCurrencyChange
         ),
       },
     },
+    {
+      // Labels (AMIR-65): style, size, momentum, … each stock compared with its own market; the stock page explains them.
+      priority: full ? 8.5 : 5.5, minWidth: 120,
+      column: {
+        key: 'labels', className: 'min-w-[7.5rem]',
+        header: <InfoTip of="Labels">Style, size, momentum, volatility, quality, dividend, cycle and blue chip, each stock compared with the other stocks of its own market. Open a stock for the numbers behind them.</InfoTip>,
+        cell: (s) => (s.labels?.length
+          ? <div className="flex max-w-[14rem] flex-wrap gap-1">{s.labels.map((l) => <Badge key={l} variant="outline" className="h-5 px-1.5 text-[10px]">{l}</Badge>)}</div>
+          : <span className="text-xs text-muted-foreground">{s.assetType === 'Equity' ? '—' : 'Not for ETFs'}</span>),
+      },
+    },
     ...(priceCurrency ? [{
       priority: 1, minWidth: 120,
       column: {
@@ -388,7 +405,7 @@ export function StockChooser({ trayActions, priceCurrency, onPriceCurrencyChange
             maxRows={inDialog ? undefined : 15}
             maxHeight={inDialog ? 'calc(100dvh - 19rem)' : undefined}
             caption={`Stocks – ${scopeLabel}`}
-            empty={<EmptyState title="No stocks found" description="Try another market, sector or search term." />}
+            empty={<EmptyState title="No stocks found" description="Try another market, sector, label or search term." />}
           />
           {listControls('bottom')}
         </>
@@ -397,7 +414,7 @@ export function StockChooser({ trayActions, priceCurrency, onPriceCurrencyChange
   )
 
   // The market, index and sector checkboxes – one shared state, so the page and full screen always show the same choice.
-  const filterNav = () => <UniverseNav markets={markets.data} sectors={sectors.data} scope={scope} onChange={changeScope} loading={markets.isLoading} />
+  const filterNav = () => <UniverseNav markets={markets.data} sectors={sectors.data} labels={labelSummary.data} facets={facets.data} scope={scope} onChange={changeScope} loading={markets.isLoading} />
   // Small screens: the filters are collapsed so the stock list stays visible.
   const foldedFilters = (className: string) => (
     <details className={cn('rounded-xl border bg-background px-3 py-2', className)}>

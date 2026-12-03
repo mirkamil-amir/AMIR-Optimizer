@@ -9,6 +9,7 @@ import { CompanyNews } from '@/components/news'
 import { CompanyOverview } from '@/components/company-overview'
 import { StockDataCard, type StockDataTab } from '@/components/stock-data-card'
 import { ValuationFacts } from '@/components/valuation-facts'
+import { StockLabelsCard } from '@/components/stock-labels'
 import { date, dateTime, money, num } from '@/lib/format'
 import { useStock, useWatchlist } from '@/lib/queries'
 import { useSelection } from '@/lib/selection'
@@ -85,6 +86,8 @@ export function StockPage() {
 
       <StockDataCard symbol={s.symbol} tab={dataTab} onTabChange={setDataTab}
         priceHistory={<PriceHistoryCard symbol={s.symbol} range={range} onRangeChange={setRange} height={chartHeight} bare />} />
+
+      <StockLabelsCard symbol={s.symbol} />
 
       <CompanyOverview symbol={s.symbol} />
 

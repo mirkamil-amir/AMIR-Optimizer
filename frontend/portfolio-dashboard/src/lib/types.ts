@@ -812,6 +812,61 @@ export interface Sector {
   withPriceData: number
 }
 
+/** Cross-filtered counts of the filter panel: each group applies every other filter but not its own ticks. */
+export interface StockFacets {
+  /** Stocks matching every filter. */
+  total: number
+  /** Stocks of all markets with the other filters (the "All markets" line). */
+  marketTotal: number
+  markets: FacetCount[]
+  indices: FacetCount[]
+  sectors: FacetCount[]
+  labels: FacetCount[]
+}
+
+export interface FacetCount {
+  key: string
+  count: number
+}
+
+/** A stock label of the filter (AMIR-65) with its definition and how many stocks of the chosen markets carry it. */
+export interface StockLabelCount {
+  dimension: string
+  dimensionName: string
+  label: string
+  definition: string
+  count: number
+}
+
+export interface StockLabelSummary {
+  computedAtUtc: string | null
+  labels: StockLabelCount[]
+}
+
+/** One label dimension of one stock: its label (or null) and the explanation with the numbers it used. */
+export interface StockLabel {
+  dimension: string
+  dimensionName: string
+  method: string
+  label: string | null
+  definition: string | null
+  value: number | null
+  /** Percentile rank 0–1 in the market (Size: share of the market held by larger companies). */
+  percentile: number | null
+  peerGroup: string | null
+  peerCount: number
+  explanation: string
+  asOf: string | null
+  isSimulated: boolean
+}
+
+export interface StockLabels {
+  symbol: string
+  status: 'Available' | 'NotComputed' | 'NotApplicable'
+  computedAtUtc: string | null
+  dimensions: StockLabel[]
+}
+
 export interface MarketIndex {
   code: string
   name: string
@@ -899,6 +954,8 @@ export interface StockListItem {
   firstDate: string | null
   lastDate: string | null
   quote: StockQuote
+  /** Labels (AMIR-65: Value, Large cap, Defensive, …) in dimension order; absent or empty before the first computation. */
+  labels?: string[]
 }
 
 export interface StockDetail {
