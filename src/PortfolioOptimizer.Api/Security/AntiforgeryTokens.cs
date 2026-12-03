@@ -35,6 +35,9 @@ public static class RateLimitPolicies
     /// <summary>Optimizations, syncs, backtests, ML training and comparisons: per user.</summary>
     public const string Expensive = "expensive";
 
+    /// <summary>The setup check before a Math Optimization (AMIR-67): runs as the user moves the range bars, per user.</summary>
+    public const string SetupCheck = "setup-check";
+
     /// <summary>On-demand quote refreshes (page and single stock): per user.</summary>
     public const string Quotes = "quotes";
 }

@@ -96,6 +96,11 @@ builder.Services.AddRateLimiter(o =>
         PermitLimit = builder.Configuration.GetValue("RateLimiting:ExpensivePermitPerMinute", 30),
         Window = TimeSpan.FromMinutes(1),
     }));
+    o.AddPolicy(RateLimitPolicies.SetupCheck, ctx => RateLimitPartition.GetFixedWindowLimiter(UserOrIp(ctx), _ => new FixedWindowRateLimiterOptions
+    {
+        PermitLimit = builder.Configuration.GetValue("RateLimiting:SetupCheckPermitPerMinute", 120),
+        Window = TimeSpan.FromMinutes(1),
+    }));
     o.AddPolicy(RateLimitPolicies.Quotes, ctx => RateLimitPartition.GetFixedWindowLimiter(UserOrIp(ctx), _ => new FixedWindowRateLimiterOptions
     {
         PermitLimit = builder.Configuration.GetValue("RateLimiting:QuotePermitPerMinute", 60),

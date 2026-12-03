@@ -30,6 +30,10 @@ Formulas: `docs/quant/formula-reference.md` (F-OPT-*, F-BT-*, F-RISK-003..007). 
   (`GroupLimit`, `AssetGroups`); they overlap each other, so greedy max-return is accepted only if it meets them. Room
   pre-check per kind (`GroupRoomProblem`, mirrored in `lib/group-limits.ts` – change both), clash naming (`DiagnoseConflict`). Label limits are today's labels:
   backtests and comparisons load groups `withLabels: false` and add a note – never apply them to past rebalances.
+* Setup check (AMIR-67): `MeanVarianceOptimizer.Check` (`Portfolio/SetupCheck.cs`) lists every finding with fixes;
+  `PreCheckFeasibility` is its first blocking structural finding, so check and run share one set of rules – add a new
+  pre-check there, never only in the run. `OptimizationService.CheckAsync` runs `EvaluateAsync` with a `SetupCheckResult`
+  and stops before the solve; the form (`components/setup-check.tsx`, `lib/setup-check.ts`) maps fixes to fields.
 * Turnover limit applies only when an asset of the universe is held (optimizer and validator agree – audit Q-02).
 * Max holdings / min position are a heuristic (remove smallest, re-solve), not MIQP; say so in diagnostics.
 * Backtest timing: signal at the close of s with data ≤ s; fill at the next trading day's close net of costs; if an

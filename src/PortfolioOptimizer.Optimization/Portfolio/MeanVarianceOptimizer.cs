@@ -7,6 +7,9 @@ public interface IPortfolioOptimizer
 {
     OptimizationResult Optimize(OptimizationInput input);
 
+    /// <summary>The setup check before a run (AMIR-67): every problem of the input, each with a fix where one can be computed.</summary>
+    IReadOnlyList<SetupFinding> Check(OptimizationInput input, CancellationToken ct = default);
+
     /// <summary>Minimum-variance portfolios across a grid of target returns, under the input's base constraints.</summary>
     IReadOnlyList<FrontierPoint> EfficientFrontier(OptimizationInput input, int points);
 }
@@ -22,7 +25,7 @@ public interface IPortfolioOptimizer
 /// position and re-solves until the limits are met. The result is feasible but not guaranteed globally optimal.</item>
 /// </list>
 /// </summary>
-public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPortfolioOptimizer
+public sealed partial class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPortfolioOptimizer
 {
     private const double WeightTolerance = 1e-6;
     private const double ActiveWeight = 1e-6;
@@ -230,7 +233,9 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
             return SolveOutcome.Ok(exact, null);
         var p = spec.CovarianceBlock(2e-6);
         var q = Vector<double>.Build.DenseOfArray(Pad(spec.Input.ExpectedReturns, spec.VariableCount)).Negate();
-        return Run(spec, p, q, spec.Rows, counters, "maximum return");
+        // Nearly a linear program (Σ only as a 2e-6 tie-break): a fixed rho first, since adaptive rho oscillated on thin
+        // feasible regions (AMIR-67); SolveRows retries with adaptive rho if it does not settle.
+        return Run(spec, p, q, spec.Rows, counters, "maximum return", MaxReturnSettings);
     }
 
     private static bool MeetsGroupLimits(OptimizationInput input, double[] w) =>
@@ -408,9 +413,11 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
 
     // ---------------------------------------------------------------- QP plumbing
 
-    private SolveOutcome Run(ProblemSpec spec, Matrix<double> p, Vector<double> q, IReadOnlyList<Row> rows, Counters counters, string label)
+    private static readonly QpSettings MaxReturnSettings = QpSettings.Default with { AdaptiveRhoInterval = 0 };
+
+    private SolveOutcome Run(ProblemSpec spec, Matrix<double> p, Vector<double> q, IReadOnlyList<Row> rows, Counters counters, string label, QpSettings? settings = null)
     {
-        var sol = SolveRows(p, q, rows, counters);
+        var sol = SolveRows(p, q, rows, counters, settings);
         if (!sol.IsOptimal) return SolveOutcome.FromQp(sol, label);
         return SolveOutcome.Ok(sol.X.Take(spec.N).ToArray(), null);
     }
@@ -427,9 +434,24 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
             l[r] = rows[r].Lower;
             u[r] = rows[r].Upper;
         }
+        counters.Cancel.ThrowIfCancellationRequested();
         var sol = solver.Solve(new QuadraticProgram(p, q, a, l, u), settings);
         counters.Calls++;
         counters.Iterations += sol.Iterations;
+        // Adaptive rho can oscillate on thin feasible regions with many active ranges: the owner's 46-stock Max Sharpe setup of
+        // 2026-12-03 ran 100,000 iterations at residuals ~1e-4; with a fixed rho it solved in 14,080 iterations to 1e-9 (same
+        // objective to 1e-4). One retry with the other rho rule (fixed ⇄ adaptive), only after the iteration limit; its result is
+        // verified like any other.
+        if (sol.Status == QpStatus.MaxIterationsReached)
+        {
+            counters.Cancel.ThrowIfCancellationRequested();
+            var s = settings ?? QpSettings.Default;
+            var retry = solver.Solve(new QuadraticProgram(p, q, a, l, u),
+                s with { AdaptiveRhoInterval = s.AdaptiveRhoInterval > 0 ? 0 : QpSettings.Default.AdaptiveRhoInterval, WarmX = null, WarmY = null });
+            counters.Calls++;
+            counters.Iterations += retry.Iterations;
+            if (retry.IsOptimal) return retry;
+        }
         return sol;
     }
 
@@ -495,47 +517,9 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
         return (lb, ub);
     }
 
-    private static string? PreCheckFeasibility(OptimizationInput input, double[] lb, double[] ub)
-    {
-        var c = input.Constraints;
-        var invested = c.InvestedFraction;
-        var eligible = Enumerable.Range(0, lb.Length).Count(i => ub[i] > 0);
-        if (eligible == 0) return "No eligible assets remain after exclusions.";
-        var sumLb = lb.Sum();
-        var sumUb = ub.Sum();
-        if (sumLb > invested + 1e-9)
-            return $"The sum of minimum weights ({sumLb:P2}) exceeds the invested fraction ({invested:P2}).";
-        if (sumUb < invested - 1e-9)
-            return $"The maximum weights of the {eligible} eligible assets add up to {sumUb:P2}, which cannot reach the invested fraction of {invested:P2}. Increase the maximum weight, add assets or raise the cash reserve.";
-        if (c.MaxHoldings is { } k)
-        {
-            var topK = ub.OrderByDescending(v => v).Take(k).Sum();
-            if (topK < invested - 1e-9)
-                return $"With at most {k} holdings and the configured maximum weights, at most {topK:P2} can be invested (needs {invested:P2}).";
-        }
-
-        // Sector caps (SectorMaxWeights) and sector minimums (group limits of kind "Sector") are checked together, then every
-        // other kind. Within one kind the groups are disjoint, so one kind alone is feasible exactly when its room (each
-        // group between max(minimum, Σℓ) and min(maximum, Σu), the rest between Σℓ and Σu) contains the invested share
-        // (AMIR-66). Conflicts only between kinds are left to the solver and named by DiagnoseConflict.
-        var sectorMinimums = c.GroupLimits.Where(g => IsSector(g.Kind)).ToDictionary(g => g.Group, g => g, StringComparer.OrdinalIgnoreCase);
-        if (c.SectorMaxWeights.Count > 0 || sectorMinimums.Count > 0)
-        {
-            var sectorLimits = c.SectorMaxWeights.Keys.Concat(sectorMinimums.Keys).Distinct(StringComparer.OrdinalIgnoreCase)
-                .Select(s => new GroupLimit(SectorKind, s,
-                    Math.Min(c.SectorMaxWeights.TryGetValue(s, out var cap) ? cap : 1, sectorMinimums.GetValueOrDefault(s)?.MaxWeight ?? 1),
-                    sectorMinimums.GetValueOrDefault(s)?.MinWeight ?? 0))
-                .ToList();
-            var view = input with
-            {
-                Constraints = c with { Groups = new Dictionary<string, IReadOnlyDictionary<string, string>>(c.Groups, StringComparer.OrdinalIgnoreCase) { [SectorKind] = c.Sectors } },
-            };
-            if (GroupRoomProblem(view, SectorKind, sectorLimits, lb, ub) is { } sectorProblem) return sectorProblem;
-        }
-        foreach (var kind in c.GroupLimits.Where(g => !IsSector(g.Kind)).GroupBy(g => g.Kind, StringComparer.OrdinalIgnoreCase))
-            if (GroupRoomProblem(input, kind.Key, [.. kind], lb, ub) is { } problem) return problem;
-        return null;
-    }
+    /// <summary>The first blocking finding of the structural checks (weights, holdings, ranges per kind and nested ranges), or null.</summary>
+    private static string? PreCheckFeasibility(OptimizationInput input, double[] lb, double[] ub) =>
+        StructuralFindings(input, lb, ub).FirstOrDefault(f => f.Severity == FindingSeverity.Blocked)?.Message;
 
     private static bool IsSector(string kind) => string.Equals(kind, SectorKind, StringComparison.OrdinalIgnoreCase);
 
@@ -545,17 +529,23 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
     /// are solved again, then once without each kind: a kind whose removal makes the rest feasible is part of the conflict.
     /// Only after a failed solve, so successful runs cost nothing; a solve that does not converge counts as "not feasible".
     /// </summary>
-    private string? DiagnoseConflict(OptimizationInput input, double[] lb, double[] ub, Counters counters)
+    private string? DiagnoseConflict(OptimizationInput input, double[] lb, double[] ub, Counters counters) =>
+        DiagnoseConflict(input, lb, ub, counters, out _);
+
+    /// <summary>As above; <paramref name="causes"/> are the kinds named (all kinds when no single one helps, empty when the limits fit).</summary>
+    private string? DiagnoseConflict(OptimizationInput input, double[] lb, double[] ub, Counters counters, out List<string> causes)
     {
         var c = input.Constraints;
+        causes = [];
         var kinds = c.GroupLimits.Select(g => g.Kind).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (c.SectorMaxWeights.Count > 0 && !kinds.Contains(SectorKind, StringComparer.OrdinalIgnoreCase)) kinds.Insert(0, SectorKind);
         if (kinds.Count == 0) return null;
 
-        bool Feasible(PortfolioConstraints constraints)
+        // Leaving one kind out only names the cause: those solves stop at DiagnosisIterations (not settled = "does not fit").
+        bool Feasible(PortfolioConstraints constraints, QpSettings? settings = null)
         {
             var spec = new ProblemSpec(input with { Constraints = constraints }, lb, ub);
-            return SolveRows(spec.CovarianceBlock(2.0), Vector<double>.Build.Dense(spec.VariableCount), spec.Rows, counters).IsOptimal;
+            return SolveRows(spec.CovarianceBlock(2.0), Vector<double>.Build.Dense(spec.VariableCount), spec.Rows, counters, settings).IsOptimal;
         }
         PortfolioConstraints Without(string kind) => c with
         {
@@ -565,19 +555,26 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
         };
 
         if (Feasible(c)) return null; // the limits fit together: the target return or volatility limit is what fails
-        var causes = kinds.Where(k => Feasible(Without(k))).ToList();
+        var found = kinds.Where(k => Feasible(Without(k), DiagnosisSettings)).ToList();
+        causes = found.Count == 0 ? kinds : found;
         string Names(IEnumerable<string> ks) => string.Join(" and ", ks.Select(LimitNoun));
-        return causes.Count switch
+        return found.Count switch
         {
             0 => $"Leaving out any one kind of limit ({Names(kinds)}) does not help: several of them clash together.",
-            1 when kinds.Count == 1 => $"The {Names(causes)} limits clash with the weight bounds or the turnover limit.",
-            1 => $"The {Names(causes)} limits are the cause: without them the other limits fit.",
-            _ => $"The {Names(causes)} limits clash: leaving out any one of them makes the rest fit.",
+            1 when kinds.Count == 1 => $"The {Names(found)} limits clash with the weight bounds or the turnover limit.",
+            1 => $"The {Names(found)} limits are the cause: without them the other limits fit.",
+            _ => $"The {Names(found)} limits clash: leaving out any one of them makes the rest fit.",
         };
     }
 
     /// <summary>Kind of the sector groups in <see cref="PortfolioConstraints.Groups"/> (sector minimums) and in messages.</summary>
     public const string SectorKind = "Sector";
+
+    /// <summary>
+    /// Iteration cap of the "without one kind" solves (AMIR-67): one of them ran the full 100,000 iterations (4.2 s) on the
+    /// owner's 46-stock setup without settling; the others settle within 4,000.
+    /// </summary>
+    private static readonly QpSettings DiagnosisSettings = QpSettings.Default with { MaxIterations = 20_000 };
 
     private static string LimitNoun(string kind) => kind.ToLowerInvariant() switch
     {
@@ -821,6 +818,8 @@ public sealed class MeanVarianceOptimizer(IQuadraticProgramSolver solver) : IPor
     {
         public int Iterations;
         public int Calls;
+        /// <summary>Stops a setup check between solves when its request is cancelled (a newer check replaced it).</summary>
+        public CancellationToken Cancel;
     }
 
     private sealed record SolveOutcome(OptimizationStatus Status, double[]? Weights, string Message)

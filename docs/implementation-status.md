@@ -1,5 +1,33 @@
 # Implementation status
 
+## 2026-12-03 (3): Setup check before a Math Optimization (AMIR-67)
+
+* `POST /api/v1/portfolios/{id}/optimization-check` runs the data steps of a run (prices, exchange rates, common window,
+  estimates) and `MeanVarianceOptimizer.Check` instead of the solve: every problem at once, Blocked or Warning, each with
+  computed fixes (weights, holdings, ranges per kind, nested ranges such as US ≥ 38 % inside USD ≤ 29 %, turnover, all
+  limits together with the smallest change to the ranges that makes everything fit, target return / volatility limit / risk-free rate against what the
+  limits allow, short histories with "Fetch prices", benchmark gaps, simulated prices). Owner-scoped, rate-limited on its own
+  (120 a minute per user, `RateLimiting__SetupCheckPermitPerMinute`; it shared the 30 of Solve before and ran out while
+  dragging), stores nothing; the run's own pre-checks use the same rules and still decide.
+* Math Optimization page: Run card on top (risk-free rate, benchmark, costs, rebalancing, Solve), the stocks
+  on their own card, the Optimization setup card with Enlarge (whole width), the history last. The form's instant checks
+  block Solve at once; the server check runs a second after the last change (a newer change aborts the older check in the
+  browser and on the server, between solves), and fixes apply only when clicked. The setup check sits in the Optimization
+  setup card and starts as soon as a range bar is released. One "Make it fit" there fits every range: first each kind that
+  cannot hold the share to invest (same points for every end), then the server's smallest change for a clash between kinds
+  (the per-kind buttons are gone). Speed on the owner's 46-stock clash: 6.1 s and 15 solves → 0.43 s and 3 solves per check (one
+  smallest-change solve instead of naming the clashing kinds, which stays as the fallback with capped iterations; the
+  smallest-change solve at 1e-6); before, 10–15 outdated checks ran at once and each took 30–50 s.
+* Solver: a Max Sharpe run on the owner's 46-stock setup failed after 100,000 iterations (adaptive ρ oscillated on the thin
+  room left by about 40 ranges). The maximum-return solve now starts with a fixed ρ, and any solve that hits the limit is
+  retried once with the other ρ rule; on the owner's data the run succeeds (1.6 s instead of failing after 5 s). The check no
+  longer says Ready when such a solve does not settle: "Blocked · Solver". Each section of ranges has its own Make it fit
+  (its own room, or its part of the clash change) next to the setup check's one for every section.
+* Not yet in ML Optimization (its own limits: top K × max weight, history, training data).
+* Tests: `SetupCheckTests`, `SetupCheckOwnerCaseTests` (the owner's 46-stock setup: blocked, fixed, solved and validated), `GroupRangeTests.ANestedClash_IsNamedWithItsGroups_BeforeSolving`, `MultiCurrencyTests`
+  (endpoint: owner only, nothing stored, the owner's US-vs-USD case blocked with both fixes), `AuthTests`,
+  `setup-check.test.ts`, `setup-check.test.tsx`.
+
 ## 2026-12-03 (2): Ranges per sector, market, currency and label in Math Optimization (AMIR-66, D-73)
 
 * Math Optimization takes a minimum and a maximum weight per sector, market, trading currency and stock label, set with a

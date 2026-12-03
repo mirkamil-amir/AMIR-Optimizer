@@ -449,8 +449,8 @@ period of Σ (annual). Weights are fractions of total value; cash $1-\sum w$ has
 | Field | Value |
 |---|---|
 | Status | Verified correct |
-| Code | `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#SolveMinVariance`; `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#ProblemSpec`; `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#PreCheckFeasibility`; `src/PortfolioOptimizer.Optimization/Portfolio/OptimizationModels.cs#PortfolioConstraints` |
-| Tests | `OptimizerTests.MinimumVariance_InteriorSolution_MatchesAnalyticalGmv`; `OptimizerTests.SectorLimit_IsRespected`; `OptimizerTests.TurnoverLimit_IsRespectedAgainstCurrentWeights`; `OptimizerTests.TurnoverLimit_WithHeldAndUnheldAssets_BindsExactly_AndBeatsABruteForceSearch`; `OptimizerTests.TurnoverLimit_BelowWhatInvestingTheRestRequires_IsInfeasibleAtOnce`; `OptimizerTests.SectorCapAndTurnoverLimit_ThatCannotBothHold_AreInfeasibleAtOnce`; `OptimizerTests.MaxWeightAndTurnoverLimit_ThatCannotBothHold_AreInfeasibleAtOnce`; `OptimizerTests.TurnoverBound_NeverRejectsAFeasibleProblem`; `LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid`; `OptimizerTests.MaxWeightTooSmall_IsInfeasibleWithExplanation`; `OptimizerTests.ConflictingSectorLimits_AreInfeasible`; `GroupLimitTests.Allocations_RespectEveryLimit_AndPassTheIndependentValidator`; `GroupLimitTests.ACountryLimitThatCannotAbsorbTheBudget_IsExplained`; `GroupLimitTests.LimitsThatConflictOnlyInCombination_AreReportedInfeasible`; `GroupLimitTests.ALimitOutsideZeroToOne_IsInvalidInput`; `GroupLimitTests.Validator_RejectsAnAllocationAboveAGroupLimit`; `GroupRangeTests.EveryCurrencyAt20Percent_CannotHoldTheBudget_AndTheMessageNamesThemAndTheGap`; `GroupRangeTests.AMinimum_IsMet_AndAMaximumStillBinds`; `GroupRangeTests.MinimumsAboveTheBudget_AreExplainedWithTheExcess`; `GroupRangeTests.AMinimumAboveWhatTheGroupCanHold_OrAboveItsMaximum_IsExplained`; `GroupRangeTests.AConflictBetweenTwoKinds_IsNamed`; `GroupRangeTests.Validator_RejectsAWeightBelowAGroupMinimum` |
+| Code | `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#SolveMinVariance`; `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#ProblemSpec`; `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#PreCheckFeasibility`; `src/PortfolioOptimizer.Optimization/Portfolio/SetupCheck.cs#Check`; `src/PortfolioOptimizer.Optimization/Portfolio/SetupCheck.cs#NestedFindings`; `src/PortfolioOptimizer.Optimization/Portfolio/SetupCheck.cs#SmallestChange`; `src/PortfolioOptimizer.Optimization/Portfolio/OptimizationModels.cs#PortfolioConstraints` |
+| Tests | `OptimizerTests.MinimumVariance_InteriorSolution_MatchesAnalyticalGmv`; `OptimizerTests.SectorLimit_IsRespected`; `OptimizerTests.TurnoverLimit_IsRespectedAgainstCurrentWeights`; `OptimizerTests.TurnoverLimit_WithHeldAndUnheldAssets_BindsExactly_AndBeatsABruteForceSearch`; `OptimizerTests.TurnoverLimit_BelowWhatInvestingTheRestRequires_IsInfeasibleAtOnce`; `OptimizerTests.SectorCapAndTurnoverLimit_ThatCannotBothHold_AreInfeasibleAtOnce`; `OptimizerTests.MaxWeightAndTurnoverLimit_ThatCannotBothHold_AreInfeasibleAtOnce`; `OptimizerTests.TurnoverBound_NeverRejectsAFeasibleProblem`; `LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid`; `OptimizerTests.MaxWeightTooSmall_IsInfeasibleWithExplanation`; `OptimizerTests.ConflictingSectorLimits_AreInfeasible`; `GroupLimitTests.Allocations_RespectEveryLimit_AndPassTheIndependentValidator`; `GroupLimitTests.ACountryLimitThatCannotAbsorbTheBudget_IsExplained`; `GroupLimitTests.LimitsThatConflictOnlyInCombination_AreReportedInfeasible`; `GroupLimitTests.ALimitOutsideZeroToOne_IsInvalidInput`; `GroupLimitTests.Validator_RejectsAnAllocationAboveAGroupLimit`; `GroupRangeTests.EveryCurrencyAt20Percent_CannotHoldTheBudget_AndTheMessageNamesThemAndTheGap`; `GroupRangeTests.AMinimum_IsMet_AndAMaximumStillBinds`; `GroupRangeTests.MinimumsAboveTheBudget_AreExplainedWithTheExcess`; `GroupRangeTests.AMinimumAboveWhatTheGroupCanHold_OrAboveItsMaximum_IsExplained`; `GroupRangeTests.ANestedClash_IsNamedWithItsGroups_BeforeSolving`; `SetupCheckTests.ReportsEveryStructuralProblemAtOnce_WithFixes`; `SetupCheckTests.ANestedRange_IsBlocked_WithBothFixes`; `SetupCheckTests.MinimumsOfSeveralGroupsInsideOne_AreAddedUp`; `SetupCheckTests.AClashTheRulesCannotSee_IsFoundBySolving_WithTheSmallestChange`; `SetupCheckTests.AClashBetweenKinds_GetsTheSmallestChange_ThatMakesItSolvable`; `SetupCheckOwnerCaseTests.TheOwnersSetup_IsBlocked_AndTheSmallestChange_MakesItSolvable`; `SetupCheckTests.ATargetAboveTheReachableReturn_IsBlocked_WithTheHighestReachableTarget`; `SetupCheckTests.AVolatilityLimitBelowTheMinimum_IsBlocked_WithTheLowestLimit`; `SetupCheckTests.MaximumSharpe_WithEveryReturnBelowTheRiskFreeRate_IsBlocked`; `SetupCheckTests.TheRunRefusesWhatTheCheckBlocks_WithTheSameMessage`; `GroupRangeTests.Validator_RejectsAWeightBelowAGroupMinimum` |
 | Skills | optimization-backtesting |
 | Verified | 2026-12-03 |
 
@@ -467,7 +467,14 @@ Pre-checks: Σ lower bounds, Σ upper bounds, top-K capacity; then kind by kind 
 currencies, each label dimension): with disjoint groups one kind alone is feasible iff every $m_g \le \min(\kappa_g, \sum_{i\in g} u_i)$ and
 $\sum_g \max(m_g, \sum_{i\in g}\ell_i) + \sum_{\text{free}}\ell_i \le 1-c \le \sum_g \min(\kappa_g, \sum_{i\in g} u_i) + \sum_{\text{free}} u_i$ –
 the message names the groups and the percentage points missing or too many (the form shows the same check live,
-`lib/group-limits.ts`). A conflict only between kinds is certified by the solver and then named: the limits are solved
+`lib/group-limits.ts`). Then nested ranges (AMIR-67, `NestedFindings`): when every eligible stock of groups $A_1\dots A_m$ of one
+kind is also in group $B$ of another kind, $\sum_j m_{A_j} \le \kappa_B$ must hold (a necessary condition, so a feasible problem is
+never rejected; the message names the groups, fixes lower the minimum or raise the maximum). The setup check
+(`MeanVarianceOptimizer.Check`, endpoint `optimization-check`) collects every one of these findings instead of the first, then –
+only when none blocks – the turnover bound, one feasibility solve of all limits without the objective, and the objective:
+target return ≤ the highest reachable expected return (max-return LP), volatility limit ≥ the minimum-variance volatility,
+maximum Sharpe needs a reachable return above $r_f$; each with the computed fix (rounded to 0.1 point inward). When the limits clash, the smallest change to all ranges (`SmallestChange`; naming the clashing kinds by leaving each out is only the fallback when no change can be computed): $\min \sum_g (s^-_g + s^+_g)$ over $w$ and slacks, s.t. every other limit and $m_g - s^-_g \le \sum_{i\in g} w_i \le \kappa_g + s^+_g$, $0 \le s^-_g \le m_g$, $0 \le s^+_g \le 1-\kappa_g$ (plus $\varepsilon\lVert x\rVert^2$, $\varepsilon = 10^{-6}$, for the QP solver); changed ends rounded outward to whole percent and verified by one feasibility solve (one more point if needed), else no fix is offered. The run's
+pre-checks use the same rules, so the check and the run cannot disagree. A conflict only between kinds is certified by the solver and then named: the limits are solved
 again without the objective rows, then once without each kind; kinds whose removal makes the rest feasible are reported
 (`DiagnoseConflict`, only after a failed solve); with a turnover limit, before every solve
 of the holdings heuristic (F-OPT-008), the minimum turnover: since buys − sells = Σw − Σw₀,
@@ -536,7 +543,7 @@ exact, the pinned σ ≤ 15 % case of `LargeUniverseTests` is unchanged to 1e-9)
 |---|---|
 | Status | Verified correct |
 | Code | `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#GreedyMaxReturn`; `src/PortfolioOptimizer.Optimization/Portfolio/MeanVarianceOptimizer.cs#SolveMaxReturn` |
-| Tests | `OptimizerTests.MaximumReturn_IsTheExactLinearProgramOptimum_WithBoundsAndSectorCaps`; `OptimizerTests.MaximumReturn_WithATurnoverLimit_IsTheGreedyPortfolio_WhenItMeetsTheLimit`; `GroupLimitTests.MaximumReturn_WithOverlappingSectorAndCountryLimits_IsTheLinearProgramOptimum`; `GroupLimitTests.MaximumReturn_KeepsTheExactGreedyOptimum_WhenTheGroupLimitDoesNotBind`; `GroupRangeTests.MaximumReturn_WithAMinimum_IsTheLinearProgramOptimum` |
+| Tests | `OptimizerTests.MaximumReturn_IsTheExactLinearProgramOptimum_WithBoundsAndSectorCaps`; `OptimizerTests.MaximumReturn_WithATurnoverLimit_IsTheGreedyPortfolio_WhenItMeetsTheLimit`; `GroupLimitTests.MaximumReturn_WithOverlappingSectorAndCountryLimits_IsTheLinearProgramOptimum`; `GroupLimitTests.MaximumReturn_KeepsTheExactGreedyOptimum_WhenTheGroupLimitDoesNotBind`; `GroupRangeTests.MaximumReturn_WithAMinimum_IsTheLinearProgramOptimum`; `SetupCheckTests.TheMaximumReturnSolve_StartsWithAFixedRho_AndRetriesAdaptively_WhenItDoesNotSettle` |
 | Skills | optimization-backtesting |
 | Verified | 2026-12-03 |
 
@@ -545,7 +552,9 @@ laminar structure. With turnover rows the greedy portfolio solves the problem wi
 turnover limit it is feasible and therefore optimal for the full problem (AMIR-48). Group limits (AMIR-66) overlap the
 sectors, so greedy ignores them by the same argument: its portfolio is accepted only when it meets every group range (minimum and maximum)
 (hand-checked: A, B US ≤ 30 %, Tech B, C ≤ 50 % → C 40 %, B 10 %, A 20 %, D 30 %, μ = 10.7 %). Otherwise – the limit binds – a QP
-with $\epsilon\,w^\top\Sigma w$ ($\epsilon = 10^{-6}$) is used.
+with $\epsilon\,w^\top\Sigma w$ ($\epsilon = 10^{-6}$) is used, solved with a fixed ρ first (AMIR-67: adaptive ρ oscillated on the owner's
+46-stock setup with about 40 ranges – 100,000 iterations at residuals ~10⁻⁴ – while a fixed ρ reached 10⁻⁹ in 14,080 iterations,
+the same objective to 10⁻⁴); the pinned results of `LargeUniverseTests` are unchanged at 10⁻⁹.
 
 ### F-OPT-007 · Equal-weight reference
 
@@ -616,7 +625,7 @@ with polished solutions (~1e-9).
 |---|---|
 | Status | Correct under documented assumptions |
 | Code | `src/PortfolioOptimizer.Optimization/Solvers/AdmmQpSolver.cs#Solve`; `src/PortfolioOptimizer.Optimization/Solvers/QuadraticProgram.cs#QuadraticProgram` |
-| Tests | `OptimizerTests.QpSolver_SolvesSimpleBoxProblem`; `OptimizerTests.QpSolver_DetectsInfeasibleConstraints`; `OptimizerTests.HighlyCorrelatedAssets_ProduceValidWeights`; `LargeUniverseTests.Universe120_MaxSharpeAndFrontier_ArePinned_AndEveryPointIsValid`; `LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid`; `OptimizerTests.QpSolver_PolishWithBoundsAndBudget_GivesTheClosedFormAndMultipliers`; `OptimizerTests.QpSolver_VariablePinnedTwice_AndEveryVariablePinned_StillSolve` |
+| Tests | `OptimizerTests.QpSolver_SolvesSimpleBoxProblem`; `OptimizerTests.QpSolver_DetectsInfeasibleConstraints`; `OptimizerTests.HighlyCorrelatedAssets_ProduceValidWeights`; `LargeUniverseTests.Universe120_MaxSharpeAndFrontier_ArePinned_AndEveryPointIsValid`; `LargeUniverseTests.Universe120_EveryObjectiveAndConstraint_IsPinned_AndValid`; `OptimizerTests.QpSolver_PolishWithBoundsAndBudget_GivesTheClosedFormAndMultipliers`; `OptimizerTests.QpSolver_VariablePinnedTwice_AndEveryVariablePinned_StillSolve`; `SetupCheckTests.TheMaximumReturnSolve_StartsWithAFixedRho_AndRetriesAdaptively_WhenItDoesNotSettle`; `SetupCheckTests.ASolveThatNeverSettles_FailsTheRun_AndTheCheckSaysSoBeforehand` |
 | Skills | optimization-backtesting |
 | Verified | 2026-11-30 |
 
@@ -634,7 +643,9 @@ unchanged; closed-form test incl. multipliers (AMIR-46). Every objective and con
 Sharpe with Ledoit–Wolf and sample covariance, target return, maximum return for a volatility limit, max holdings/minimum
 position, sector caps, turnover limit, equal weight) compared with the code before AMIR-44 on the real 228-stock universe
 and the seeded 120-stock universe: weights within 5.4·10⁻¹³, the same iteration counts and frontier points; the seeded
-results are pinned to 1e-9 (AMIR-47). See docs/performance.md #17, #19, #20 and #21.
+results are pinned to 1e-9 (AMIR-47). See docs/performance.md #17, #19, #20 and #21. A solve that reaches the iteration limit is
+retried once with the other ρ rule – fixed instead of adaptive, or adaptive after a fixed start (`MeanVarianceOptimizer.SolveRows`,
+AMIR-67); the retry's result is verified like any other, and a solve that settles neither way still fails the run.
 
 ---
 

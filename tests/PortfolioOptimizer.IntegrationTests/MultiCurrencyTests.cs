@@ -150,6 +150,35 @@ public sealed class MultiCurrencyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheSetupCheck_ListsEveryProblemWithFixes_AndStoresNothing()
+    {
+        var p = await CreatePortfolioAsync("EUR");
+        var url = $"/api/v1/portfolios/{p.Id}/optimization-check";
+        var good = await (await _client.PostJsonAsync(url, new CheckOptimizationRequest { Settings = p.Settings with { MaxWeight = 0.5 } }))
+            .ReadAsync<OptimizationCheckDto>();
+        Assert.True(good.CanRun, string.Join(" | ", good.Findings.Select(f => f.Message)));
+        Assert.True(good.Observations > 60);
+
+        var thin = await (await _client.PostJsonAsync(url, new CheckOptimizationRequest { Settings = p.Settings with { MaxWeight = 0.1 } }))
+            .ReadAsync<OptimizationCheckDto>();
+        Assert.False(thin.CanRun);
+        Assert.Equal("MaxWeight", Assert.Single(thin.Findings, f => f.Area == "Weights").Fixes.Single().Target);
+
+        // The owner's case of 2026-12-03: US ≥ 40 % while every US stock trades in USD ≤ 30 %.
+        var bad = await (await _client.PostJsonAsync(url, new CheckOptimizationRequest
+        {
+            Settings = p.Settings with { MaxWeight = 0.5, CountryMinimums = new() { ["US"] = 0.4 }, CurrencyLimits = new() { ["USD"] = 0.3 } },
+        })).ReadAsync<OptimizationCheckDto>();
+        Assert.False(bad.CanRun);
+        var nested = Assert.Single(bad.Findings, f => f.Area == "Ranges");
+        Assert.Contains("all its stocks are also in currency USD", nested.Message);
+        Assert.Equal(["Min:Country", "Max:Currency"], nested.Fixes.Select(x => x.Target));
+
+        var runs = await (await _client.GetAsync($"/api/v1/portfolios/{p.Id}/optimization-runs")).ReadAsync<PagedResult<OptimizationRunSummaryDto>>();
+        Assert.Equal(0, runs.TotalCount);
+    }
+
+    [Fact]
     public async Task NewListings_TakeTheCurrencyOfTheirExchange()
     {
         var de = await (await _client.PostJsonAsync("/api/v1/assets", new CreateAssetRequest { Symbol = "ZZTEST.DE" })).ReadAsync<AssetDto>();

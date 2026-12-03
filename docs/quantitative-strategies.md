@@ -90,13 +90,22 @@ Variables are asset weights `w` as fractions of **total portfolio value** (asset
 
 Constraints (all linear): `Σw = 1 − cash reserve`, per-asset bounds `[min, max]` (long-only, short selling not
 supported), sector caps `Σ_{i∈s} wᵢ ≤ cap`, group ranges `min ≤ Σ_{i∈g} wᵢ ≤ max` for sectors, markets, trading currencies and
-stock labels (AMIR-66; set with two-ended bars, checked live kind by kind with "Make it fit"; any number at once – a stock is in several groups; label limits use today's labels and are therefore left
+stock labels (AMIR-66; set with two-ended bars, checked live kind by kind, fitted with the setup check's one "Make it fit"; any number at once – a stock is in several groups; label limits use today's labels and are therefore left
 out of backtests and comparisons, with a note, since they would look ahead), and an optional turnover limit `½Σ|w − w₀| ≤ T` (linearized with one
 auxiliary variable per held asset; an asset not held enters with its weight, since |w − 0| = w for long-only weights;
 ignored when the portfolio holds only cash). Excluded symbols and assets with zero sample variance are
 fixed at 0. Before any solve, a turnover limit that the other limits make impossible (positions that must be
 closed, the holdings count, stocks above the maximum weight, sectors above their caps, cash to invest) is reported as
 infeasible with the minimum turnover it would need.
+
+Before Solve, the **setup check** (AMIR-67) checks the whole setup with the stored prices and lists every problem at once,
+Blocked or Warning, each with a computed fix that changes the form only when clicked: too little history (Fetch prices),
+minimum and maximum weights against the share to invest, the holdings count, each kind's room, nested ranges (United
+States ≥ 38 % cannot fit inside USD ≤ 29 % when all US stocks trade in USD), the turnover bound, whether all limits hold
+together (if not, the smallest change to the ranges that makes everything fit – "Make it fit" sets it, together with each kind's own fit), and the objective (target return above the highest reachable return, volatility limit
+below the lowest reachable volatility, no portfolio above the risk-free rate for maximum Sharpe; a solve that does not settle
+within the iteration limit is reported too, since the run would fail). It stores nothing; the
+run repeats every check.
 
 | Objective | Formulation | Exactness |
 |---|---|---|

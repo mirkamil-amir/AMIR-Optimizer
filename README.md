@@ -195,7 +195,7 @@ in `appsettings*.json` or in git.
 | `MarketData__ScheduledRefreshEnabled` / `…IntervalHours` | `true` / `12` | Periodic incremental price sync |
 | `Seed__Assets`, `Seed__DemoPortfolio`, `Seed__SyncOnEmptyDatabase` | `true` | First-start seeding (set `Seed__DemoPortfolio=false` before a SQLite import) |
 | `Cors__AllowedOrigins__0` | `http://localhost:5173` | Allowed browser origins |
-| `RateLimiting__PermitPerMinute` / `…ExpensivePermitPerMinute` / `…AuthenticationPermitPerMinute` | `600` / `30` / `10` | Global per IP / expensive jobs per user / sign-in, registration and password change per IP |
+| `RateLimiting__PermitPerMinute` / `…ExpensivePermitPerMinute` / `…SetupCheckPermitPerMinute` / `…AuthenticationPermitPerMinute` | `600` / `30` / `120` / `10` | Global per IP / expensive jobs per user / setup checks before a Math Optimization per user / sign-in, registration and password change per IP |
 | `Swagger__Enabled` | `true` in Development | Expose Swagger UI |
 | `MarketData__Quotes__FreshForMinutes` / `…CycleMinIntervalMinutes` | `15` / `15` | Quote cache window / minimum time between sign-in refresh cycles |
 | `MarketData__Quotes__RefreshOnSignIn` | `true` | Start a quote refresh cycle when an approved user signs in |

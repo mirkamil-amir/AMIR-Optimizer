@@ -18,18 +18,28 @@ describe('GroupRanges', () => {
     expect(screen.getByRole('slider', { name: 'USD minimum' })).toBeInTheDocument()
     expect(screen.getByRole('slider', { name: 'USD maximum' })).toHaveAttribute('aria-valuenow', '20')
     expect(screen.getByRole('status')).toHaveTextContent('The currencies can hold at most 80 % of the 99 % to invest – 19 points short.')
+    // The page decides whether a section can be fitted (its own room, or its part of a clash): no button without onFit.
+    expect(screen.queryByRole('button', { name: 'Make it fit' })).toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('shows the own Make it fit of a section when the page gives one', () => {
+    const onFit = vi.fn()
+    render(<GroupRanges title="Currencies" noun="currencies" groups={currencies(20)} otherStocks={0} rules={rules} onChange={vi.fn()} onFit={onFit} />)
     fireEvent.click(screen.getByRole('button', { name: 'Make it fit' }))
-    expect(onChange).toHaveBeenCalledWith(currencies(25))
+    expect(onFit).toHaveBeenCalledTimes(1)
   })
 
   it('moves one end with the keyboard and reports open ends as no limit', () => {
     const onChange = vi.fn()
-    render(<GroupRanges title="Currencies" noun="currencies" groups={currencies()} otherStocks={0} rules={rules} onChange={onChange} />)
+    const onCommit = vi.fn()
+    render(<GroupRanges title="Currencies" noun="currencies" groups={currencies()} otherStocks={0} rules={rules} onChange={onChange} onCommit={onCommit} />)
     expect(screen.getByRole('status')).toHaveTextContent('No limits.')
     expect(screen.queryByRole('button', { name: 'Make it fit' })).toBeNull()
     expect(screen.getAllByText('Any')).toHaveLength(4)
     fireEvent.keyDown(screen.getByRole('slider', { name: 'USD maximum' }), { key: 'ArrowLeft' })
     expect(onChange).toHaveBeenLastCalledWith(currencies().map((g) => (g.key === 'USD' ? { ...g, min: undefined, max: 99 } : g)))
+    expect(onCommit).toHaveBeenCalled() // a key press is a release: the setup check starts
   })
 
   it('names a group whose minimum its stocks cannot hold', () => {

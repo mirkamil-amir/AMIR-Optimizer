@@ -77,6 +77,54 @@ public sealed class OptimizationService(
     }
 
     /// <summary>
+    /// Checks a Math Optimization setup before it runs (AMIR-67): the same data steps as a run (prices, exchange rates, common
+    /// window, estimates), then <see cref="IPortfolioOptimizer.Check"/> instead of the solve. Lists every problem with its fixes;
+    /// stores nothing. Read-only, so archived portfolios can be checked too.
+    /// </summary>
+    public async Task<OptimizationCheckDto> CheckAsync(Guid portfolioId, CheckOptimizationRequest request, CancellationToken ct)
+    {
+        var portfolio = await portfolios.LoadAsync(portfolioId, ct);
+        var settings = request.Settings?.ToDomain() ?? portfolio.Settings;
+        var now = clock.GetUtcNow().UtcDateTime;
+        var universe = settings.Universe.Except(settings.ExcludedSymbols, StringComparer.OrdinalIgnoreCase).ToList();
+        OptimizationCheckDto Stop(string area, string message) =>
+            new(false, [new SetupFindingDto("Blocked", area, message, [])], universe.Count, 0, [], null, null, 0, portfolio.BaseCurrency, now);
+        if (universe.Count == 0) return Stop("Universe", "The universe is empty: choose stocks first.");
+        if (universe.Count > MaxUniverse)
+            return Stop("Universe", $"A Math Optimization can use at most {MaxUniverse} stocks; this universe has {universe.Count}. Narrow it by market, index or sector.");
+
+        var check = new SetupCheckResult();
+        var (run, _) = await EvaluateAsync(portfolio, portfolio.OwnerId, settings, 2, ct, check: check);
+        var findings = new List<SetupFinding>();
+        if (check.ShortHistory.Count > 0)
+            findings.Add(SetupFinding.Warning("Data",
+                $"{check.ShortHistory.Count} stock(s) have too little stored history and are left out: {Names(check.ShortHistory)}. The other findings count without them – fetch their prices first.",
+                new SetupFix("FetchPrices", string.Join(",", check.ShortHistory.Take(50)), 0, $"Fetch prices for {Math.Min(50, check.ShortHistory.Count)} stock(s)")));
+        var otherExcluded = check.Excluded.Except(check.ShortHistory).ToList();
+        if (otherExcluded.Count > 0)
+            findings.Add(SetupFinding.Warning("Data", $"{otherExcluded.Count} stock(s) are left out for missing exchange rates or a short common window: {Names(otherExcluded)}. The run's diagnostics give each reason."));
+        if (run.Status == OptimizationRunStatus.InvalidInput)
+            findings.Insert(0, SetupFinding.Blocked("Data", run.Message ?? "The data are not sufficient for an optimization."));
+        else
+        {
+            if (run.Observations < settings.LookbackDays * 0.8)
+                findings.Add(SetupFinding.Warning("Data",
+                    $"Only {run.Observations} daily returns are shared by all stocks, fewer than the {settings.LookbackDays}-day lookback; the shortest histories set the window."));
+            if (run.UsesSimulatedData)
+                findings.Add(SetupFinding.Warning("Data", "Some prices are SIMULATED: the result is a demonstration, not an estimate from market data."));
+            findings.AddRange(check.Findings);
+        }
+        return new OptimizationCheckDto(
+            !findings.Any(f => f.Severity == FindingSeverity.Blocked),
+            findings.Select(f => new SetupFindingDto(f.Severity.ToString(), f.Area, f.Message,
+                f.Fixes.Select(x => new SetupFixDto(x.Target, x.Group, x.Value, x.Label)).ToList())).ToList(),
+            universe.Count, run.Symbols.Count, check.Excluded, run.Observations > 0 ? run.PeriodStart : null,
+            run.Observations > 0 ? run.PeriodEnd : null, run.Observations, run.Currency, now);
+
+        static string Names(List<string> symbols) => string.Join(", ", symbols.Take(8)) + (symbols.Count > 8 ? $" and {symbols.Count - 8} more" : "");
+    }
+
+    /// <summary>
     /// Runs the optimization for <paramref name="settings"/> and returns the complete run record WITHOUT saving it
     /// (successful or not). <see cref="RunAsync"/> saves it; Matrix Pilot uses it as an unsaved evaluation and never saves it, as the
     /// pilot only proposes. Without a portfolio, there are no current holdings (no turnover limit context) and
@@ -85,7 +133,7 @@ public sealed class OptimizationService(
     /// <param name="analysisCurrency">Currency of the analysis when there is no portfolio (the portfolio's base currency wins).</param>
     /// <param name="asOf">Last price date the estimate may use (Matrix Pilot's decision date); null = the latest stored prices.</param>
     public async Task<(OptimizationRun Run, Dictionary<string, Asset> Assets)> EvaluateAsync(Portfolio? portfolio, Guid ownerId, PortfolioSettings settings,
-        int frontierPoints, CancellationToken ct, string? analysisCurrency = null, DateOnly? asOf = null, PhaseTimer? timer = null)
+        int frontierPoints, CancellationToken ct, string? analysisCurrency = null, DateOnly? asOf = null, PhaseTimer? timer = null, SetupCheckResult? check = null)
     {
         var sw = Stopwatch.StartNew();
         timer ??= new PhaseTimer();
@@ -103,7 +151,8 @@ public sealed class OptimizationService(
         };
 
         var diagnostics = new List<string>();
-        var excludedForData = new List<string>();
+        var excludedForData = check?.Excluded ?? [];
+        var shortHistory = check?.ShortHistory ?? [];
         var universe = settings.Universe.Except(settings.ExcludedSymbols, StringComparer.OrdinalIgnoreCase).ToList();
         run.Currency = portfolio?.BaseCurrency ?? analysisCurrency ?? app.DefaultCurrency;
         if (universe.Count > 0)
@@ -133,11 +182,13 @@ public sealed class OptimizationService(
             }
             else if (!series.TryGetValue(symbol, out var s) || s.Points.Count == 0)
             {
+                shortHistory.Add(symbol);
                 excludedForData.Add(symbol);
                 diagnostics.Add($"{symbol}: no stored price data; excluded. Fetch its price history first.");
             }
             else if (s.Points.Count < MinimumObservations + 1)
             {
+                shortHistory.Add(symbol);
                 excludedForData.Add(symbol);
                 diagnostics.Add($"{symbol}: only {s.Points.Count} prices (minimum {MinimumObservations + 1}); excluded for insufficient history.");
             }
@@ -182,6 +233,17 @@ public sealed class OptimizationService(
         var current = portfolio is null ? null : await CurrentWeightsAsync(portfolio, usable, diagnostics, ct);
         var input = new OptimizationInput(usable, est.ExpectedReturns, est.Covariance, settings.Objective.ToOptimization(),
             settings.ToConstraints(groups), settings.RiskFreeRate, current);
+        if (check is not null)
+        {
+            // The setup check (AMIR-67) stops here: the same input the solver would get, checked instead of solved.
+            check.Findings.AddRange(optimizer.Check(input, ct));
+            var bench = await BenchmarkSeriesAsync(settings.BenchmarkSymbol, source, matrix.PriceDates, run.Currency, diagnostics, ct);
+            if (bench is null || !matrix.PriceDates.All(bench.ContainsKey))
+                check.Findings.Add(SetupFinding.Warning("Data", $"The benchmark {settings.BenchmarkSymbol} has no prices for every date of the window, so the run shows no benchmark comparison."));
+            run.Diagnostics = diagnostics;
+            run.DurationMs = sw.Elapsed.TotalMilliseconds;
+            return (run, assets);
+        }
 
         timer.Mark("holdings");
         var result = optimizer.Optimize(input);

@@ -197,12 +197,13 @@ public class GroupRangeTests
     }
 
     [Fact]
-    public void AConflictBetweenTwoKinds_IsNamed()
+    public void ANestedClash_IsNamedWithItsGroups_BeforeSolving()
     {
-        // Currency USD ≥ 50 % and country US ≤ 30 %: A is both, so the two kinds clash; either alone fits.
+        // Currency USD ≥ 50 % and country US ≤ 30 %: USD's only stock A is US, so the minimum cannot fit inside the maximum.
         var r = Run(Limits(new GroupLimit("Currency", "USD", 1, 0.5), new GroupLimit("Country", "US", 0.3)));
         Assert.Equal(OptimizationStatus.Infeasible, r.Status);
-        Assert.Contains("The currency and country limits clash", r.Message);
+        Assert.Equal("Currency USD needs at least 50 %, but all its stocks are also in country US, which is limited to at most 30 %.", r.Message.Replace("\u00a0", " "));
+        Assert.Equal(0, r.SolverCalls);
     }
 
     [Fact]

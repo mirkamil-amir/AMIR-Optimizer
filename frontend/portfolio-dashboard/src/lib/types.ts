@@ -2183,3 +2183,23 @@ export interface PortfolioActivity {
   reversal: boolean
   note: string | null
 }
+
+/**
+ * A change that resolves a setup-check finding (AMIR-67), applied only when the user chooses it. Target: a setting
+ * (MaxWeight, MinWeight, MaxHoldings, TargetReturn, MaxVolatility, RiskFreeRate, MaxTurnover), FetchPrices (group = symbols,
+ * comma-separated) or a range end "Min:<kind>" / "Max:<kind>" with its group. Value: a fraction, a count for MaxHoldings.
+ */
+export interface SetupFix { target: string; group: string | null; value: number; label: string }
+export interface SetupFinding { severity: 'Blocked' | 'Warning'; area: string; message: string; fixes: SetupFix[] }
+export interface OptimizationCheck {
+  canRun: boolean
+  findings: SetupFinding[]
+  stocks: number
+  usable: number
+  excluded: string[]
+  periodStart: string | null
+  periodEnd: string | null
+  observations: number
+  currency: string
+  checkedAtUtc: string
+}
