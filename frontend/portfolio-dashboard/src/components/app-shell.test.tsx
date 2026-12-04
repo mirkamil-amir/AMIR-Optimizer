@@ -1,7 +1,7 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, Link, RouterProvider } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { SelectionProvider } from '@/lib/selection'
 import { useStockLink } from '@/lib/stock-link'
@@ -10,7 +10,11 @@ import { AppShell } from './app-shell'
 
 const auth = vi.hoisted(() => ({ current: { user: null as CurrentUser | null, isAdministrator: false, logout: async () => {} } }))
 vi.mock('@/lib/auth', () => ({ useAuth: () => auth.current }))
-vi.mock('@/lib/portfolio-context', () => ({ usePortfolioContext: () => ({ portfolios: [], portfolioId: null, select: () => {} }) }))
+const ctx = vi.hoisted(() => ({ current: { portfolios: [] as { id: string; name: string; status: string }[], portfolioId: undefined as string | undefined } }))
+vi.mock('@/lib/portfolio-context', () => ({
+  usePortfolioContext: () => ({ ...ctx.current, select: () => {} }),
+  portfolioPath: (id: string, section?: string) => (section ? `/portfolios/${id}/${section}` : `/portfolios/${id}`),
+}))
 vi.mock('@/lib/queries', () => ({ useMarketSummary: () => ({ data: undefined }) }))
 vi.mock('@/components/theme-controls', () => ({ ThemeQuickToggle: () => null }))
 
@@ -19,7 +23,7 @@ const user = (isAdministrator: boolean): CurrentUser => ({
   isAdministrator, createdAtUtc: '2026-01-01T00:00:00Z', credentialResetPending: false,
 })
 
-const PAGES = ['/', '/learn', '/learn/glossary', '/learn/:strategyId', '/news', '/watchlist', '/market-data', '/settings', '/stocks', '/stocks/:symbol', '/backtest', '/optimize', '/admin/settings']
+const PAGES = ['/portfolios/:id', '/portfolios/:id/optimize', '/', '/learn', '/learn/glossary', '/learn/:strategyId', '/news', '/watchlist', '/market-data', '/settings', '/stocks', '/stocks/:symbol', '/backtest', '/optimize', '/admin/settings']
 
 function renderAt(path: string) {
   const router = createMemoryRouter(
@@ -142,5 +146,39 @@ describe('a stock page highlights the area it was opened from (AMIR-55)', () => 
     check()
     await userEvent.click(screen.getByRole('link', { name: 'Next stock' })) // the stock page's own links keep the origin
     check()
+  })
+})
+
+describe('portfolios in the sidebar (D-74)', () => {
+  beforeEach(() => {
+    auth.current = { user: user(false), isAdministrator: false, logout: async () => {} }
+    ctx.current = {
+      portfolios: [{ id: 'a', name: 'Growth', status: 'Active' }, { id: 'b', name: 'Income', status: 'Active' }, { id: 'z', name: 'Old', status: 'Archived' }],
+      portfolioId: 'a',
+    }
+  })
+  afterEach(() => { ctx.current = { portfolios: [], portfolioId: undefined } })
+
+  const portfoliosNav = () => screen.getAllByRole('navigation', { name: 'Your portfolios' })[0]
+
+  it('lists Lens and Forge only, then the active portfolios – no Solver, Pattern, Pilot, Trace, Rewind or Arena', () => {
+    renderAt('/')
+    expect(within(optimizerNav()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Lens', 'Forge'])
+    expect(within(portfoliosNav()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Growth', 'Income'])
+  })
+
+  it('inside a portfolio marks the portfolio, not Lens, and switching keeps the open section', async () => {
+    const router = renderAt('/portfolios/b/optimize')
+    expect(link(portfoliosNav(), 'Income')).toHaveAttribute('aria-current', 'page')
+    expect(within(optimizerNav()).queryByRole('link', { current: 'page' })).toBeNull()
+    expect(link(primary(), 'View')).toHaveAttribute('aria-current', 'true')
+    expect(link(portfoliosNav(), 'Growth')).toHaveAttribute('href', '/portfolios/a/optimize')
+    await userEvent.click(link(portfoliosNav(), 'Growth'))
+    expect(router.state.location.pathname).toBe('/portfolios/a/optimize')
+  })
+
+  it('shows an archived portfolio only while it is open', () => {
+    renderAt('/portfolios/z')
+    expect(within(portfoliosNav()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Growth', 'Income', 'Oldarchived'])
   })
 })

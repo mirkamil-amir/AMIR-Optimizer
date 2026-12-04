@@ -68,12 +68,14 @@ export function groupedBarTable(categories: string[], series: BarSeries[], forma
  * is encoded by both direction and colour; optional ± error whiskers (e.g. permutation-importance spread).
  */
 export function SignedBarChart({
-  items, format, signed = true, height,
+  items, format, signed = true, height, labelWidth = 128,
 }: {
   items: { name: string; value: number; error?: number }[]
   format: (v: number) => string
   signed?: boolean
   height?: number
+  /** Room for the category names on the left (long sector names need more). */
+  labelWidth?: number
 }) {
   const h = height ?? Math.max(140, items.length * 26 + 30)
   return (
@@ -82,7 +84,7 @@ export function SignedBarChart({
         <BarChart data={items} layout="vertical" margin={{ top: 0, right: 56, bottom: 0, left: 0 }} barCategoryGap="24%">
           <CartesianGrid horizontal={false} stroke="var(--chart-grid)" />
           <XAxis type="number" {...axisProps} tickFormatter={format} />
-          <YAxis type="category" dataKey="name" {...axisProps} width={128} tick={{ ...axisProps.tick, fontSize: 10 }} />
+          <YAxis type="category" dataKey="name" {...axisProps} width={labelWidth} tick={{ ...axisProps.tick, fontSize: 10 }} />
           <ReferenceLine x={0} stroke="var(--chart-baseline)" />
           <Tooltip cursor={{ fill: 'var(--muted)', opacity: 0.5 }} content={({ active, payload }) => {
             if (!active || !payload?.length) return null

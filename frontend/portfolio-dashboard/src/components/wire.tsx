@@ -247,6 +247,9 @@ export function MarketSection({ section, onMore }: { section: WireMarketSection;
   )
 }
 
+/** Stories shown before "Show all" on Core. */
+const NEWS_PREVIEW = 5
+
 /**
  * Overview: news about this portfolio's holdings and currencies, condensed: each held stock's tag shows its weight (and each
  * currency its share) from the current valuation – a fact, never a predicted effect.
@@ -254,10 +257,13 @@ export function MarketSection({ section, onMore }: { section: WireMarketSection;
 export function PortfolioNewsSection({ portfolioId }: { portfolioId: string }) {
   const [hours, setHours] = useState(168)
   const [cursors, setCursors] = useState<string[]>([])
+  // The newest five stories first; "Show all" lists the rest of the page (AMIR-68: Core shows its summary first).
+  const [all, setAll] = useState(false)
   const cursor = cursors.at(-1)
   const news = usePortfolioNews(portfolioId, hours, cursor)
   const data = news.data
-  const choose = (h: number) => { setHours(h); setCursors([]) }
+  const choose = (h: number) => { setHours(h); setCursors([]); setAll(false) }
+  const items = data ? (all ? data.items : data.items.slice(0, NEWS_PREVIEW)) : []
   return (
     <ResultSection title="News about your holdings"
       hint="Stories linked to the stocks this portfolio holds, and rate decisions for the currencies it holds. The weight next to each is from the current valuation; Compare shows the price movement around a story, which is not evidence that the news caused it.">
@@ -279,9 +285,12 @@ export function PortfolioNewsSection({ portfolioId }: { portfolioId: string }) {
           {data.problems.length > 0 && <Warnings items={data.problems} title="Weights not available for every holding" />}
           {data.items.length === 0
             ? <EmptyState title="No news about your holdings in this window" description={data.notes[0]} />
-            : <StoryList stories={data.items.map((i) => i.story)} label="News about your holdings"
-              exposures={Object.fromEntries(data.items.map((i) => [i.story.id, i.exposure]))} />}
-          {(cursors.length > 0 || data.nextCursor) && (
+            : <StoryList stories={items.map((i) => i.story)} label="News about your holdings"
+              exposures={Object.fromEntries(items.map((i) => [i.story.id, i.exposure]))} />}
+          {!all && data.items.length > NEWS_PREVIEW && (
+            <Button size="sm" variant="outline" onClick={() => setAll(true)}>Show all {data.items.length} stories</Button>
+          )}
+          {(all || data.items.length <= NEWS_PREVIEW) && (cursors.length > 0 || data.nextCursor) && (
             <div className="flex justify-between pt-1">
               <Button size="sm" variant="outline" disabled={cursors.length === 0} onClick={() => setCursors([])}>Newest stories</Button>
               <Button size="sm" variant="outline" disabled={!data.nextCursor} onClick={() => data.nextCursor && setCursors([...cursors, data.nextCursor])}>Older stories</Button>

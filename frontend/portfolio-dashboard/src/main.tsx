@@ -73,6 +73,8 @@ const router = createBrowserRouter([
         children: [
           // Overview: all of the user's portfolios. Each portfolio has its own workspace with its id in the URL.
           { path: '/', element: <PortfoliosPage /> },
+          // Lens lives at /; the plural path some people type or bookmark leads there too (AMIR-68).
+          { path: '/portfolios', element: <Navigate to="/" replace /> },
           {
             path: '/portfolios/:portfolioId',
             element: <PortfolioWorkspace />,

@@ -394,11 +394,12 @@ function ExperimentResults({ id, portfolioId }: { id: string; portfolioId: strin
       {ok && <HeadlineMetrics e={e} />}
       {/* Next step right under the key figures, as on Math Optimization. */}
       {ok && <MlTradeProposal e={e} portfolioId={portfolioId} />}
-      {/* Every result is visible at once (no tabs); the same section order as Math Optimization. */}
+      {/* Results are sections, never tabs; the same order as Math Optimization. The allocation and the out-of-sample walk-forward
+          backtest are open; validation details and explainability are folded with a summary and listed in the jump bar (AMIR-68). */}
       {ok && <ResultSection title="Allocation" hint={<AllocationBasis e={e} />}><AllocationSection e={e} /></ResultSection>}
-      {ok && <ResultSection title="Validation & test" hint={e.results!.validationMethodology}><EvaluationSection e={e} /></ResultSection>}
+      {ok && <ResultSection title="Validation & test" collapsible summary="chronological split · one test evaluation" hint={e.results!.validationMethodology}><EvaluationSection e={e} /></ResultSection>}
       {ok && <ResultSection title="Walk-forward backtest (test period)"><BacktestSection id={id} /></ResultSection>}
-      {ok && <ResultSection title="Explainability"><ExplainSection e={e} /></ResultSection>}
+      {ok && <ResultSection title="Explainability" collapsible summary="which inputs the model relied on"><ExplainSection e={e} /></ResultSection>}
       {/* One reference box, last: what the numbers mean → how the run was computed → notes about its data. */}
       {ok ? <MlInsights e={e} /> : e.warnings.length > 0 && <Warnings items={e.warnings} title="Data notes" collapsible />}
     </div>

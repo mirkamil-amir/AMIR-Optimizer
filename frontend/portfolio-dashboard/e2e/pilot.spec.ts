@@ -62,8 +62,9 @@ test('Matrix Pilot: set up, confirm, decide, book, inspect, kill switch, live re
   await page.goto('/')
   await expect(page.getByLabel('Portfolio Pilot E2E', { exact: true })).toContainText(/Matrix Pilot\s*not set up/)
 
-  // The sidebar's Pilot opens the current portfolio's Pilot; Decisions is one of its sub-tabs.
-  await page.getByRole('navigation', { name: 'View sections' }).first().getByRole('link', { name: 'Pilot', exact: true }).click()
+  // The portfolio from the sidebar (D-74), then its Pilot tab; Decisions is one of its sub-tabs.
+  await page.getByRole('navigation', { name: 'Your portfolios' }).first().getByRole('link', { name: 'Pilot E2E', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Portfolio sections' }).getByRole('link', { name: 'Pilot', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/portfolios/${id}/pilot/performance$`))
   await sections.getByRole('link', { name: 'Decisions' }).click()
   await expect(page).toHaveURL(new RegExp(`/portfolios/${id}/pilot/decisions$`))
@@ -168,7 +169,9 @@ test('Matrix Pilot: set up, confirm, decide, book, inspect, kill switch, live re
   const live = page.getByRole('region', { name: 'Live record: Matrix Pilot' })
   await expect(live).toBeVisible()
   await expect(live.getByRole('columnheader', { name: 'Matrix Pilot' }).first()).toBeVisible()
-  await expect(live).toContainText('Live record only')
+  // The methodology sits behind its labelled tip (AMIR-68): hover the label to read it.
+  await live.getByRole('button', { name: 'How this is measured', exact: true }).hover()
+  await expect(page.getByText(/Live record only/).first()).toBeVisible()
   await expect(live.getByRole('cell', { name: 'Trades', exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Open Pilot' }).click()
   await expect(page).toHaveURL(new RegExp(`/portfolios/${id}/pilot/performance$`))

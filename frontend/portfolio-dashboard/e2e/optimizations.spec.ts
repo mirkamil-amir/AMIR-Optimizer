@@ -18,13 +18,15 @@ async function runOptimization(page: Page, portfolioId: string, method: string) 
 }
 
 /**
- * Both optimization pages: every section visible at once (no tabs); the trade proposal right under the key figures, above
+ * Both optimization pages: every section on the page (no tabs) – secondary analyses folded with a summary and listed in the
+ * jump bar (AMIR-68); the trade proposal right under the key figures, above
  * the results; one folded reference box last ("What your result means" with inputs & methodology and data notes inside).
  */
 async function expectAllSectionsVisible(page: Page, sections: string[], screenshot: string) {
   await expect(page.getByRole('tab')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /^What your result means/ })).toHaveAttribute('aria-expanded', 'false')
   for (const name of sections) await expect(page.getByRole('region', { name, exact: true })).toBeVisible()
+  for (const name of sections) await expect(page.getByRole('navigation', { name: 'On this page' }).getByRole('link', { name, exact: true })).toBeVisible()
   const proposal = await page.getByText('Trade proposal', { exact: true }).boundingBox()
   const allocation = await page.getByRole('region', { name: 'Allocation', exact: true }).boundingBox()
   const insights = await page.getByText('What your result means', { exact: true }).boundingBox()
@@ -41,10 +43,11 @@ async function expectAllSectionsVisible(page: Page, sections: string[], screensh
 
 test('optimizations of one portfolio: Math and ML pages alike, backtest any optimization, compare math vs math', async ({ page }) => {
   test.setTimeout(300_000)
-  // Sidebar: Mathematical and ML Optimization and Matrix Pilot (D-67) sit together, before the history; testing and comparing follow.
+  // Sidebar: Lens and Forge, then the portfolios; a portfolio's sections are its tabs (D-74). Lens links the lists across portfolios.
   await page.goto('/')
-  await expect(sidebar(page).getByRole('link')).toHaveText(['Lens', 'Forge', 'Solver', 'Pattern', 'Pilot',
-    'Trace', 'Rewind', 'Arena'])
+  await expect(sidebar(page).getByRole('link')).toHaveText(['Lens', 'Forge'])
+  for (const tab of ['Solver', 'Pattern', 'Pilot', 'Trace', 'Rewind', 'Arena']) await expect(sidebar(page).getByRole('link', { name: tab, exact: true })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Across all portfolios' }).getByRole('link')).toHaveText(['Open Trace', 'Open Rewind', 'Open Arena'])
 
   // A portfolio with two mathematical optimizations.
   const name = `Strategies ${Date.now()}`
@@ -78,12 +81,14 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   await expect(page).toHaveURL(new RegExp(`/portfolios/${portfolioId}/ml-optimize/[0-9a-f-]{36}$`), { timeout: 120_000 })
   await expect(page.getByRole('region', { name: 'Allocation' })).toBeVisible({ timeout: 180_000 })
   await expectAllSectionsVisible(page, ['Allocation', 'Validation & test', 'Walk-forward backtest (test period)', 'Explainability'], 'ml-optimization.png')
-  // Every feature of the model is explained in plain language.
+  // Every feature of the model is explained in plain language – inside Explainability, folded since AMIR-68.
+  await page.getByRole('button', { name: 'Explainability', exact: true }).click()
   await page.getByRole('button', { name: /^What the \d+ features mean/ }).click()
   await expect(page.getByRole('list', { name: 'Features of this model' }).getByRole('listitem').first()).toContainText('Why a model may use it')
 
   // Backtest: the box lists every optimization of the chosen portfolio; one is picked on its own (no custom strategy form).
-  await sidebar(page).getByRole('link', { name: 'Rewind', exact: true }).click()
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Open Rewind' }).click()
   await expect(page.getByText('Custom strategy')).toHaveCount(0)
   const box = page.getByRole('region', { name: 'Backtest an optimization' })
   await box.getByRole('combobox', { name: 'Portfolio' }).click()
@@ -113,7 +118,8 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.SCREENSHOT_DIR}/backtest-result.png`, fullPage: true })
 
   // Comparison: two mathematical optimizations of the same portfolio (no hybrid – it needs one ML strategy).
-  await sidebar(page).getByRole('link', { name: 'Arena', exact: true }).click()
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Open Arena' }).click()
   await page.getByRole('combobox', { name: 'Portfolio' }).click()
   await page.getByRole('option', { name: new RegExp(`^${name}`) }).click()
   await page.getByRole('combobox', { name: 'Strategy A' }).click()
@@ -183,7 +189,13 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   await expect(holdingsSection.getByRole('textbox', { name: 'Search holdings' })).toBeVisible()
   await expect(page.getByText(/^Efficient frontier/)).toHaveCount(0)
   await expect(tabs.getByRole('link', { name: 'Holdings' })).toHaveCount(0)
-  for (const name of ['Value', 'Performance', 'Risk', 'Performance history', 'Risk breakdown', 'Allocation over time']) await expect(page.getByRole('region', { name, exact: true })).toBeVisible()
+  for (const name of ['Value', 'Performance', 'Risk', 'Performance history', 'Allocation over time', 'Activity']) await expect(page.getByRole('region', { name, exact: true })).toBeVisible()
+  // Summary first (AMIR-68): risk, history and older allocations folded; the jump bar lists and opens them.
+  const jump = page.getByRole('navigation', { name: 'On this page' })
+  await expect(page.getByRole('button', { name: 'Risk', exact: true })).toHaveAttribute('aria-expanded', 'false')
+  await jump.getByRole('link', { name: 'Risk', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Risk', exact: true })).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByText('Risk figures', { exact: true })).toBeVisible()        // this portfolio holds nothing: figures, no contribution chart
   // Background map: this US-only portfolio lights New York only; the portfolio list lights every exchange city.
   const map = page.getByTestId('world-map')
   await expect(map.locator('[data-country="US"]')).toHaveAttribute('data-state', 'lit')
@@ -253,6 +265,10 @@ test('Math Optimization: the setup check blocks a nested clash, Apply fixes it, 
   // Layout: Run (with Solve) first, then the stocks, the setup and – once there are runs – the history.
   const solve = page.getByRole('button', { name: 'Solve', exact: true })
   expect((await solve.boundingBox())!.y).toBeLessThan((await page.getByText('Optimization setup', { exact: true }).boundingBox())!.y)
+  // Minimum variance: the clash below is about limits, not returns – with simulated prices Maximum Sharpe can be undefined
+  // (no allowed portfolio above the risk-free rate), which would block the check for another reason.
+  await page.getByRole('combobox', { name: 'Optimization method' }).click()
+  await page.getByRole('option', { name: 'Minimum variance' }).click()
   // A fresh stack has no prices for the German stocks: the check leaves them out and offers to fetch them.
   const check = page.getByRole('region', { name: 'Setup check' })
   const fetch = check.getByRole('button', { name: /^Fetch prices for/ })

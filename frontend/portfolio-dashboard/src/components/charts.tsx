@@ -503,9 +503,11 @@ export function RiskContributionChart({ items, height }: { items: { symbol: stri
 // ------------------------------------------------------------------ allocation through time (stacked area)
 
 export function WeightsOverTimeChart({ points, height = 260 }: { points: { date: string; weights: Record<string, number> }[]; height?: number }) {
-  const totals = new Map<string, number>()
-  points.forEach((p) => Object.entries(p.weights).forEach(([k, v]) => totals.set(k, (totals.get(k) ?? 0) + v)))
-  const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k)
+  // Coloured by peak weight, not summed weight: a holding that was large in one period keeps its own colour instead of
+  // disappearing into "Other" because it was not held for long (AMIR-68).
+  const peaks = new Map<string, number>()
+  points.forEach((p) => Object.entries(p.weights).forEach(([k, v]) => peaks.set(k, Math.max(peaks.get(k) ?? 0, v))))
+  const ranked = [...peaks.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k)
   const shown = ranked.length > 8 ? ranked.slice(0, 7) : ranked
   const keysAll = ranked.length > 8 ? [...shown, 'Other'] : shown
   const data = points.map((p) => {

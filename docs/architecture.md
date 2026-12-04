@@ -124,7 +124,10 @@ limits, least-privilege database role, audit trail.
   both self-hosted (`@fontsource-variable`); map and surface tokens in `index.css` (content veil, translucent cards,
   `.map-surface` for dense text next to the map).
 * Navigation: `components/app-shell.tsx` renders the primary top bar and the sidebar from `lib/navigation.ts`
-  (primary areas, View sections, administration; branded labels with plain-name hints, D-47; route-to-area matching) – see D-31.
+  (primary areas, View sections – Lens and Forge –, the user's portfolios, administration; branded labels with plain-name
+  hints, D-47; route-to-area matching) – see D-31 and D-74. Long portfolio tabs register their `ResultSection`s with
+  `components/section-index.tsx` (sticky jump bar, folded sections remembered per tab for the session); messages use
+  `Notice` (`components/common.tsx`); `lib/scroll-edges.ts` fades cut-off tab rows.
 * `lib/` – pure, unit-tested logic: `api.ts` (fetch + antiforgery), `auth.tsx`, `selection.tsx` (memory only),
   `queries.ts` (TanStack Query hooks), `identity.ts` (header labels), `quote-status.ts`, `interpretation.ts`
   (result explanations), `strategy-guide.ts` + `worked-examples.ts` (12-part strategy explanations, rendered by

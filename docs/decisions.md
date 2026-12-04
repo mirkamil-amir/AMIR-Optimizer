@@ -2,6 +2,24 @@
 
 Short records of decisions that are not obvious from the code. Newest first. Format: context → decision → consequences.
 
+## D-74 One navigation layer per scope, summary first, three message levels (2026-12-04)
+**Context:** a UI review (AMIR-68) found portfolio pages of 3,300–5,200 px with every section given the same weight, the
+same destinations twice on one screen (sidebar Solver … Arena and the portfolio tabs), a portfolio dropdown in the
+header, urgent Pilot messages styled like data notes and five rows of four tiles on Pilot. The owner approved the plan.
+**Decision:** the sidebar holds **Lens**, **Forge** and the user's **portfolios** (active ones, most recently opened first,
+at most six, the open one always – switching keeps the open tab); Solver, Pattern, Pilot, Trace, Rewind and Arena are
+portfolio tabs only (supersedes the sidebar part of D-47 and D-67), and the lists across portfolios open from Lens
+("Open Trace/Rewind/Arena"); the header's portfolio dropdown is gone (on phones Record transaction moves into More).
+Long tabs show a sticky **jump bar** of their sections (`SectionIndexProvider`, `SectionJumpBar`); the summary is open
+and secondary sections are folded `ResultSection`s with a one-line summary, their open state kept per tab for the
+session (Core: Risk, Performance history, Allocation over time; Solver: frontier, correlation, risk contribution,
+in-sample comparison; Pattern: validation details, explainability – the out-of-sample walk-forward backtest stays open;
+Pilot: behaviour and mandate fit). Messages use `Notice` with three levels – action needed, warning, note. Solve stays
+at the top of the form (owner, 2026-12-03) and is repeated in a sticky bar only while it is scrolled past.
+**Consequences:** results are still sections, never tabs; folding hides nothing that a label must show (in-sample
+captions, dates, currency and price kind stay visible). Old URLs (`/optimize`, `/pilot`, `/backtest`, …) keep working and
+belong to Lens in the navigation; `/portfolios` redirects to Lens.
+
 ## D-73 Ranges per sector, market, currency and label in Math Optimization (2026-12-03)
 **Context:** Math Optimization limited weights per stock and per sector only, although the universe spans 36 markets;
 Matrix Pilot's mandate had country and currency limits that only checked a proposal afterwards. The owner asked for a

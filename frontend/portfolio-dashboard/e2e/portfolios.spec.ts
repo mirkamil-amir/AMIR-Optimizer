@@ -131,8 +131,8 @@ test('two independent portfolios: create, optimize, record, switch, reload, isol
   await expect(page.getByRole('tab')).toHaveText(['Transactions', 'Proposals', 'Cash'])
 
   // Switch to B: nothing of A appears (holdings, recorded transactions, runs).
-  await page.getByRole('combobox', { name: 'Switch portfolio' }).click()
-  await page.getByRole('option', { name: 'Tech B' }).click()
+  // Portfolios are switched in the sidebar (D-74); the open section is kept.
+  await page.getByRole('navigation', { name: 'Your portfolios' }).first().getByRole('link', { name: 'Tech B', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/portfolios/${b}/transactions$`))
   await expect(page.getByRole('heading', { level: 1, name: 'Tech B' })).toBeVisible()
   await expect(page.getByRole('table', { name: 'Transactions' }).getByRole('row')).toHaveCount(2) // header + its starting cash

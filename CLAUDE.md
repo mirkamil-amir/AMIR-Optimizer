@@ -8,11 +8,10 @@
   (run ML Optimizations through the API, backtest/compare them within a portfolio, report honestly); subsystem skills
   `/quant-formulas`, `/optimization-backtesting`, `/market-data-fx`, `/ml-pipeline`, `/portfolio-accounting`,
   `/platform-architecture`, `/maintain-knowledge` (see AGENTS.md › Skills).
-- Pilot (Matrix Pilot) is a portfolio tab in View, right after Pattern, and a sidebar entry after Pattern (D-67; top bar
-  "AI Probe" → "Pilot" → none). The tab (`/portfolios/:id/pilot/<sub-tab>`) has sub-tabs (`PILOT_SECTIONS`, "Pilot
+- Pilot (Matrix Pilot) is a portfolio tab in View, right after Pattern (D-67; top bar "AI Probe" → "Pilot" → none; no
+  sidebar entry since D-74). The tab (`/portfolios/:id/pilot/<sub-tab>`) has sub-tabs (`PILOT_SECTIONS`, "Pilot
   sections") **Performance** (default; reporting-currency box like View's Overview), **Decisions**, **Mandate**, **Audit**,
-  with the Matrix Pilot status and controls on the right (kill switch always reachable); View's header names and switches
-  the portfolio and shows a "Matrix Pilot <STATUS>" badge on every tab while a pilot exists. Every portfolio's pilot
+  with the Matrix Pilot status and controls on the right (kill switch always reachable); View's header names the portfolio (the sidebar switches it, D-74) and shows a "Matrix Pilot <STATUS>" badge on every tab while a pilot exists. Every portfolio's pilot
   status is a row on its Lens card (no Pilot Status page). `/pilot`, `/pilot/<sub-tab>` open the current portfolio's
   Pilot (its own pilot first); old `/pilot/…`, `/research…` URLs redirect; the live record is also in the Arena tab (D-63).
   Matrix Pilot is the only place a model is used and decides a portfolio (D-60, docs/matrix-pilot.md); label it "AI-managed
@@ -20,18 +19,20 @@
   test-model decisions as "test script – not an AI".
 - UI names: "Math Optimization" (`/portfolios/:id/optimize`, an `OptimizationRun`) and "ML Optimization"
   (`/portfolios/:id/ml-optimize`, an `MlExperiment` linked to that portfolio) – two tabs of a portfolio with one shared
-  layout (results in `ResultSection`s, never tabs; "What your result means" last). Keep both pages alike when changing
+  layout (results in `ResultSection`s, never tabs – secondary ones folded with a summary, D-74; "What your result means" last). Keep both pages alike when changing
   one. Backtesting and Comparison work on any optimization of one portfolio. Use these names in explanatory UI text, docs and
   tests; navigation uses the branded labels below (owner's choice, 2026-10-27, D-47).
 - Navigation labels (`SECTION_NAMES` in `lib/navigation.ts`, shared by sidebar and tabs): top bar View · Wire · Radar · Atlas · Codex · Lexicon · Settings; sidebar
-  Lens · Forge · Solver · Pattern · Pilot · Trace · Rewind · Arena. Portfolio tabs: Core · Solver · Pattern · Pilot · Trace ·
+  Lens · Forge, then the user's portfolios (D-74: one navigation layer per scope – a portfolio's sections are only its tabs;
+  Trace, Rewind and Arena across portfolios open from Lens). Portfolio tabs: Core · Solver · Pattern · Pilot · Trace ·
   Rewind · Arena · Ledger (Ledger's and Pilot's sub-tabs keep plain names). Each entry's `hint` gives the plain name (Backtesting, …) as tooltip and
   `aria-description`; page titles, docs and explanatory text keep the plain names. Buttons: a section's main action
   echoes its tab (Forge portfolio, Solve, Learn patterns, Rewind, Face off) and section links say "Open <tab>"; money,
   deletion, data, account and admin actions stay literal (D-47). Every tab stays under `/portfolios/:id/…` (no
   Performance or Holdings tab: their charts, cards and the positions table are on the Overview, each once; no efficient
   frontier there). A page title that repeats the tab or sidebar entry right above it is screen-reader only
-  (`PageHeader titleHidden`); the app name is just "Matrix" (no tagline; "MatrixView" until 2026-11-01, D-49). The background world map (`components/world-map.tsx`) is decorative and `aria-hidden` (the markets it shows are named
+  (`PageHeader titleHidden`). Long tabs: summary first, a sticky jump bar of their sections (`components/section-index.tsx`),
+  secondary `ResultSection`s `collapsible` with a `summary`; messages are `Notice` action / warning / note (D-74). The app name is just "Matrix" (no tagline; "MatrixView" until 2026-11-01, D-49). The background world map (`components/world-map.tsx`) is decorative and `aria-hidden` (the markets it shows are named
   on the pages; no header map control since 2026-11-11, owner – it always frames automatically); pages light markets with `useMapHighlight`, stock interactions use `useMapSignal`. The camera is a
   CSS transform set imperatively (`lib/map-camera.ts`) – never put camera positions into React state or context.
 - Start-up globe (`components/globe-intro.tsx`, `components/globe-canvas.tsx`, `lib/globe.ts`, `lib/intro.ts`, D-56):

@@ -1,5 +1,25 @@
 # Implementation status
 
+## 2026-12-04: Shorter portfolio pages, one navigation layer per scope (AMIR-68, D-74)
+
+* Sidebar: Lens, Forge and the user's portfolios (active, most recent first, at most six, the open one always; a link keeps
+  the open tab), then Administration. Solver … Arena are portfolio tabs only; Lens opens Trace, Rewind and Arena across
+  portfolios. The header's portfolio dropdown is gone; on phones Record transaction is in More. `/portfolios` → Lens.
+* Long tabs: a sticky jump bar of their sections; secondary sections folded with a one-line summary, open state kept per
+  tab for the session. Core: summary (Value, Performance, chart, allocation), Holdings, News (five, then "Show all"), then
+  folded Risk (all eight ex-ante figures with risk contribution and correlation), Performance history, Allocation over
+  time, then Activity; data notes folded with their count. Solver: frontier, correlation, risk contribution and the
+  in-sample comparison folded; a sticky Solve bar with the setup status while the top Solve button is scrolled past.
+  Pattern: validation details and explainability folded (the walk-forward backtest stays open). Pilot › Performance: one
+  row of four tiles, the rest folded; paused and model-changed messages are "Action needed" notices (Open Mandate);
+  methodology paragraphs under its tables behind a labelled tip.
+* Charts: weight by sector as horizontal bars; allocation over time coloured by peak weight. Cut-off tab rows fade at the
+  edge and scroll the open tab into view.
+* Page height at 1440 px on the owner's demo portfolio: Core 5,240 → about 3,150 px (secondary sections folded, as they open by default).
+* Tests: `navigation.test.ts`, `app-shell.test.tsx` (portfolios in the sidebar), `section-index.test.tsx` (jump bar,
+  folding, remembered state, `Notice`), `scroll-edges.test.ts`; e2e `navigation`, `optimizations`, `portfolios`,
+  `missing-data`, `pilot` specs updated.
+
 ## 2026-12-03 (3): Setup check before a Math Optimization (AMIR-67)
 
 * `POST /api/v1/portfolios/{id}/optimization-check` runs the data steps of a run (prices, exchange rates, common window,

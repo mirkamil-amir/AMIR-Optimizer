@@ -1,5 +1,5 @@
-import { Suspense, useEffect, useState } from 'react'
-import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from 'react-router'
+import { Suspense, useEffect, useRef, useState } from 'react'
+import { Link, Navigate, Outlet, useLocation, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -12,7 +12,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { DataBadge, EmptyState, LoadingBlock } from '@/components/common'
 import { TransactionDialog } from '@/components/transaction-form'
 import { errorMessage } from '@/lib/api'
@@ -22,6 +21,8 @@ import { useArchivePortfolio, useHoldings, useMlExperiment, usePilotHome, usePor
 import { useMapHighlight } from '@/lib/world-map'
 import { SECTION_NAMES, pilotPath } from '@/lib/navigation'
 import { NavHint } from '@/components/nav-hint'
+import { useScrollRow } from '@/lib/scroll-edges'
+import { SectionIndexProvider, SectionJumpBar } from '@/components/section-index'
 import type { PortfolioSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -36,6 +37,12 @@ const SECTIONS = [
   { path: 'comparison', ...SECTION_NAMES.comparison },
   { path: 'transactions', ...SECTION_NAMES.transactions },
 ] as const
+
+/** Name of the open tab for the section index: the tab, and a Pilot sub-tab ("core", "optimize", "pilot/decisions"). */
+function sectionPageKey(pathname: string) {
+  const rest = pathname.replace(/^\/portfolios\/[^/]+\/?/, '').split('/')
+  return rest[0] === 'pilot' ? `pilot/${rest[1] ?? 'performance'}` : rest[0] || 'core'
+}
 
 /** The section of the current URL inside `/portfolios/:id/…` (run and experiment pages belong to their optimization section). */
 function sectionOf(pathname: string, id: string) {
@@ -52,6 +59,8 @@ export function PortfolioWorkspace() {
   const { portfolioId = '' } = useParams()
   const { portfolios, isLoading, select } = usePortfolioContext()
   const portfolio = portfolios.find((p) => p.id === portfolioId)
+  const { pathname } = useLocation()
+  const pageKey = sectionPageKey(pathname)
 
   useEffect(() => {
     if (portfolio && portfolio.status === 'Active') select(portfolio.id)
@@ -71,19 +80,23 @@ export function PortfolioWorkspace() {
   return (
     <PortfolioScope portfolioId={portfolio.id}>
       <WorkspaceHeader portfolio={portfolio} />
-      <div key={portfolio.id}>
-        <Suspense fallback={<LoadingBlock height="h-96" />}>
-          <Outlet />
-        </Suspense>
-      </div>
+      {/* Long tabs list their sections in a sticky jump bar (AMIR-68); the index starts fresh on every tab and portfolio. */}
+      <SectionIndexProvider key={`${portfolio.id}:${pageKey}`} pageKey={pageKey}>
+        {/* Pilot places the bar below its own sub-tabs. */}
+        {!pageKey.startsWith('pilot/') && <SectionJumpBar />}
+        <div key={portfolio.id}>
+          <Suspense fallback={<LoadingBlock height="h-96" />}>
+            <Outlet />
+          </Suspense>
+        </div>
+      </SectionIndexProvider>
     </PortfolioScope>
   )
 }
 
 function WorkspaceHeader({ portfolio }: { portfolio: PortfolioSummary }) {
-  const { portfolios } = usePortfolioContext()
   const { pathname } = useLocation()
-  const navigate = useNavigate()
+  const tabsRef = useRef<HTMLElement>(null)
   const details = usePortfolio(portfolio.id)
   const holdings = useHoldings(portfolio.id)
   // The background map highlights and frames the markets of the portfolio's holdings – or, while it holds nothing yet, of
@@ -101,7 +114,8 @@ function WorkspaceHeader({ portfolio }: { portfolio: PortfolioSummary }) {
   const section = sectionOf(pathname, portfolio.id)
   const archived = portfolio.status === 'Archived'
   const ccy = portfolio.baseCurrency
-  const switchable = portfolios.filter((p) => p.status === 'Active' || p.id === portfolio.id)
+  // The open tab scrolls into view on phones; a cut-off tab row fades at its edge.
+  useScrollRow(tabsRef, section)
 
   async function toggleArchive() {
     try {
@@ -129,26 +143,13 @@ function WorkspaceHeader({ portfolio }: { portfolio: PortfolioSummary }) {
           {portfolio.description && <p className="text-sm text-muted-foreground">{portfolio.description}</p>}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {switchable.length > 1 && (
-            <Select
-              value={portfolio.id}
-              onValueChange={(v) => {
-                // Same section of the other portfolio; a run page goes to that portfolio's optimizer.
-                if (v && v !== portfolio.id) navigate(portfolioPath(String(v), section || undefined))
-              }}
-              items={switchable.map((p) => ({ value: p.id, label: p.name }))}
-            >
-              <SelectTrigger className="w-52" aria-label="Switch portfolio"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {switchable.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          )}
-          {!archived && <Button onClick={() => setRecording(true)}>Record transaction</Button>}
+        {/* Portfolios are switched in the sidebar (D-74). On phones Record transaction moves into More, so the tabs start higher. */}
+        <div className="flex items-center gap-2">
+          {!archived && <Button className="hidden sm:inline-flex" onClick={() => setRecording(true)}>Record transaction</Button>}
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="outline" aria-label="More portfolio actions" />}>More</DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
+              {!archived && <DropdownMenuItem className="sm:hidden" onClick={() => setRecording(true)}>Record transaction</DropdownMenuItem>}
               <DropdownMenuItem onClick={() => setEditing(true)}>Rename or describe</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => (archived ? void toggleArchive() : setConfirmArchive(true))}>
@@ -171,7 +172,7 @@ function WorkspaceHeader({ portfolio }: { portfolio: PortfolioSummary }) {
         </p>
       )}
 
-      <nav aria-label="Portfolio sections" className="nav-scroll -mx-1 overflow-x-auto border-b">
+      <nav ref={tabsRef} aria-label="Portfolio sections" className="nav-scroll -mx-1 overflow-x-auto border-b">
         <ul className="flex min-w-max gap-0.5 px-1">
           {SECTIONS.map((s) => {
             const active = section === s.path

@@ -18,7 +18,7 @@ import {
 } from '@/components/charts'
 import { SearchableTable } from '@/components/data-table'
 import { UniverseField } from '@/components/universe-field'
-import { GroupedBarChart } from '@/components/analysis-charts'
+import { SignedBarChart } from '@/components/analysis-charts'
 import { drawdownFromCumulative, weightsBySector } from '@/lib/run-charts'
 import { DataBadge, EmptyState, ErrorState, InfoTip, LoadingBlock, MetricCard, PageHeader, ResultSection } from '@/components/common'
 import { TradeProposalCard } from '@/components/proposal'
@@ -40,6 +40,7 @@ import { date, dateTime, num, objectiveLabels, pct } from '@/lib/format'
 import { InvestableValueCard, NoPortfolio } from './shared'
 import { MatrixLoader } from '@/components/matrix-loader'
 import { SetupCheckPanel } from '@/components/setup-check'
+import { StickyActionBar, useScrolledPast } from '@/components/sticky-submit'
 import { fixUpdate } from '@/lib/setup-check'
 import { cn } from '@/lib/utils'
 
@@ -466,6 +467,15 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList, wide, on
     return mine.length > 0 ? () => { applyFixes(mine); checkNow() } : undefined
   }
 
+  const [solveRef, solvePast] = useScrolledPast<HTMLDivElement>()
+  const solveDisabled = runMutation.isPending || missingData.checking || localProblems.length > 0 || checkBlocked
+  const solveTone = checkBlocked || localProblems.length > 0 ? 'warn' : fresh && !dataBlocked ? 'ready' : 'muted'
+  const solveStatus = localProblems.length > 0 ? `Setup check: ${localProblems.length} problem${localProblems.length === 1 ? '' : 's'} to fix in the form`
+    : checking || stale ? 'Setup check: checking…'
+    : checkBlocked ? 'Setup check: blocked – see Optimization setup'
+    : dataBlocked ? 'Setup check: data missing – Solve offers to download it first'
+    : 'Setup check: ready'
+
   return (
     <>
     <form onSubmit={onSubmit} className="space-y-4" noValidate aria-label="Math Optimization setup">
@@ -511,10 +521,12 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList, wide, on
           {benchmarkMissing && (
             <p className="text-xs text-warn">The benchmark has no price data – synchronize it in Atlas (Market Data).</p>
           )}
-          <Button type="submit" className="w-full" disabled={runMutation.isPending || missingData.checking || localProblems.length > 0 || checkBlocked}>
-            {(runMutation.isPending || missingData.checking) && <MatrixLoader />}
-            {runMutation.isPending ? 'Solving…' : 'Solve'}
-          </Button>
+          <div ref={solveRef}>
+            <Button type="submit" className="w-full" disabled={solveDisabled}>
+              {(runMutation.isPending || missingData.checking) && <MatrixLoader />}
+              {runMutation.isPending ? 'Solving…' : 'Solve'}
+            </Button>
+          </div>
           <p className="text-[11px] text-muted-foreground">
             {checkBlocked || localProblems.length > 0
               ? 'Solve is available once the setup check in Optimization setup finds nothing blocked.'
@@ -623,6 +635,16 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList, wide, on
           )}
         </CardContent>
       </Card>
+      {/* Solve stays at the top (owner, 2026-12-03); while it is scrolled past, it is repeated here with the setup status (AMIR-68). */}
+      {solvePast && (
+        <StickyActionBar tone={solveTone} status={solveStatus}>
+          {/* Its own accessible name: the top Solve button still exists above, and two buttons named alike would be ambiguous. */}
+          <Button type="submit" size="sm" disabled={solveDisabled} aria-label="Solve this setup">
+            {(runMutation.isPending || missingData.checking) && <MatrixLoader />}
+            {runMutation.isPending ? 'Solving…' : 'Solve'}
+          </Button>
+        </StickyActionBar>
+      )}
     </form>
     {missingData.dialog}
     </>
@@ -766,7 +788,8 @@ function RunResults({ run }: { run: OptimizationRun }) {
           description="Translate the target weights into whole-share orders at the latest stored prices, after costs." />
       )}
 
-      {/* Every result is visible at once (no tabs); the same section order as ML Optimization. */}
+      {/* Results are sections, never tabs; the same order as ML Optimization. The allocation is open, the analyses behind it are
+          folded with a one-line summary and listed in the jump bar (AMIR-68). */}
       {ok && (
         <ResultSection title="Allocation">
           <Card>
@@ -777,7 +800,8 @@ function RunResults({ run }: { run: OptimizationRun }) {
           <AllocationTable rows={run.allocation} currency={run.currency} />
           <ChartCard title="Weight by sector" description="Sum of the optimized weights per sector (cash excluded)"
             table={{ columns: ['Sector', 'Weight'], rows: sectors.map((x) => [x.sector, pct(x.weight, 1)]) }}>
-            <GroupedBarChart categories={sectors.map((x) => x.sector)} series={[{ name: 'Weight', color: 'var(--series-1)', values: sectors.map((x) => x.weight) }]} format={(v) => pct(v, 0)} legend={false} />
+            {/* Horizontal bars, so long sector names stay readable (AMIR-68). */}
+            <SignedBarChart items={sectors.map((x) => ({ name: x.sector, value: x.weight }))} format={(v) => pct(v, 1)} signed={false} labelWidth={164} />
           </ChartCard>
           {run.currencyExposure && run.currencyExposure.length > 1 && (
             <Card>
@@ -794,7 +818,7 @@ function RunResults({ run }: { run: OptimizationRun }) {
       )}
 
       {a.frontier.length > 0 && (
-        <ResultSection title="Efficient frontier">
+        <ResultSection title="Efficient frontier" collapsible summary={`${a.frontier.length} portfolios · annualized`}>
           <ChartCard
             title="Efficient frontier"
             description={`Minimum-variance portfolios for ${a.frontier.length} target returns under the same constraints · annualized, ${date(run.periodStart)} – ${date(run.periodEnd)}`}
@@ -813,7 +837,7 @@ function RunResults({ run }: { run: OptimizationRun }) {
       )}
 
       {a.correlationSymbols.length > 0 && (
-        <ResultSection title="Correlation">
+        <ResultSection title="Correlation" collapsible summary={`${a.correlationSymbols.length} × ${a.correlationSymbols.length} daily returns`}>
           <ChartCard title="Correlation of daily returns" description={`Estimation window ${date(run.periodStart)} – ${date(run.periodEnd)}`}
             table={{ columns: ['', ...a.correlationSymbols], rows: a.correlation.map((r, i) => [a.correlationSymbols[i], ...r.map((v) => v.toFixed(3))]) }}>
             <CorrelationHeatmap symbols={a.correlationSymbols} matrix={a.correlation} />
@@ -822,7 +846,7 @@ function RunResults({ run }: { run: OptimizationRun }) {
       )}
 
       {ok && (
-        <ResultSection title="Risk contribution">
+        <ResultSection title="Risk contribution" collapsible summary={`${allocation.length} holding${allocation.length === 1 ? '' : 's'}`}>
           <ChartCard
             title="Weight vs. contribution to volatility"
             description="Share of portfolio variance attributable to each holding: wᵢ(Σw)ᵢ / wᵀΣw"
@@ -838,7 +862,7 @@ function RunResults({ run }: { run: OptimizationRun }) {
       )}
 
       {a.references.length > 0 && (
-        <ResultSection title="Comparison with reference portfolios">
+        <ResultSection title="Comparison with reference portfolios" collapsible summary="in-sample – not a backtest">
           {a.inSample && (
             <ChartCard
               title="In-sample cumulative return"

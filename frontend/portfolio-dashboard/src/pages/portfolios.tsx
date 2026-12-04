@@ -13,7 +13,7 @@ import { errorMessage } from '@/lib/api'
 import { date, dateTime, money, relativeTime } from '@/lib/format'
 import { portfolioPath } from '@/lib/portfolio-context'
 import { useArchivePortfolio, useDeletePortfolio, useFxInfo, usePilotHome, usePortfolioOverview, useRefreshPortfolioQuotes } from '@/lib/queries'
-import { pilotPath } from '@/lib/navigation'
+import { crossPortfolioPages, pilotPath } from '@/lib/navigation'
 import type { PortfolioSummary } from '@/lib/types'
 import { CurrencySelect } from '@/components/currency'
 import { venues } from '@/lib/markets'
@@ -89,10 +89,30 @@ export function PortfoliosPage() {
           </section>
 
           {archived.length > 0 && <ArchivedList items={archived} />}
+          <AcrossPortfolios />
         </>
       )}
       {data && <CurrencyConverterCard base={ccy} className="mt-8" />}
     </>
+  )
+}
+
+/**
+ * The lists that span every portfolio (all runs, backtests and comparisons). Inside a portfolio the same names are its
+ * tabs; across portfolios they are reached from here, not from the sidebar (D-74).
+ */
+function AcrossPortfolios() {
+  return (
+    <section aria-label="Across all portfolios" className="mt-8 space-y-2">
+      <h2 className="text-sm font-medium">Across all portfolios</h2>
+      <ul className="flex flex-wrap gap-2">
+        {crossPortfolioPages.map((e) => (
+          <li key={e.to}>
+            <Button size="sm" variant="outline" render={<Link to={e.to} />} title={e.hint} aria-description={e.hint}>Open {e.label}</Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

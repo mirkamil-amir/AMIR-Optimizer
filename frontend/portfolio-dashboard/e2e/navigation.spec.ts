@@ -58,31 +58,48 @@ test.describe('as administrator', () => {
     await expect(page.getByRole('button', { name: 'Last page' })).toBeVisible()
     await expect(page.getByRole('combobox', { name: 'Rows per page' })).toBeVisible()
 
-    // Optimizer opens its overview; its sections live in the sidebar and keep Optimizer active.
+    // View opens Lens. The sidebar holds Lens, Forge and the portfolios (D-74); the lists across portfolios open from Lens,
+    // a portfolio's sections are its tabs. All of them keep View active.
     await primary(page).getByRole('link', { name: 'View' }).click()
     await expect(page).toHaveURL(/\/$/)
+    await optimizer(page).getByRole('link', { name: 'Forge', exact: true }).click()
+    await expect(page).toHaveURL(/\/stocks$/)
+    await expect(page.getByRole('heading', { name: 'New portfolio', exact: true }).first()).toBeVisible()
+    await expect(optimizer(page).getByRole('link', { name: 'Forge', exact: true })).toHaveAttribute('aria-current', 'page')
     for (const [name, heading, url] of [
-      ['Forge', 'New portfolio', /\/stocks$/],
-      ['Rewind', 'Backtesting', /\/backtest$/],
-      ['Trace', 'History', /\/history$/],
-      ['Pattern', 'ML Optimization', /\/portfolios\/[0-9a-f-]{36}\/ml-optimize$/],
-      ['Arena', 'Comparison', /\/strategy-comparison$/],
+      ['Open Rewind', 'Backtesting', /\/backtest$/],
+      ['Open Trace', 'History', /\/history$/],
     ] as const) {
-      await optimizer(page).getByRole('link', { name, exact: true }).click()
+      await optimizer(page).getByRole('link', { name: 'Lens', exact: true }).click()
+      await page.getByRole('link', { name, exact: true }).click()
       await expect(page).toHaveURL(url)
       await expect(page.getByRole('heading', { name: heading, exact: true }).first()).toBeVisible()
-      await expect(optimizer(page).getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page')
+      await expect(optimizer(page).getByRole('link', { name: 'Lens', exact: true })).toHaveAttribute('aria-current', 'page')
       await expect(primary(page).getByRole('link', { name: 'View' })).toHaveAttribute('aria-current', 'true')
     }
+    // A portfolio from the sidebar, then its Pattern tab: the portfolio is marked, Lens is not.
+    const portfolios = page.getByRole('navigation', { name: 'Your portfolios' }).first()
+    await portfolios.getByRole('link').first().click()
+    await page.getByRole('navigation', { name: 'Portfolio sections' }).getByRole('link', { name: 'Pattern', exact: true }).click()
+    await expect(page).toHaveURL(/\/portfolios\/[0-9a-f-]{36}\/ml-optimize$/)
+    await expect(portfolios.locator('[aria-current="page"]')).toHaveCount(1)
+    await expect(optimizer(page).locator('[aria-current]')).toHaveCount(0)
+    await optimizer(page).getByRole('link', { name: 'Lens', exact: true }).click()
+    await page.getByRole('link', { name: 'Open Arena', exact: true }).click()
+    await expect(page).toHaveURL(/\/strategy-comparison$/)
+    await expect(page.getByRole('heading', { name: 'Comparison', exact: true }).first()).toBeVisible()
 
-    // Selecting Optimizer inside the workspace keeps the open section.
+    // Selecting View inside the workspace keeps the open page.
     await primary(page).getByRole('link', { name: 'View' }).click()
     await expect(page).toHaveURL(/\/strategy-comparison$/)
 
     // Back and forward follow the history; the active items follow the URL.
     await page.goBack()
+    await expect(page).toHaveURL(/\/$/)
+    await page.goBack()
     await expect(page).toHaveURL(/\/ml-optimize$/)
-    await expect(optimizer(page).getByRole('link', { name: 'Pattern', exact: true })).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('navigation', { name: 'Portfolio sections' }).getByRole('link', { name: 'Pattern', exact: true })).toHaveAttribute('aria-current', 'page')
+    await page.goForward()
     await page.goForward()
     await expect(page).toHaveURL(/\/strategy-comparison$/)
 
@@ -125,8 +142,8 @@ test.describe('as administrator', () => {
         await expect(optimizer(page)).toBeHidden()
         await page.getByRole('button', { name: 'Open Matrix and administration menu' }).click()
         const sheet = page.getByRole('dialog')
-        await sheet.getByRole('link', { name: 'Arena', exact: true }).click()
-        await expect(page).toHaveURL(/\/strategy-comparison$/)
+        await sheet.getByRole('link', { name: 'Forge', exact: true }).click()
+        await expect(page).toHaveURL(/\/stocks$/)
         await expect(sheet).toBeHidden()
       } else {
         await expect(optimizer(page)).toBeVisible()

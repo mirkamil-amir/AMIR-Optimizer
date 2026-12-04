@@ -91,7 +91,9 @@ export function OverviewPage() {
       {holdings.error && <ErrorState error={holdings.error} onRetry={() => holdings.refetch()} />}
       {perf.error && <ErrorState error={perf.error} />}
 
-      {/* Key figures as one story: what the portfolio is worth → what it has earned → how risky today's holdings are. */}
+      {/* Summary first (AMIR-68): what the portfolio is worth → what it has earned → its path and allocation. Today's risk,
+          the recorded history and older allocations follow as folded sections, listed in the jump bar. */}
+      <ResultSection title="Summary" titleHidden>
       <div className="space-y-5">
         <MetricGroup title="Value" columns={5}
           period={portfolio && (portfolio.valuationDate ? `Valued at stored prices of ${date(portfolio.valuationDate)}`
@@ -180,24 +182,8 @@ export function OverviewPage() {
             </CardContent>
           </Card>
         </div>
-
-        <MetricGroup title="Risk" period={risk.data ? `${date(risk.data.from)} – ${date(risk.data.to)} · ${risk.data.observations} days` : undefined}
-          hint={<>Ex-ante: today's weights applied to past daily returns (historical simulation). {risk.data?.methodology}</>}>
-          <MetricCard label="Volatility (ex-ante)" loading={risk.isLoading} value={<MetricValue metric={risk.data?.annualizedVolatility} format={(v) => pct(v)} />}
-            hint="Annualized standard deviation of daily returns of the current weights applied to the last 252 trading days (historical simulation)." />
-          <MetricCard label="Sharpe ratio (ex-ante)" loading={risk.isLoading} value={<MetricValue metric={risk.data?.sharpeRatio} format={(v) => num(v)} />}
-            hint="(Annualized mean daily return − risk-free rate) / annualized volatility of the current weights over the trailing window." />
-          <MetricCard label="Max drawdown (ex-ante)" loading={risk.isLoading} value={<MetricValue metric={risk.data?.maxDrawdown} format={(v) => pct(v)} />}
-            hint="Largest peak-to-trough decline of the current weights over the trailing window." />
-          <MetricCard label="Beta vs benchmark" loading={risk.isLoading} value={<MetricValue metric={risk.data?.beta} format={(v) => num(v)} />} hint="Covariance with benchmark returns / benchmark variance." />
-          <MetricCard label={`1-day VaR ${pct(risk.data?.confidenceLevel, 0)}`} loading={risk.isLoading} value={<MetricValue metric={risk.data?.valueAtRisk} format={(v) => pct(v)} />}
-            sub={risk.data?.valueAtRisk.value != null && s?.totalValue != null ? `≈ ${money(risk.data.valueAtRisk.value * s.totalValue, ccy, { decimals: 0 })}` : undefined}
-            hint="Historical one-day loss not exceeded with the stated confidence, using the current weights on past returns." />
-          <MetricCard label={`1-day CVaR ${pct(risk.data?.confidenceLevel, 0)}`} loading={risk.isLoading} value={<MetricValue metric={risk.data?.conditionalValueAtRisk} format={(v) => pct(v)} />} hint="Expected shortfall: average loss on the days beyond the VaR threshold." />
-          <MetricCard label="Tracking error" loading={risk.isLoading} value={<MetricValue metric={risk.data?.trackingError} format={(v) => pct(v)} />} hint="Annualized volatility of the return difference to the benchmark." />
-          <MetricCard label="Information ratio" loading={risk.isLoading} value={<MetricValue metric={risk.data?.informationRatio} format={(v) => num(v)} />} hint="Annualized active return / tracking error." />
-        </MetricGroup>
       </div>
+      </ResultSection>
 
       {s?.totalValue === null && <div className="mt-5"><ValuationProblems problems={s?.valuationProblems} /></div>}
 
@@ -220,7 +206,50 @@ export function OverviewPage() {
       {hasHoldings && <div className="mt-8"><PortfolioNewsSection portfolioId={id} /></div>}
 
       <div className="mt-8 space-y-8">
-        <ResultSection title="Performance history" hint="Recorded value, drawdown and monthly returns of this portfolio for the date range above. Not a backtest.">
+        <ResultSection title="Risk" collapsible
+          summary={risk.data?.annualizedVolatility.value != null ? `volatility ${pct(risk.data.annualizedVolatility.value)} · beta ${num(risk.data.beta.value)}` : undefined}
+          hint={<>Ex-ante: today's weights applied to past daily returns (historical simulation), which holdings drive that risk and how they move together. {risk.data?.methodology}</>}>
+        <MetricGroup title="Risk figures" period={risk.data ? `${date(risk.data.from)} – ${date(risk.data.to)} · ${risk.data.observations} days` : undefined}
+          hint={<>Ex-ante: today's weights applied to past daily returns (historical simulation). {risk.data?.methodology}</>}>
+          <MetricCard label="Volatility (ex-ante)" loading={risk.isLoading} value={<MetricValue metric={risk.data?.annualizedVolatility} format={(v) => pct(v)} />}
+            hint="Annualized standard deviation of daily returns of the current weights applied to the last 252 trading days (historical simulation)." />
+          <MetricCard label="Sharpe ratio (ex-ante)" loading={risk.isLoading} value={<MetricValue metric={risk.data?.sharpeRatio} format={(v) => num(v)} />}
+            hint="(Annualized mean daily return − risk-free rate) / annualized volatility of the current weights over the trailing window." />
+          <MetricCard label="Max drawdown (ex-ante)" loading={risk.isLoading} value={<MetricValue metric={risk.data?.maxDrawdown} format={(v) => pct(v)} />}
+            hint="Largest peak-to-trough decline of the current weights over the trailing window." />
+          <MetricCard label="Beta vs benchmark" loading={risk.isLoading} value={<MetricValue metric={risk.data?.beta} format={(v) => num(v)} />} hint="Covariance with benchmark returns / benchmark variance." />
+          <MetricCard label={`1-day VaR ${pct(risk.data?.confidenceLevel, 0)}`} loading={risk.isLoading} value={<MetricValue metric={risk.data?.valueAtRisk} format={(v) => pct(v)} />}
+            sub={risk.data?.valueAtRisk.value != null && s?.totalValue != null ? `≈ ${money(risk.data.valueAtRisk.value * s.totalValue, ccy, { decimals: 0 })}` : undefined}
+            hint="Historical one-day loss not exceeded with the stated confidence, using the current weights on past returns." />
+          <MetricCard label={`1-day CVaR ${pct(risk.data?.confidenceLevel, 0)}`} loading={risk.isLoading} value={<MetricValue metric={risk.data?.conditionalValueAtRisk} format={(v) => pct(v)} />} hint="Expected shortfall: average loss on the days beyond the VaR threshold." />
+          <MetricCard label="Tracking error" loading={risk.isLoading} value={<MetricValue metric={risk.data?.trackingError} format={(v) => pct(v)} />} hint="Annualized volatility of the return difference to the benchmark." />
+          <MetricCard label="Information ratio" loading={risk.isLoading} value={<MetricValue metric={risk.data?.informationRatio} format={(v) => num(v)} />} hint="Annualized active return / tracking error." />
+        </MetricGroup>
+          {risk.isLoading ? <LoadingBlock /> : risk.data && (
+            <>
+              {risk.data.contributions.length === 0 && <p className="text-sm text-muted-foreground">Appears once the portfolio holds positions.</p>}
+              {risk.data.contributions.length > 0 && (
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <ChartCard title="Risk contribution by holding" description="Weight vs share of portfolio variance"
+                    legend={[{ name: 'Weight', color: 'var(--series-1)' }, { name: 'Risk contribution', color: 'var(--series-2)' }]}
+                    table={{ columns: ['Symbol', 'Weight', 'Risk contribution', 'Volatility'], rows: risk.data.contributions.map((c) => [c.symbol, pct(c.weight), pct(c.riskContribution), pct(c.volatility)]) }}>
+                    <RiskContributionChart items={risk.data.contributions.map((c) => ({ symbol: c.symbol, weight: c.weight, risk: c.riskContribution }))} />
+                  </ChartCard>
+                  {/* A correlation needs two holdings; one alone would be a single 1.00 cell. */}
+                  {risk.data.correlationSymbols.length > 1 && (
+                    <ChartCard title="Correlation of current holdings" description={`Daily returns, ${date(risk.data.from)} – ${date(risk.data.to)}`}>
+                      <CorrelationHeatmap symbols={risk.data.correlationSymbols} matrix={risk.data.correlation} />
+                    </ChartCard>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </ResultSection>
+
+        <ResultSection title="Performance history" collapsible
+          summary={hasSeries ? `${date(p!.from)} – ${date(p!.to)} · value, drawdown, monthly returns` : undefined}
+          hint="Recorded value, drawdown and monthly returns of this portfolio for the date range above. Not a backtest.">
           {perf.isLoading ? <LoadingBlock height="h-64" /> : !hasSeries ? (
             <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
               Charts of value, drawdown and monthly returns appear once the portfolio has at least two daily closes after its first simulated execution.
@@ -250,30 +279,9 @@ export function OverviewPage() {
           )}
         </ResultSection>
 
-        <ResultSection title="Risk breakdown" hint="Which holdings drive the ex-ante risk above, and how they move together.">
-          {risk.isLoading ? <LoadingBlock /> : risk.data && (
-            <>
-              {risk.data.contributions.length === 0 && <p className="text-sm text-muted-foreground">Appears once the portfolio holds positions.</p>}
-              {risk.data.contributions.length > 0 && (
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <ChartCard title="Risk contribution by holding" description="Weight vs share of portfolio variance"
-                    legend={[{ name: 'Weight', color: 'var(--series-1)' }, { name: 'Risk contribution', color: 'var(--series-2)' }]}
-                    table={{ columns: ['Symbol', 'Weight', 'Risk contribution', 'Volatility'], rows: risk.data.contributions.map((c) => [c.symbol, pct(c.weight), pct(c.riskContribution), pct(c.volatility)]) }}>
-                    <RiskContributionChart items={risk.data.contributions.map((c) => ({ symbol: c.symbol, weight: c.weight, risk: c.riskContribution }))} />
-                  </ChartCard>
-                  {/* A correlation needs two holdings; one alone would be a single 1.00 cell. */}
-                  {risk.data.correlationSymbols.length > 1 && (
-                    <ChartCard title="Correlation of current holdings" description={`Daily returns, ${date(risk.data.from)} – ${date(risk.data.to)}`}>
-                      <CorrelationHeatmap symbols={risk.data.correlationSymbols} matrix={risk.data.correlation} />
-                    </ChartCard>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-        </ResultSection>
-
-        <ResultSection title="Allocation over time" hint="Weights recorded at each confirmed execution; the current allocation is shown next to Portfolio vs benchmark.">
+        <ResultSection title="Allocation over time" collapsible
+          summary={weightHistory.length > 0 ? `${weightHistory.length} recorded execution${weightHistory.length === 1 ? '' : 's'}` : undefined}
+          hint="Weights recorded at each confirmed execution; the current allocation is shown next to Portfolio vs benchmark.">
           <Card>
             <CardHeader><CardTitle className="text-sm">Historical asset weights</CardTitle></CardHeader>
             <CardContent>
@@ -285,7 +293,9 @@ export function OverviewPage() {
         </ResultSection>
       </div>
 
-      <div className="mt-8 grid gap-4 lg:grid-cols-3">
+      <div className="mt-8">
+      <ResultSection title="Activity" hint="The latest optimization runs and simulated transactions of this portfolio, and how fresh the stored prices are.">
+      <div className="grid gap-4 lg:grid-cols-3">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-sm">Recent optimization runs</CardTitle>
@@ -362,11 +372,13 @@ export function OverviewPage() {
           </CardContent>
         </Card>
       </div>
+      </ResultSection>
+      </div>
 
-      {/* All data notes of the page in one place, at the end. */}
+      {/* All data notes of the page in one place, at the end; folded with their count (a note, not an action – AMIR-68). */}
       <div className="mt-8 space-y-3">
         {s?.totalValue !== null && <ValuationProblems problems={s?.valuationProblems} />}
-        <Warnings items={[...new Set([...(s?.warnings.filter((w) => !s.valuationProblems?.includes(w) && !w.startsWith('Reporting view')) ?? []), ...(p?.warnings ?? []), ...(risk.data?.warnings ?? [])])]} />
+        <Warnings collapsible items={[...new Set([...(s?.warnings.filter((w) => !s.valuationProblems?.includes(w) && !w.startsWith('Reporting view')) ?? []), ...(p?.warnings ?? []), ...(risk.data?.warnings ?? [])])]} />
       </div>
     </>
   )
