@@ -49,7 +49,7 @@ public sealed class RealityCheckService(
 
     public async Task<RealityCheckDto> GetAsync(Guid runId, CancellationToken ct)
     {
-        var run = await optimizations.LoadRunAsync(runId, ct); // owner check
+        var run = await optimizations.LoadRunAsync(runId, ct, includeUnsaved: true); // owner check; read-only, so unsaved runs too (D-80)
         return await AnalyzeAsync(run, ct);
     }
 

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { acceptDownloadIfAsked, admin, approve, register, requireAdminCredentials, signIn, signOut, strongPassword, uniqueEmail } from './helpers'
+import { validateAndSolve, admin, approve, register, requireAdminCredentials, signIn, signOut, strongPassword, uniqueEmail } from './helpers'
 
 // Matrix Pilot on the e2e stack (docs/matrix-pilot.md). The stack runs the pilot with the deterministic test script
 // (MATRIX_PILOT_PROVIDER=Mock – labelled as a test model, not an AI) and no scheduler; everything else is the production
@@ -40,14 +40,16 @@ test('Matrix Pilot: set up, confirm, decide, book, inspect, kill switch, live re
 
   // Make sure the universe has stored history (the stack downloads simulated prices on request).
   await page.getByRole('navigation', { name: 'Portfolio sections' }).getByRole('link', { name: 'Solver', exact: true }).click()
-  await page.getByRole('button', { name: 'Solve', exact: true }).click()
-  await acceptDownloadIfAsked(page)
+  // Minimum variance: with simulated prices Maximum Sharpe can be undefined, and Validate stops it (D-76).
+  await page.getByRole('combobox', { name: 'Optimization method' }).click()
+  await page.getByRole('option', { name: 'Minimum variance' }).click()
+  await validateAndSolve(page)
   await expect(page.getByText('What your result means')).toBeVisible({ timeout: 60_000 })
 
   // Pilot is a tab of the portfolio in View, right after Pattern (D-67) – not in the top bar any more. It opens on
   // Performance; this portfolio has no pilot yet.
   const tabs = page.getByRole('navigation', { name: 'Portfolio sections' })
-  await expect(tabs.getByRole('link')).toHaveText(['Core', 'Solver', 'Pattern', 'Pilot', 'Trace', 'Rewind', 'Arena', 'Ledger'])
+  await expect(tabs.getByRole('link')).toHaveText(['View', 'Solver', 'Pattern', 'Pilot', 'Ledger'])
   await expect(page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Pilot' })).toHaveCount(0)
   await tabs.getByRole('link', { name: 'Pilot', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/portfolios/${id}/pilot/performance$`))

@@ -40,6 +40,7 @@ public static class DependencyInjection
         services.AddScoped<PortfolioActivityService>();
         services.AddScoped<PortfolioValuationService>();
         services.AddScoped<OptimizationService>();
+        services.AddSingleton<Common.UnsavedResults>();
         services.AddScoped<TradingService>();
         services.AddScoped<PortfolioAnalyticsService>();
         services.AddScoped<RealityCheckService>();

@@ -1,6 +1,6 @@
 # Matrix Pilot – AI-managed experimental portfolio
 
-Matrix Pilot (a portfolio's **Pilot** tab in View, after Pattern) lets a language model manage one **paper** portfolio on its own:
+Matrix Pilot (a portfolio's **Pilot** tab in Core, after Pattern) lets a language model manage one **paper** portfolio on its own:
 it researches with the platform's tools, chooses holdings and weights, and decides whether to rebalance. The platform
 checks every decision against the owner's mandate, books it in the existing ledger (simulated – no real order is ever
 sent), records every step and measures the result from the day the pilot is switched on. Decision D-60 makes this the one
@@ -46,16 +46,16 @@ tool that writes data; asking for one is answered with `not_permitted` and journ
 | `MatrixPilotController` | `Api/Controllers` | `/api/v1/pilots`, `/api/v1/portfolios/{id}/pilot/...` |
 | `pages/pilot.tsx` | frontend | Pilot and its sub-sections (the Pilot tab with Performance, Decisions, Mandate, Audit – `PILOT_SECTIONS` in `lib/navigation.ts`); `PilotInArena` in the portfolio's Arena tab |
 
-**Pages** (a portfolio tab in View, after Pattern – D-67; sub-tabs "Pilot sections", left to right):
+**Pages** (a portfolio tab in Core, after Pattern – D-67; sub-tabs "Pilot sections", left to right):
 
 | Sub-tab | URL | What it shows |
 |---|---|---|
-| Performance | `/portfolios/:id/pilot/performance` (default of `…/pilot`) | a reporting-currency box (as in View's Overview), at a glance (status, live record, behaviour, fit), live record vs another portfolio, decision scorecard, what the result means |
+| Performance | `/portfolios/:id/pilot/performance` (default of `…/pilot`) | a reporting-currency box (as in the portfolio's View tab), at a glance (status, live record, behaviour, fit), live record vs another portfolio, decision scorecard, what the result means |
 | Decisions | `/portfolios/:id/pilot/decisions` | the AI decision (proposed vs held, validation, fit), the unconstrained portfolio, every step of the cycle (AI activity) and the decision timeline to pick another cycle |
 | Mandate | `/portfolios/:id/pilot/mandate` | the mandate and its versions, the model connection |
 | Audit | `/portfolios/:id/pilot/audit` | the audit trail: switch-on, kill switch, pause, resume, mandate changes, cycle outcomes |
 
-View's header names the portfolio and switches it; while the portfolio has a pilot it shows a "Matrix Pilot <STATUS>"
+The workspace header names the portfolio (the sidebar switches it, D-74); while the portfolio has a pilot it shows a "Matrix Pilot <STATUS>"
 badge on every tab, linking to the Pilot tab – the AI books trades on its own here, unlike Solver and Pattern, which
 only propose. Next to the sub-tabs sit the Matrix Pilot status and its controls (Switch on / Run decision now / Kill
 switch / Resume / Switch off), so the kill switch is always one click away; without a pilot each sub-tab offers the

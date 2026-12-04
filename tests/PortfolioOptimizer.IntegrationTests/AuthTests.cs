@@ -222,6 +222,7 @@ public sealed class AuthTests(AuthTests.Shared shared) : IClassFixture<AuthTests
         Assert.Equal(HttpStatusCode.NotFound, (await bob.DeleteAsync($"/api/v1/portfolios/{portfolio.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await bob.PostJsonAsync($"/api/v1/portfolios/{portfolio.Id}/optimization-runs", new RunOptimizationRequest())).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await bob.PostJsonAsync($"/api/v1/portfolios/{portfolio.Id}/optimization-check", new CheckOptimizationRequest())).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.PostJsonAsync($"/api/v1/portfolios/{portfolio.Id}/optimization-trial", new CheckOptimizationRequest())).StatusCode);
         var bobsList = await (await bob.GetAsync("/api/v1/portfolios")).ReadAsync<List<PortfolioSummaryDto>>();
         Assert.DoesNotContain(bobsList, p => p.Id == portfolio.Id);
         var alicesList = await (await alice.GetAsync("/api/v1/portfolios")).ReadAsync<List<PortfolioSummaryDto>>();

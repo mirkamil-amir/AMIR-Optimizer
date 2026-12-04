@@ -85,8 +85,8 @@ public sealed record BacktestResult(
 public sealed class BacktestEngine(IPortfolioOptimizer optimizer, AnalyticsConventions conventions)
 {
     public const string Strategy = "Strategy";
-    public const string BuyAndHold = "Buy & hold (initial allocation)";
-    public const string EqualWeight = "Equal weight (buy & hold)";
+    public const string BuyAndHold = "Buy & Hold";
+    public const string EqualWeight = "Equal Weight";
 
     public BacktestEngine() : this(new MeanVarianceOptimizer(), AnalyticsConventions.Default) { }
 
@@ -111,7 +111,8 @@ public sealed class BacktestEngine(IPortfolioOptimizer optimizer, AnalyticsConve
         var rule = strategyRule ?? (ctx => Signal(grid, ctx, settings));
         var strategy = PortfolioSimulator.Run(grid, signalIndices, settings.InitialCapital, settings.TransactionCostBps, rule, warnings, cancellationToken);
         var buyHold = PortfolioSimulator.Run(grid, [0], settings.InitialCapital, settings.TransactionCostBps, rule, null, cancellationToken);
-        var equalSettings = settings with { Objective = OptimizationObjective.EqualWeight };
+        // The reference holds 1/N without the mandate's rules (they would make it infeasible and leave it in cash).
+        var equalSettings = settings with { Objective = OptimizationObjective.EqualWeight, Constraints = settings.Constraints.EqualWeightReference() };
         var equal = PortfolioSimulator.Run(grid, [0], settings.InitialCapital, settings.TransactionCostBps,
             ctx => Signal(grid, ctx, equalSettings), null, cancellationToken);
 

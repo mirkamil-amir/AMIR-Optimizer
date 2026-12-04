@@ -269,8 +269,8 @@ administrator, prices kept), the line above the list each type's tracked and not
 prices ("Stocks: 1,863 tracked · 262 not tracked · ETFs: 25 tracked · 8 not tracked · 2,158 in the catalogue, 1,888 with
 prices"). Downloads show the Matrix loader with progress and the job's types ("… of 1,918 tracked instruments (1,863
 stocks, 25 ETFs, 30 indexes)" – the scheduled refresh takes every tracked instrument, indexes included, so its total is
-not the Stocks & ETFs count), the last symbol and how many downloads wait (jobs run one at a time,
-so a manual download can wait behind the scheduled refresh); exchange-rate downloads use the same panel
+not the Stocks & ETFs count), the last symbol and how many downloads wait (downloads run one at a time,
+so a manual download can wait behind the scheduled refresh; backtests, comparisons and ML runs have lanes of their own and do not wait); exchange-rate downloads use the same panel
 (`MarketDataStatusDto.FxDownloadRunning`). The stock chooser's market counts are distinct instruments
 (`MarketDto.Instruments`), so "All markets" equals "All sectors"; the navigation's stale badge counts tracked
 instruments only.

@@ -494,6 +494,8 @@ export interface OptimizationRunSummary {
 }
 
 export interface OptimizationRun extends Omit<OptimizationRunSummary, 'assetCount'> {
+  /** False while unsaved (D-80): held in memory only until Save. */
+  isSaved?: boolean
   symbols: string[]
   observations: number
   dataSnapshotHash: string
@@ -728,6 +730,10 @@ export interface BacktestSummary {
   portfolioId?: string | null
   strategyKind?: OptimizationKind | null
   strategyLabel?: string | null
+  /** The backtested optimization (D-77). */
+  strategyId?: string | null
+  /** False while it belongs to an unsaved optimization (D-80). */
+  isSaved?: boolean
 }
 
 export interface Backtest extends BacktestSummary {
@@ -993,6 +999,8 @@ export type WeightingMethod = 'EqualWeight' | 'RankWeighted' | 'InverseVolatilit
 
 export interface MlExperimentRequest {
   name?: string | null
+  /** Keep the result unsaved until Save (D-80); the app always sends true. */
+  draft?: boolean
   universe: string[]
   benchmarkSymbol: string
   /** Analysis currency; stocks in other currencies are converted with dated FX rates. */
@@ -1041,6 +1049,8 @@ export interface MlCatalog {
 
 export interface MlExperimentSummary {
   id: string
+  /** False while unsaved (D-80): held in memory only until Save. */
+  isSaved?: boolean
   name: string
   status: JobStatus
   progressPercent: number
@@ -1225,6 +1235,8 @@ export interface StrategyComparisonSummary {
   id: string; name: string; status: JobStatus; progressPercent: number; progressMessage: string | null; createdAtUtc: string; completedAtUtc: string | null
   evaluationStart: string; evaluationEnd: string; optimizationRunId: string | null; mlExperimentId: string | null; usesSimulatedData: boolean
   isFair: boolean | null; error: string | null; portfolioId?: string | null; strategyLabels?: string[] | null
+  /** The compared optimizations, A then B (D-77). */
+  strategyIds?: string[] | null
 }
 
 export interface StrategyComparison {
@@ -2201,5 +2213,19 @@ export interface OptimizationCheck {
   periodEnd: string | null
   observations: number
   currency: string
+  checkedAtUtc: string
+}
+
+/** A trial optimization (D-76): the whole run on the setup, nothing stored. Mirrors `OptimizationTrialDto`. */
+export interface OptimizationTrial {
+  status: string
+  message: string | null
+  expectedReturn: number | null
+  volatility: number | null
+  sharpeRatio: number | null
+  holdings: number
+  stocks: number
+  /** Server time of the trial run; Solve's progress bar is an estimate from it. */
+  elapsedMs: number
   checkedAtUtc: string
 }

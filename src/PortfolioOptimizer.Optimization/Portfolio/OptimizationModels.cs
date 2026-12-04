@@ -72,6 +72,13 @@ public sealed record PortfolioConstraints
 
     public IReadOnlyCollection<string> ExcludedSymbols { get; init; } = [];
 
+    /// <summary>
+    /// Constraints of the equal-weight reference (F-BT-003, F-OPT): 1/N over the same universe with the same cash reserve and
+    /// exclusions, none of the mandate's rules – weight caps, holdings limits, sector and group ranges would make 1/N
+    /// infeasible and leave the reference in cash (owner, 2026-12-04: the backtest's equal-weight series showed only zeros).
+    /// </summary>
+    public PortfolioConstraints EqualWeightReference() => new() { CashReserve = CashReserve, ExcludedSymbols = ExcludedSymbols };
+
     /// <summary>Annualized target return for <see cref="OptimizationObjective.TargetReturn"/>.</summary>
     public double? TargetReturn { get; init; }
 

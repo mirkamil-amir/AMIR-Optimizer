@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  adminSection, crossPortfolioPages, navPath, optimizerSections, PILOT_SECTIONS, portfolioIdOfPath, portfolioSectionOfPath, sidebarPortfolios, pilotPath, primaryForPath, primaryNav, sidebarEntryForPath, sidebarSections,
+  adminSection, crossPortfolioPages, navPath, optimizerSections, PILOT_SECTIONS, portfolioIdOfPath, portfolioSectionOfPath, sidebarName, sidebarPortfolios, pilotPath, primaryForPath, primaryNav, sidebarEntryForPath, sidebarSections,
 } from './navigation'
 
 const sidebarPaths = (admin: boolean) => sidebarSections(admin).flatMap((s) => s.items.map((i) => i.to))
@@ -8,7 +8,7 @@ const sidebarPaths = (admin: boolean) => sidebarSections(admin).flatMap((s) => s
 describe('navigation model', () => {
   it('has exactly seven primary destinations in the required order (Pilot is a View section, D-67)', () => {
     expect(primaryNav.map((p) => p.label)).toEqual([
-      'View', 'Wire', 'Radar', 'Atlas', 'Codex', 'Lexicon', 'Settings',
+      'Core', 'Wire', 'Radar', 'Atlas', 'Codex', 'Lexicon', 'Settings',
     ])
     expect(primaryNav.map((p) => p.to)).toEqual(['/', '/news', '/watchlist', '/market-data', '/learn', '/learn/glossary', '/settings'])
   })
@@ -32,7 +32,7 @@ describe('navigation model', () => {
 
   it('gives every branded top-bar area its plain name as hint and keeps Settings plain', () => {
     expect(primaryNav.map((p) => [p.label, p.hint?.split(':')[0]])).toEqual([
-      ['View', 'Portfolio workspace'], ['Wire', 'Financial News'], ['Radar', 'Watchlist'],
+      ['Core', 'Portfolio workspace'], ['Wire', 'Financial News'], ['Radar', 'Watchlist'],
       ['Atlas', 'Market Data'], ['Codex', 'Strategy Guide'], ['Lexicon', 'Glossary'], ['Settings', undefined],
     ])
   })
@@ -109,7 +109,7 @@ describe('stock pages highlight the area they were opened from (AMIR-55)', () =>
   })
 
   it.each([
-    ['/news', 'Wire', undefined], ['/stocks', 'View', '/stocks'], ['/portfolios/p1/holdings', 'View', '/'],
+    ['/news', 'Wire', undefined], ['/stocks', 'Core', '/stocks'], ['/portfolios/p1/holdings', 'Core', '/'],
   ])('opened from %s: %s', (origin, primary, sidebar) => {
     const path = navPath('/stocks/MSFT', from(origin))
     expect(primaryForPath(path)?.label).toBe(primary)
@@ -155,5 +155,15 @@ describe('portfolios in the sidebar (D-74)', () => {
     expect(sidebarPortfolios(list, 'c', 'a', 2).shown.map((x) => x.id)).toEqual(['a', 'c'])
     // Archived portfolios that are not open are left to Lens.
     expect(sidebarPortfolios(list, undefined, undefined, 6).shown.map((x) => x.id)).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('portfolio names in the sidebar (owner, 2026-12-04)', () => {
+  it('always starts with a capital letter, the rest as stored', () => {
+    expect(sidebarName('tech growth')).toBe('Tech growth')
+    expect(sidebarName('über Fonds')).toBe('Über Fonds')
+    expect(sidebarName('  demo')).toBe('Demo')
+    expect(sidebarName('ETF mix')).toBe('ETF mix')
+    expect(sidebarName('')).toBe('')
   })
 })

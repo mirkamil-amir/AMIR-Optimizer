@@ -14,7 +14,7 @@ import { SelectionOnMap, WorldMapBackdrop } from '@/components/world-map'
 import { useAuth } from '@/lib/auth'
 import {
   adminSection, navPath, optimizerSections, portfolioIdOfPath, portfolioSectionOfPath, primaryForPath, primaryNav, sidebarEntryForPath,
-  sidebarPortfolios, type NavEntry, type NavSection,
+  sidebarName, sidebarPortfolios, type NavEntry, type NavSection,
 } from '@/lib/navigation'
 import { portfolioPath, usePortfolioContext } from '@/lib/portfolio-context'
 import { identityLabel } from '@/lib/identity'
@@ -71,7 +71,8 @@ function SidebarPortfolios({ onNavigate }: { onNavigate?: () => void }) {
   if (shown.length === 0) return null
   return (
     <nav className="flex flex-col gap-0.5" aria-label="Your portfolios">
-      <div className="px-2.5 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase" aria-hidden>Portfolios</div>
+      {/* A heading-sized label with a rule above: the list of portfolios is its own section of the sidebar (owner, 2026-12-04). */}
+      <div className="heading-display mt-1 border-t border-border/60 px-2.5 pt-3 pb-1.5 text-base font-semibold text-foreground" aria-hidden>Portfolios</div>
       {shown.map((p) => {
         const active = p.id === current
         return (
@@ -81,7 +82,7 @@ function SidebarPortfolios({ onNavigate }: { onNavigate?: () => void }) {
               'nav-zoom font-nav flex min-w-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
               active && 'bg-muted font-semibold text-foreground shadow-[inset_2px_0_0_var(--sidebar-primary)]',
             )}>
-            <span className="truncate">{p.name}</span>
+            <span className="truncate">{sidebarName(p.name)}</span>
             {p.status === 'Archived' && <span className="shrink-0 text-[10px] text-muted-foreground">archived</span>}
           </Link>
         )
@@ -110,7 +111,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   }, [])
   return (
     <div ref={ref} className="flex flex-col gap-4">
-      <nav className="flex flex-col gap-4" aria-label="View sections">
+      <nav className="flex flex-col gap-4" aria-label="Core sections">
         <SidebarGroups sections={optimizerSections} activeTo={activeTo} onNavigate={onNavigate} />
       </nav>
       <SidebarPortfolios onNavigate={onNavigate} />

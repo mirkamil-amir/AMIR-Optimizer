@@ -41,10 +41,28 @@ const contains = (text: string, query: string) => text.toLowerCase().includes(qu
 
 /**
  * Stored optimization runs. `/history`: every Math Optimization of the signed-in user across portfolios (filterable by
- * portfolio). Inside a portfolio (`/portfolios/:portfolioId/runs`): only that portfolio's Math Optimizations, followed by
- * its ML Optimizations – the page never leaves the portfolio. Each list shows the latest ten runs and scrolls for older ones.
+ * portfolio). Inside a portfolio it is the Trace sub-tab of Solver (`kind="math"`, `…/optimize/trace`: its Math
+ * Optimizations) and of Pattern (`kind="ml"`, `…/ml-optimize/trace`: its ML Optimizations), D-79 – never leaving the portfolio. Each list shows the latest ten runs and scrolls for older ones.
  */
-export function HistoryPage() {
+export function HistoryPage({ kind }: { kind?: 'math' | 'ml' } = {}) {
+  const { portfolioId } = useParams()
+  if (kind === 'ml' && portfolioId) return <MlTrace portfolioId={portfolioId} />
+  return <MathHistory withMl={!kind} />
+}
+
+/** Pattern's Trace (D-79): the ML Optimizations of this portfolio. */
+function MlTrace({ portfolioId }: { portfolioId: string }) {
+  const { portfolios } = usePortfolioContext()
+  const archived = portfolios.find((p) => p.id === portfolioId)?.status === 'Archived'
+  return (
+    <>
+      <PageHeader level={2} titleHidden title="Trace" info="Every ML Optimization of this portfolio with its stored inputs and out-of-sample test metrics." />
+      <MlRuns portfolioId={portfolioId} archived={archived} />
+    </>
+  )
+}
+
+function MathHistory({ withMl }: { withMl: boolean }) {
   const { portfolios } = usePortfolioContext()
   const { portfolioId: scoped } = useParams()
   const [toDelete, setToDelete] = useState<OptimizationRunSummary | null>(null)
@@ -112,7 +130,7 @@ export function HistoryPage() {
           description="Expected returns and volatilities are historical in-sample estimates, not forecasts."
         />
       )}
-      {scoped && <h3 className="mb-2 text-sm font-semibold">Math Optimizations</h3>}
+      {scoped && withMl && <h3 className="mb-2 text-sm font-semibold">Math Optimizations</h3>}
       <Card className="py-4">
         <CardContent className="space-y-3 px-4">
           <div className="flex flex-wrap gap-2">
@@ -139,7 +157,7 @@ export function HistoryPage() {
           )}
         </CardContent>
       </Card>
-      {scoped && <MlRuns portfolioId={scoped} archived={archived.has(scoped)} />}
+      {scoped && withMl && <MlRuns portfolioId={scoped} archived={archived.has(scoped)} />}
       <ConfirmDelete
         open={!!toDelete}
         title={toDelete ? `Delete the ${objectiveLabels[toDelete.objective] ?? toDelete.objective} run of ${dateTime(toDelete.createdAtUtc)}?` : ''}
@@ -192,7 +210,7 @@ function MlRuns({ portfolioId, archived }: { portfolioId: string; archived: bool
   ]
   return (
     <>
-      <h3 className="mt-6 mb-2 text-sm font-semibold">ML Optimizations</h3>
+      <h3 className="mt-6 mb-2 text-sm font-semibold first:mt-0">ML Optimizations</h3>
       <Card className="py-4">
         <CardContent className="space-y-3 px-4">
           <div className="flex flex-wrap gap-2">

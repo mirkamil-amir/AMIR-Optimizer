@@ -8,10 +8,10 @@
   (run ML Optimizations through the API, backtest/compare them within a portfolio, report honestly); subsystem skills
   `/quant-formulas`, `/optimization-backtesting`, `/market-data-fx`, `/ml-pipeline`, `/portfolio-accounting`,
   `/platform-architecture`, `/maintain-knowledge` (see AGENTS.md › Skills).
-- Pilot (Matrix Pilot) is a portfolio tab in View, right after Pattern (D-67; top bar "AI Probe" → "Pilot" → none; no
+- Pilot (Matrix Pilot) is a portfolio tab in Core, right after Pattern (D-67; top bar "AI Probe" → "Pilot" → none; no
   sidebar entry since D-74). The tab (`/portfolios/:id/pilot/<sub-tab>`) has sub-tabs (`PILOT_SECTIONS`, "Pilot
-  sections") **Performance** (default; reporting-currency box like View's Overview), **Decisions**, **Mandate**, **Audit**,
-  with the Matrix Pilot status and controls on the right (kill switch always reachable); View's header names the portfolio (the sidebar switches it, D-74) and shows a "Matrix Pilot <STATUS>" badge on every tab while a pilot exists. Every portfolio's pilot
+  sections") **Performance** (default; reporting-currency box like the View tab), **Decisions**, **Mandate**, **Audit**,
+  with the Matrix Pilot status and controls on the right (kill switch always reachable); the workspace header names the portfolio (the sidebar switches it, D-74) and shows a "Matrix Pilot <STATUS>" badge on every tab while a pilot exists. Every portfolio's pilot
   status is a row on its Lens card (no Pilot Status page). `/pilot`, `/pilot/<sub-tab>` open the current portfolio's
   Pilot (its own pilot first); old `/pilot/…`, `/research…` URLs redirect; the live record is also in the Arena tab (D-63).
   Matrix Pilot is the only place a model is used and decides a portfolio (D-60, docs/matrix-pilot.md); label it "AI-managed
@@ -19,13 +19,25 @@
   test-model decisions as "test script – not an AI".
 - UI names: "Math Optimization" (`/portfolios/:id/optimize`, an `OptimizationRun`) and "ML Optimization"
   (`/portfolios/:id/ml-optimize`, an `MlExperiment` linked to that portfolio) – two tabs of a portfolio with one shared
-  layout (results in `ResultSection`s, never tabs – secondary ones folded with a summary, D-74; "What your result means" last). Keep both pages alike when changing
+  layout (D-79, D-80): sub-tabs Optimizations · Arena · Trade · Trace (`OptimizerTabs`). Optimizations has a step bar (Model
+  Selection → Stock Review → Mandate → Solve / Learn → Result → Backtesting → Save; each step shows only In process, Done or
+  Waiting, and a bar under it fills from left to right), one screen per step: Model Selection (`…/optimize`, card "Model":
+  only method, covariance, lookback, risk-free rate; `?from=<run>` starts from that run), Stock Review (`?step=stocks`, the
+  equity universe), Mandate (`?step=mandate`: card "Mandate" – benchmark, costs, rebalancing, position limits, then the
+  group ranges – then Validate – check + trial run – and Next), Solve (`?step=solve`, estimated progress bar, Next), Result
+  (`…/optimize/:runId`: change figures, allocation, change bars, Next; Pattern: model check first; Learn is in process while
+  the experiment runs), Backtesting (`…/:runId/backtest`: this optimization only) and Save (`…/:runId/save`). **Nothing is
+  stored until Save (owner, 2026-12-04, D-80):** Solve/Learn send `draft: true`, the result and its backtests are held in
+  memory (`UnsavedResults`, 24 h, lost on restart); Save stores them. Arena (`…/:runId/arena`) and Trade (`…/:runId/trade`:
+  trade proposal) work on one saved optimization chosen in a picker (without an id: the latest); Trace (`…/optimize/trace`,
+  `…/ml-optimize/trace`) lists that tab's own saved runs. No earlier-mandates
+  list (removed 2026-12-04). Company names before tickers; results in `ResultSection`s, never tabs – secondary ones folded with a summary, D-74; "What your result means" last. Keep both pages alike when changing
   one. Backtesting and Comparison work on any optimization of one portfolio. Use these names in explanatory UI text, docs and
   tests; navigation uses the branded labels below (owner's choice, 2026-10-27, D-47).
-- Navigation labels (`SECTION_NAMES` in `lib/navigation.ts`, shared by sidebar and tabs): top bar View · Wire · Radar · Atlas · Codex · Lexicon · Settings; sidebar
+- Navigation labels (`SECTION_NAMES` in `lib/navigation.ts`, shared by sidebar and tabs): top bar Core · Wire · Radar · Atlas · Codex · Lexicon · Settings; sidebar
   Lens · Forge, then the user's portfolios (D-74: one navigation layer per scope – a portfolio's sections are only its tabs;
-  Trace, Rewind and Arena across portfolios open from Lens). Portfolio tabs: Core · Solver · Pattern · Pilot · Trace ·
-  Rewind · Arena · Ledger (Ledger's and Pilot's sub-tabs keep plain names). Each entry's `hint` gives the plain name (Backtesting, …) as tooltip and
+  Trace, Rewind and Arena across portfolios open from Lens). Portfolio tabs: View · Solver · Pattern · Pilot ·
+  Ledger (Backtesting, Arena, Trade and Trace belong to Solver and Pattern since D-77/D-79; Ledger's and Pilot's sub-tabs keep plain names). Each entry's `hint` gives the plain name (Backtesting, …) as tooltip and
   `aria-description`; page titles, docs and explanatory text keep the plain names. Buttons: a section's main action
   echoes its tab (Forge portfolio, Solve, Learn patterns, Rewind, Face off) and section links say "Open <tab>"; money,
   deletion, data, account and admin actions stay literal (D-47). Every tab stays under `/portfolios/:id/…` (no

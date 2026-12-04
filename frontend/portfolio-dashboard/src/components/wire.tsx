@@ -265,7 +265,7 @@ export function PortfolioNewsSection({ portfolioId }: { portfolioId: string }) {
   const choose = (h: number) => { setHours(h); setCursors([]); setAll(false) }
   const items = data ? (all ? data.items : data.items.slice(0, NEWS_PREVIEW)) : []
   return (
-    <ResultSection title="News about your holdings"
+    <ResultSection title="News"
       hint="Stories linked to the stocks this portfolio holds, and rate decisions for the currencies it holds. The weight next to each is from the current valuation; Compare shows the price movement around a story, which is not evidence that the news caused it.">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1 rounded-lg border bg-background p-0.5" role="group" aria-label="News window">

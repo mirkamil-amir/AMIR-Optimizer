@@ -24,6 +24,7 @@ public sealed class BacktestService(
     IBackgroundJobQueue queue,
     ICurrentUser currentUser,
     TimeProvider clock,
+    UnsavedResults unsaved,
     ILogger<BacktestService> logger)
 {
     public const string Methodology =
@@ -54,7 +55,7 @@ public sealed class BacktestService(
     public async Task<BacktestDto> CreateFromStrategyAsync(CreateStrategyBacktestRequest request, CancellationToken ct)
     {
         var portfolio = await portfolios.LoadAsync(request.PortfolioId, ct);
-        var snapshot = await strategies.SnapshotAsync(portfolio.Id, request.Strategy, ct);
+        var snapshot = await strategies.SnapshotAsync(portfolio.Id, request.Strategy, ct, allowUnsaved: true);
         var name = string.IsNullOrWhiteSpace(request.Name)
             ? $"{(snapshot.Kind == OptimizationKind.MachineLearning ? "ML" : "Math")}: {snapshot.Label} · {request.StartDate:yyyy}-{request.EndDate:yyyy}"
             : request.Name.Trim();
@@ -114,15 +115,23 @@ public sealed class BacktestService(
             PriceSource = settings.ActiveProvider,
             Currency = currency.Currency,
         };
-        db.Backtests.Add(run);
-        await db.SaveChangesAsync(ct);
+        // A backtest of an unsaved optimization (D-80) is held with it in memory and saved together with it.
+        var parent = request.Strategy is { } s && request.PortfolioId is { } pid ? unsaved.Get(s.SourceId, run.OwnerId) : null;
+        if (parent is not null)
+            unsaved.Put(new UnsavedResult { Id = run.Id, OwnerId = run.OwnerId, PortfolioId = parent.PortfolioId, ParentId = parent.Id, Entity = run, ExpiresAtUtc = parent.ExpiresAtUtc });
+        else
+        {
+            db.Backtests.Add(run);
+            await db.SaveChangesAsync(ct);
+        }
         await queue.EnqueueAsync(new BackgroundJob(BackgroundJobKind.Backtest, run.Id), ct);
-        return ToDto(run);
+        return ToDto(run) with { IsSaved = parent is null };
     }
 
     public async Task<BacktestDto> GetAsync(Guid id, CancellationToken ct)
     {
         var owner = currentUser.RequireUserId();
+        if (unsaved.Get(id, owner) is { } draft) return ToDto(draft.As<BacktestRun>()) with { IsSaved = false };
         var run = await db.Backtests.AsNoTracking().SingleOrDefaultAsync(b => b.Id == id && b.OwnerId == owner, ct) ?? throw new NotFoundException("Backtest", id);
         return ToDto(run);
     }
@@ -141,15 +150,29 @@ public sealed class BacktestService(
         {
             var strategy = JsonSerializer.Deserialize<CreateBacktestRequest>(b.ConfigJson, Json)?.Strategy;
             return new BacktestSummaryDto(b.Id, b.Name, b.Status, b.CreatedAtUtc, b.CompletedAtUtc, b.PriceSource, b.UsesSimulatedData, b.Error,
-                b.PortfolioId, strategy?.Kind, strategy?.Label);
+                b.PortfolioId, strategy?.Kind, strategy?.Label, strategy?.SourceId);
         }).ToList();
+        // Backtests of unsaved optimizations of this portfolio (D-80) head the first page, marked unsaved.
+        if (portfolioId is { } p && page == 1)
+        {
+            var drafts = unsaved.OfOwner(owner).Where(r => r.PortfolioId == p && r.Entity is BacktestRun).Select(r => r.As<BacktestRun>())
+                .OrderByDescending(b => b.CreatedAtUtc).Select(b =>
+                {
+                    var strategy = JsonSerializer.Deserialize<CreateBacktestRequest>(b.ConfigJson, Json)?.Strategy;
+                    return new BacktestSummaryDto(b.Id, b.Name, b.Status, b.CreatedAtUtc, b.CompletedAtUtc, b.PriceSource, b.UsesSimulatedData, b.Error,
+                        b.PortfolioId, strategy?.Kind, strategy?.Label, strategy?.SourceId, IsSaved: false);
+                }).ToList();
+            items = [.. drafts, .. items];
+            total += drafts.Count;
+        }
         return new PagedResult<BacktestSummaryDto>(items, page, pageSize, total);
     }
 
     /// <summary>Runs a queued backtest (called by the background worker).</summary>
     public async Task ExecuteAsync(Guid id, CancellationToken ct)
     {
-        var run = await db.Backtests.SingleOrDefaultAsync(b => b.Id == id, ct);
+        // An unsaved backtest (D-80) is updated in memory only; the SaveChanges calls below then write nothing for it.
+        var run = unsaved.Find(id)?.Entity as BacktestRun ?? await db.Backtests.SingleOrDefaultAsync(b => b.Id == id, ct);
         if (run is null || run.Status != JobStatus.Queued) return;
         run.Status = JobStatus.Running;
         run.StartedAtUtc = clock.GetUtcNow().UtcDateTime;

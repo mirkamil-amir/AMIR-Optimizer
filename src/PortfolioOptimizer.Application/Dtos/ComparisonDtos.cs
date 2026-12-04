@@ -105,7 +105,9 @@ public sealed record StrategyComparisonSummaryDto(
     bool? IsFair,
     string? Error,
     Guid? PortfolioId = null,
-    IReadOnlyList<string>? StrategyLabels = null);
+    IReadOnlyList<string>? StrategyLabels = null,
+    /// <summary>The compared optimizations' ids (A, B) – Solver's and Pattern's Arena step lists the comparisons of one optimization (D-77).</summary>
+    IReadOnlyList<Guid>? StrategyIds = null);
 
 /// <summary>
 /// Resolved, frozen inputs of a comparison (copied from the referenced optimizations at submission). Comparisons created

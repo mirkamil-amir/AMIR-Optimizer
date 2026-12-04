@@ -138,11 +138,11 @@ export function SelectionTray({ className, actions }: { className?: string; acti
           {actions ?? (portfolio && (
             // Both name the target, so the selection is never applied to a portfolio by accident.
             <>
-              <Button size="sm" variant="outline" render={<Link to={`/portfolios/${portfolio.id}/optimize?from=selection`} />}
+              <Button size="sm" variant="outline" render={<Link to={`/portfolios/${portfolio.id}/optimize?from=selection&step=stocks`} />}
                 title={`Use this selection as the universe in the Math Optimization of “${portfolio.name}”`}>
                 Math Optimization in “{portfolio.name}”
               </Button>
-              <Button size="sm" variant="outline" render={<Link to={`/portfolios/${portfolio.id}/ml-optimize?from=selection`} />}
+              <Button size="sm" variant="outline" render={<Link to={`/portfolios/${portfolio.id}/ml-optimize?from=selection&step=stocks`} />}
                 title={`Use this selection as the universe in the ML Optimization of “${portfolio.name}”`}>
                 ML Optimization in “{portfolio.name}”
               </Button>

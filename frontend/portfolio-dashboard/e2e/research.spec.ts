@@ -88,8 +88,8 @@ test('watchlist: a row opens the stock; previous/next step through the watchlist
   const primary = page.getByRole('navigation', { name: 'Primary' })
   const onlyRadar = async () => {
     await expect(primary.getByRole('link', { name: 'Radar' })).toHaveAttribute('aria-current', 'true')
-    await expect(primary.getByRole('link', { name: 'View' })).not.toHaveAttribute('aria-current')
-    await expect(page.getByRole('navigation', { name: 'View sections' }).first().locator('[aria-current]')).toHaveCount(0)
+    await expect(primary.getByRole('link', { name: 'Core' })).not.toHaveAttribute('aria-current')
+    await expect(page.getByRole('navigation', { name: 'Core sections' }).first().locator('[aria-current]')).toHaveCount(0)
   }
   await onlyRadar()
   const nav = page.getByRole('navigation', { name: 'Watchlist navigation' })

@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { SearchableTable, type Column } from '@/components/data-table'
-import { MetricCard } from '@/components/common'
+import { MetricCard, Notice } from '@/components/common'
 import { convertedPrice } from '@/lib/currency'
 import { ConvertedPriceCell, OriginalPriceCell } from '@/components/currency'
 import { errorMessage } from '@/lib/api'
@@ -87,11 +87,12 @@ export function TradeProposalView({ proposal, currency, allowExecute = true }: {
 
   const columns: Column<ProposalLine>[] = [
     {
-      key: 'symbol', header: 'Symbol', sortValue: (l) => l.symbol,
+      // Company name first and bold, the ticker under it (owner, 2026-12-04, D-77).
+      key: 'symbol', header: 'Company', sortValue: (l) => l.companyName ?? l.symbol,
       cell: (l) => (
         <div>
-          <div className="font-medium">{l.symbol}</div>
-          <div className="max-w-40 truncate text-xs text-muted-foreground">{l.companyName}</div>
+          <div className="max-w-48 truncate font-semibold">{l.companyName ?? l.symbol}</div>
+          <div className="text-xs text-muted-foreground">{l.symbol}</div>
         </div>
       ),
     },
@@ -162,7 +163,14 @@ export function TradeProposalView({ proposal, currency, allowExecute = true }: {
         </ul>
       )}
 
-      {allowExecute && proposal.status === 'Pending' && (
+      {/* No order to place: say why instead of a disabled button (owner, 2026-12-04: "Review & execute is not working"). */}
+      {allowExecute && proposal.status === 'Pending' && trades.length === 0 && (
+        <Notice level="note" title="Nothing to trade">
+          The holdings already match this optimization{proposal.lines.some((l) => l.action === 'NoPrice') ? ', apart from stocks without a stored price,' : ''} –
+          every difference is within the drift threshold or smaller than one share{proposal.allowFractionalShares ? ' unit' : ''}. Nothing needs to be executed.
+        </Notice>
+      )}
+      {allowExecute && proposal.status === 'Pending' && trades.length > 0 && (
         <div className="flex flex-col gap-3 rounded-lg border bg-muted/40 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-2 text-sm">
             <span>This is a <strong>proposal</strong>. Nothing has been bought. Executing creates <strong>simulated</strong> orders in the paper portfolio at the latest stored prices – no real orders are sent.</span>
@@ -187,7 +195,7 @@ export function TradeProposalView({ proposal, currency, allowExecute = true }: {
                 {trades.map((l) => (
                   <tr key={l.symbol} className="border-b last:border-0">
                     <td className="px-3 py-1.5"><Badge variant="outline" className={actionStyle[l.action]}>{l.action}</Badge></td>
-                    <td className="px-3 py-1.5 font-medium">{l.symbol}</td>
+                    <td className="px-3 py-1.5"><span className="font-semibold">{l.companyName ?? l.symbol}</span> <span className="text-xs text-muted-foreground">{l.symbol}</span></td>
                     <td className="px-3 py-1.5 text-right">{qty(l.orderQuantity)} × {money(l.price, l.currency || currency)}{l.fxRate !== null && l.fxRate !== 1 && <> × {l.fxRate.toPrecision(5)}</>}</td>
                     <td className="px-3 py-1.5 text-right">{money(l.estimatedTradeValue, currency)}</td>
                   </tr>
@@ -217,6 +225,6 @@ export function TradeProposalView({ proposal, currency, allowExecute = true }: {
 function ProposalLines({ lines, columns }: { lines: ProposalLine[]; columns: Column<ProposalLine>[] }) {
   return (
     <SearchableTable label="positions" caption="Proposed trades" rows={lines} columns={columns} rowKey={(l) => l.symbol} dense maxRows={10} fullScreen="Proposed trades"
-      placeholder="Search symbol or company" matches={(l, q) => l.symbol.toLowerCase().includes(q) || (l.companyName ?? '').toLowerCase().includes(q)} />
+      placeholder="Search company or symbol" matches={(l, q) => l.symbol.toLowerCase().includes(q) || (l.companyName ?? '').toLowerCase().includes(q)} />
   )
 }

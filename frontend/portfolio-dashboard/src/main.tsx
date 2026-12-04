@@ -10,6 +10,7 @@ import { RequireAdministrator, RequireApprovedUser } from '@/components/route-gu
 import { ApiError } from '@/lib/api'
 import { AuthProvider } from '@/lib/auth'
 import { SelectionProvider } from '@/lib/selection'
+import { installStaleBundleReload } from '@/lib/stale-bundle'
 import { ThemeProvider } from '@/lib/theme'
 import './index.css'
 
@@ -84,9 +85,24 @@ const router = createBrowserRouter([
               // The stock list of New portfolio without the creation form, to choose an optimization's universe.
               { path: 'optimize/stocks', element: <ChooseStocksPage section="optimize" /> },
               { path: 'ml-optimize/stocks', element: <ChooseStocksPage section="ml-optimize" /> },
+              // Solver's sub-tabs (D-79): Arena and Trade open the latest successful optimization, Trace its runs.
+              { path: 'optimize/arena', element: <OptimizePage stage="arena" /> },
+              { path: 'optimize/trade', element: <OptimizePage stage="trade" /> },
+              { path: 'optimize/trace', element: <OptimizePage stage="trace" /> },
               { path: 'optimize/:runId', element: <OptimizePage /> },
+              { path: 'optimize/:runId/backtest', element: <OptimizePage stage="backtest" /> },
+              { path: 'optimize/:runId/save', element: <OptimizePage stage="save" /> },
+              { path: 'optimize/:runId/arena', element: <OptimizePage stage="arena" /> },
+              { path: 'optimize/:runId/trade', element: <OptimizePage stage="trade" /> },
               { path: 'ml-optimize', element: <MlOptimizePage /> },
+              { path: 'ml-optimize/arena', element: <MlOptimizePage stage="arena" /> },
+              { path: 'ml-optimize/trade', element: <MlOptimizePage stage="trade" /> },
+              { path: 'ml-optimize/trace', element: <MlOptimizePage stage="trace" /> },
               { path: 'ml-optimize/:experimentId', element: <MlOptimizePage /> },
+              { path: 'ml-optimize/:experimentId/backtest', element: <MlOptimizePage stage="backtest" /> },
+              { path: 'ml-optimize/:experimentId/save', element: <MlOptimizePage stage="save" /> },
+              { path: 'ml-optimize/:experimentId/arena', element: <MlOptimizePage stage="arena" /> },
+              { path: 'ml-optimize/:experimentId/trade', element: <MlOptimizePage stage="trade" /> },
               // Matrix Pilot of this portfolio (D-67): Performance, Decisions, Mandate and Audit as sub-tabs.
               { path: 'pilot', element: <Navigate to="performance" replace /> },
               { path: 'pilot/performance', element: <PilotPortfolioPage section="performance" key="performance" /> },
@@ -94,7 +110,8 @@ const router = createBrowserRouter([
               { path: 'pilot/mandate', element: <PilotPortfolioPage section="mandate" key="mandate" /> },
               { path: 'pilot/audit', element: <PilotPortfolioPage section="audit" key="audit" /> },
               { path: 'transactions', element: <TradesPage /> },
-              { path: 'runs', element: <HistoryPage /> },
+              // Trace moved under Solver and Pattern (D-79).
+              { path: 'runs', element: <Navigate to="../optimize/trace" relative="path" replace /> },
               { path: 'backtest', element: <BacktestPage /> },
               { path: 'backtest/:backtestId', element: <BacktestPage /> },
               { path: 'comparison', element: <StrategyComparisonPage /> },
@@ -161,6 +178,8 @@ const router = createBrowserRouter([
   },
 ])
 
+installStaleBundleReload()
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ThemeProvider>
@@ -174,7 +193,9 @@ createRoot(document.getElementById('root')!).render(
           </IntroGate>
         </AuthProvider>
       </TooltipProvider>
-      <Toaster richColors position="bottom-right" />
+      {/* Bottom left: the actions of a page (Next, Save, Review & execute) are on the right, and a toast pauses while the
+          pointer is over it – at the bottom right it hid Next (2026-12-04). */}
+      <Toaster richColors position="bottom-left" />
     </QueryClientProvider>
     </ThemeProvider>
   </StrictMode>,

@@ -35,7 +35,7 @@ function renderAt(path: string) {
 }
 
 const primary = () => screen.getByRole('navigation', { name: 'Primary' })
-const optimizerNav = () => screen.getAllByRole('navigation', { name: 'View sections' })[0]
+const optimizerNav = () => screen.getAllByRole('navigation', { name: 'Core sections' })[0]
 const link = (nav: HTMLElement, name: string) => within(nav).getByRole('link', { name })
 
 describe('application shell navigation', () => {
@@ -46,15 +46,15 @@ describe('application shell navigation', () => {
   it('shows the seven primary destinations in order and marks the current one', () => {
     renderAt('/')
     expect(within(primary()).getAllByRole('link').map((a) => a.textContent)).toEqual(
-      ['View', 'Wire', 'Radar', 'Atlas', 'Codex', 'Lexicon', 'Settings'],
+      ['Core', 'Wire', 'Radar', 'Atlas', 'Codex', 'Lexicon', 'Settings'],
     )
-    expect(link(primary(), 'View')).toHaveAttribute('aria-current', 'page')
+    expect(link(primary(), 'Core')).toHaveAttribute('aria-current', 'page')
     expect(link(optimizerNav(), 'Lens')).toHaveAttribute('aria-current', 'page')
   })
 
   it('marks Optimizer as the area of a child section and highlights that section', () => {
     renderAt('/stocks/AAPL')
-    expect(link(primary(), 'View')).toHaveAttribute('aria-current', 'true')
+    expect(link(primary(), 'Core')).toHaveAttribute('aria-current', 'true')
     expect(link(optimizerNav(), 'Forge')).toHaveAttribute('aria-current', 'page')
     expect(link(primary(), 'Radar')).not.toHaveAttribute('aria-current')
   })
@@ -65,21 +65,21 @@ describe('application shell navigation', () => {
       await userEvent.click(link(primary(), name))
       expect(screen.getByText(`page ${path}`)).toBeInTheDocument()
       expect(link(primary(), name)).toHaveAttribute('aria-current', 'page')
-      expect(link(primary(), 'View')).not.toHaveAttribute('aria-current')
+      expect(link(primary(), 'Core')).not.toHaveAttribute('aria-current')
       expect(within(optimizerNav()).queryByRole('link', { current: 'page' })).toBeNull()
     }
-    await userEvent.click(link(primary(), 'View'))
+    await userEvent.click(link(primary(), 'Core'))
     expect(screen.getByText('page /')).toBeInTheDocument()
 
     await act(() => router.navigate(-1))
     expect(link(primary(), 'Settings')).toHaveAttribute('aria-current', 'page')
     await act(() => router.navigate(1))
-    expect(link(primary(), 'View')).toHaveAttribute('aria-current', 'page')
+    expect(link(primary(), 'Core')).toHaveAttribute('aria-current', 'page')
   })
 
   it('keeps the open Optimizer section when Optimizer is selected again', async () => {
     const router = renderAt('/backtest')
-    await userEvent.click(link(primary(), 'View'))
+    await userEvent.click(link(primary(), 'Core'))
     expect(router.state.location.pathname).toBe('/backtest')
     expect(screen.getByText('page /backtest')).toBeInTheDocument()
   })
@@ -140,7 +140,7 @@ describe('a stock page highlights the area it was opened from (AMIR-55)', () => 
     expect(router.state.location.pathname).toBe('/stocks/ALV.DE')
     const check = () => {
       expect(link(primary(), 'Radar')).toHaveAttribute('aria-current', 'true')
-      expect(link(primary(), 'View')).not.toHaveAttribute('aria-current')
+      expect(link(primary(), 'Core')).not.toHaveAttribute('aria-current')
       expect(within(optimizerNav()).queryByRole('link', { current: 'page' })).toBeNull()
     }
     check()
@@ -171,7 +171,7 @@ describe('portfolios in the sidebar (D-74)', () => {
     const router = renderAt('/portfolios/b/optimize')
     expect(link(portfoliosNav(), 'Income')).toHaveAttribute('aria-current', 'page')
     expect(within(optimizerNav()).queryByRole('link', { current: 'page' })).toBeNull()
-    expect(link(primary(), 'View')).toHaveAttribute('aria-current', 'true')
+    expect(link(primary(), 'Core')).toHaveAttribute('aria-current', 'true')
     expect(link(portfoliosNav(), 'Growth')).toHaveAttribute('href', '/portfolios/a/optimize')
     await userEvent.click(link(portfoliosNav(), 'Growth'))
     expect(router.state.location.pathname).toBe('/portfolios/a/optimize')

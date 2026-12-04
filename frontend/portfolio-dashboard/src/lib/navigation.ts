@@ -28,7 +28,7 @@ export interface PrimaryEntry extends NavEntry { id: PrimaryId }
 export const SECTION_NAMES = {
   view: { label: 'Lens', hint: 'Portfolios: all of your portfolios at a glance' },
   new: { label: 'Forge', hint: 'New portfolio: choose stocks and build a portfolio from them' },
-  overview: { label: 'Core', hint: 'Overview: value, performance, holdings and positions of this portfolio' },
+  overview: { label: 'View', hint: 'Overview: value, performance, holdings and positions of this portfolio' },
   math: { label: 'Solver', hint: 'Math Optimization: weights from a mean-variance optimizer' },
   ml: { label: 'Pattern', hint: 'ML Optimization: weights from a model that ranks stocks by patterns in past prices' },
   pilot: { label: 'Pilot', hint: 'Matrix Pilot: AI-managed experimental portfolio – an AI model manages this paper portfolio under your mandate' },
@@ -116,7 +116,7 @@ export function sidebarPortfolios<T extends { id: string; status: string }>(port
   return { shown, more: Math.max(0, active.length - shown.filter((p) => p.status !== 'Archived').length) }
 }
 
-/** Administration stays in the sidebar, below the View sections, for administrators only. */
+/** Administration stays in the sidebar, below the Core sections, for administrators only. */
 export const adminSection: NavSection = {
   title: 'Administration',
   items: [
@@ -129,7 +129,7 @@ export const adminSection: NavSection = {
 /** Top navigation, in this order (branded like the sidebar, D-47; Settings stays plain). View owns Lens, Forge and every portfolio. */
 export const primaryNav: PrimaryEntry[] = [
   {
-    id: 'optimizer', to: '/', label: 'View', hint: 'Portfolio workspace: build, optimize, backtest and compare your portfolios', end: true,
+    id: 'optimizer', to: '/', label: 'Core', hint: 'Portfolio workspace: build, optimize, backtest and compare your portfolios', end: true,
     // Earlier portfolio-less URLs (/holdings, /trades, /analytics) redirect into a portfolio workspace.
     match: [...LENS_PATHS, '/stocks'],
   },
@@ -142,7 +142,7 @@ export const primaryNav: PrimaryEntry[] = [
   { id: 'settings', to: '/settings', label: 'Settings' },
 ]
 
-/** Sidebar sections for the current user: View sections, plus Administration for administrators. */
+/** Sidebar sections for the current user: Core sections, plus Administration for administrators. */
 export function sidebarSections(isAdministrator: boolean): NavSection[] {
   return isAdministrator ? [...optimizerSections, adminSection] : optimizerSections
 }
@@ -200,4 +200,10 @@ const STOCK_PAGE = /^\/stocks\/[^/]+\/?$/
 export function navPath(pathname: string, state: unknown): string {
   const from = (state as NavOriginState | null | undefined)?.navFrom
   return STOCK_PAGE.test(pathname) && typeof from === 'string' && from.startsWith('/') && !STOCK_PAGE.test(from) ? from : pathname
+}
+
+/** A portfolio's name as the sidebar shows it: the first letter always a capital (owner, 2026-12-04); the stored name is unchanged. */
+export function sidebarName(name: string): string {
+  const trimmed = name.trimStart()
+  return trimmed.charAt(0).toLocaleUpperCase() + trimmed.slice(1)
 }

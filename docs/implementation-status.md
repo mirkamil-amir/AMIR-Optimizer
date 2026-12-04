@@ -1,14 +1,77 @@
 # Implementation status
 
+## 2026-12-04 (7): Save step – nothing stored until Save (D-80)
+
+* `UnsavedResults` (Application/Common) holds unsaved runs, ML Optimizations (models in memory) and their backtests;
+  `OptimizationService.SaveAsync`, `MlExperimentService.SaveAsync`, endpoints `…/save`; `isSaved` on run, experiment and
+  backtest DTOs. Step 7 "Save" (`SaveStep`, `SaveFirst`); Arena and Trade need a saved optimization.
+* Model card: method, covariance, lookback, risk-free rate; the portfolio's rules moved to the Mandate card.
+* Backtest series "Buy & Hold" and "Equal Weight"; the equal-weight reference is plain 1/N without the mandate's rules
+  (`PortfolioConstraints.EqualWeightReference`, F-BT-003 – with them it stayed in cash and showed zeros). Model card: method
+  first, lookback third. Full-screen allocation and prediction tables have a Watchlist column (`fullScreenColumns`). Trade
+  says "Nothing to trade" instead of a disabled button; an old tab reloads once when a page's code file is gone after a
+  deploy (`lib/stale-bundle.ts`).
+* Backtesting of an unsaved result: the step reads `strategies?includeUnsaved=true` (it waited for ever before). The step
+  bar keeps all seven steps on one line (content-based widths; on phones the step in process with its name, the others numbered).
+* Tests: `UnsavedResultsTests`, `StrategyComparisonTests.UnsavedOptimizations_StoreNothing_UntilSave_ThenWithTheirBacktests`,
+  `workflow.test.ts`, e2e `saveResult`.
+
+## 2026-12-04 (6): Solver and Pattern sub-tabs and six steps (D-79)
+
+* Sub-tabs Optimizations · Arena · Trade · Trace (`OptimizerTabs`); steps Model Selection → Stock Review → Mandate →
+  Solve/Learn → Result → Backtesting, each showing only In process / Done / Waiting with a filling bar (`stepProgress`).
+* Arena and Trade pick one successful optimization (`OptimizationPicker`); Trace per tab (`HistoryPage kind`); the
+  portfolio's Trace tab and Earlier mandates removed. Tests: `workflow.test.ts`, e2e optimizations, portfolios, missing-data.
+
+## 2026-12-04 (5): Background jobs in three lanes (D-78)
+
+* `BackgroundJobWorker` runs the data, training and analysis lanes side by side (`JobLane`, `JobLanes.Of`); a backtest or
+  comparison no longer waits for a price download and uses the prices stored when it starts; an ML Optimization or
+  comparison that queued its own download runs right after it in the data lane. Tests: `JobLaneTests`,
+  `MachineLearningTests.MissingHistory_IsDownloadedBeforeTraining_AndReported`.
+
+## 2026-12-04 (4): Mandate, Backtesting and Arena steps; company names first (AMIR-68, D-77)
+
+* Steps Mandate · Solve/Learn · Review · Backtesting · Arena · Trade on Solver and Pattern; Next on every screen.
+* Mandate card with Earlier mandates beside it (double click fills the form); "Edit stocks"; one Validate button.
+* Backtesting/Arena screens reuse Rewind's and Arena's forms with the optimization fixed; `BacktestSummaryDto.StrategyId`
+  and `StrategyComparisonSummaryDto.StrategyIds` list one optimization's own results. Rewind and Arena tabs removed.
+* Company name first (bold) in the universe, allocation and proposal tables, and as chart labels on Review.
+
+## 2026-12-04 (3): One screen per step – Validate, Solve, Review, Trade (AMIR-68, D-76)
+
+* Solver setup: cards Setup (assumptions and method), Stocks, Restrictions (range bars), Validate (setup check + trial
+  optimization, `POST /portfolios/{id}/optimization-trial`, nothing stored; Next lights up after a successful trial).
+* Solve screen (`?step=solve`) with an estimated progress bar (labelled as an estimate) and Next to Review.
+* Review: change figures without heading, "Change by stock" bars under the allocation, Next to Trade; Trade
+  (`…/:id/trade`) holds Rewind, Arena and the trade proposal – same on Pattern. Correlation matrix as wide as its card.
+* Limitation: the progress bar is not the solver's real progress (the request returns only when the run is stored).
+
+## 2026-12-04 (2): Solver and Pattern as a work flow (AMIR-68, D-75)
+
+* Step bar on both tabs (Set up → Solve / Learn → Review the change / Check the model → Test & act), states from stored data.
+* Separate screens: setup (full width, earlier runs beside it, "Edit setup" of a result fills in its settings) and result.
+* Result: The change (today's weights vs target, actions, turnover, cash), Pattern's Model check first; Next steps with
+  Rewind and Arena preselected and the trade proposal; analyses below, folded.
+* Solve waits for the setup check of the current values when it has not answered yet (pressed within the second after a
+  change) and stops on a blocking finding; before, such a run failed as "infeasible" without the fix the check names. A
+  failed run offers "Fix the setup" (its settings with the check); its data notes are folded, and stocks that lost the
+  same number of dates share one note (`OptimizationService.DroppedObservationNotes`, was one line per stock).
+* Tests: `workflow.test.ts` (steps, changes incl. unvalued holdings, model check); `optimizations.spec.ts` (steps, Edit
+  setup, earlier runs, Rewind preselected).
+
 ## 2026-12-04: Shorter portfolio pages, one navigation layer per scope (AMIR-68, D-74)
 
+* Names (owner): top bar **Core** (was View), first portfolio tab **View** (was Core); its sections News (was News about
+  your holdings), Returns (summary figures), Performance (was Performance history), Weights (was Allocation over time).
+  Sidebar: a heading-sized "Portfolios" label; portfolio names start with a capital there.
 * Sidebar: Lens, Forge and the user's portfolios (active, most recent first, at most six, the open one always; a link keeps
   the open tab), then Administration. Solver … Arena are portfolio tabs only; Lens opens Trace, Rewind and Arena across
   portfolios. The header's portfolio dropdown is gone; on phones Record transaction is in More. `/portfolios` → Lens.
 * Long tabs: a sticky jump bar of their sections; secondary sections folded with a one-line summary, open state kept per
-  tab for the session. Core: summary (Value, Performance, chart, allocation), Holdings, News (five, then "Show all"), then
-  folded Risk (all eight ex-ante figures with risk contribution and correlation), Performance history, Allocation over
-  time, then Activity; data notes folded with their count. Solver: frontier, correlation, risk contribution and the
+  tab for the session. View: summary (Value, Returns, chart, allocation), Holdings, News (five, then "Show all"), then
+  folded Risk (all eight ex-ante figures with risk contribution and correlation), Performance, Weights, then Activity;
+  data notes folded with their count. Solver: frontier, correlation, risk contribution and the
   in-sample comparison folded; a sticky Solve bar with the setup status while the top Solve button is scrolled past.
   Pattern: validation details and explainability folded (the walk-forward backtest stays open). Pilot › Performance: one
   row of four tiles, the rest folded; paused and model-changed messages are "Action needed" notices (Open Mandate);

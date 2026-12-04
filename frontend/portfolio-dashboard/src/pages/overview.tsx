@@ -111,7 +111,7 @@ export function OverviewPage() {
             hint="Number of open positions (stocks and ETFs with a quantity above zero)." />
         </MetricGroup>
 
-        <MetricGroup title="Performance" period={p?.from ? `${date(p.from)} – ${date(p.to)}` : undefined}
+        <MetricGroup title="Returns" period={p?.from ? `${date(p.from)} – ${date(p.to)}` : undefined}
           hint={<>Recorded history of this portfolio since its first trade, for the date range above – not a backtest. {p?.methodology}</>}>
           <MetricCard label="Total return" loading={!s} tone="signed" numeric={s?.totalReturn} value={pct(s?.totalReturn, 2, true)}
             sub={s?.benchmarkReturn !== null && s?.benchmarkReturn !== undefined ? <>vs {s.benchmarkSymbol} {pct(s.benchmarkReturn, 2, true)}</> : 'Since first contribution'}
@@ -157,9 +157,9 @@ export function OverviewPage() {
                   <EmptyState
                     title={hasHoldings ? 'Performance history is just starting' : 'No simulated trades yet'}
                     description={hasHoldings
-                      ? 'Realized performance accumulates with each new daily close after your first simulated execution. Meanwhile, see the in-sample comparison in the optimizer or run a backtest.'
+                      ? 'Realized performance accumulates with each new daily close after your first simulated execution. Meanwhile, Solver shows an optimization’s in-sample performance and backtests it (Backtesting step).'
                       : 'Optimize the portfolio and confirm the simulated purchases, or record your own transactions, to start tracking performance.'}
-                    action={<Button variant="outline" render={<Link to={portfolioPath(id, hasHoldings ? 'backtest' : 'optimize')} />}>{hasHoldings ? 'Open Rewind' : 'Open Solver'}</Button>}
+                    action={<Button variant="outline" render={<Link to={portfolioPath(id, 'optimize')} />}>Open Solver</Button>}
                   />
                 </CardContent>
               </Card>
@@ -247,7 +247,7 @@ export function OverviewPage() {
           )}
         </ResultSection>
 
-        <ResultSection title="Performance history" collapsible
+        <ResultSection title="Performance" collapsible
           summary={hasSeries ? `${date(p!.from)} – ${date(p!.to)} · value, drawdown, monthly returns` : undefined}
           hint="Recorded value, drawdown and monthly returns of this portfolio for the date range above. Not a backtest.">
           {perf.isLoading ? <LoadingBlock height="h-64" /> : !hasSeries ? (
@@ -279,7 +279,7 @@ export function OverviewPage() {
           )}
         </ResultSection>
 
-        <ResultSection title="Allocation over time" collapsible
+        <ResultSection title="Weights" collapsible
           summary={weightHistory.length > 0 ? `${weightHistory.length} recorded execution${weightHistory.length === 1 ? '' : 's'}` : undefined}
           hint="Weights recorded at each confirmed execution; the current allocation is shown next to Portfolio vs benchmark.">
           <Card>
@@ -299,7 +299,7 @@ export function OverviewPage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-sm">Recent optimization runs</CardTitle>
-            <Button variant="link" size="sm" render={<Link to={portfolioPath(id, 'runs')} />}>All</Button>
+            <Button variant="link" size="sm" render={<Link to={portfolioPath(id, 'optimize/trace')} />}>All</Button>
           </CardHeader>
           <CardContent className="space-y-2">
             {runs.data?.items.length === 0 && <p className="text-sm text-muted-foreground">No runs yet.</p>}

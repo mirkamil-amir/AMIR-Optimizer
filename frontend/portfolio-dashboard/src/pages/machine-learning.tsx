@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { AllocationDonut, ChartCard, TimeSeriesChart, seriesColor, timeSeriesTable } from '@/components/charts'
 import { CalibrationChart, SignedBarChart } from '@/components/analysis-charts'
-import { Pager, SearchableTable, type Column } from '@/components/data-table'
+import { SearchableTable, type Column } from '@/components/data-table'
 import { Collapsible, DataBadge, EmptyState, ErrorState, InfoTip, LoadingBlock, MetricCard, PageHeader, ResultSection, SectionTitle, Warnings } from '@/components/common'
 import { featureMeanings } from '@/lib/ml-features'
 import { UniverseField } from '@/components/universe-field'
@@ -26,7 +26,7 @@ import { portfolioPath, usePortfolioContext } from '@/lib/portfolio-context'
 import { InvestableValueCard } from './shared'
 import { NoPortfolio } from '@/pages/shared'
 import {
-  useAssignExperimentPortfolio, useCreateMlExperiment, useMlBacktest, useMlCatalog, useMlExperiment, useMlExperiments, usePortfolio, useRebalancePreview,
+  useAssignExperimentPortfolio, useCreateMlExperiment, useMlBacktest, useMlCatalog, useHoldings, useMlExperiment, useMlExperiments, usePortfolio, useSaveMlExperiment, useRebalancePreview,
 } from '@/lib/queries'
 import { useSelection } from '@/lib/selection'
 import { useMissingDataGuard } from '@/components/missing-data-dialog'
@@ -35,27 +35,87 @@ import type {
   AssetEligibility, MlCatalog, MlExperiment, MlExperimentRequest, MlExperimentSummary, MlPrediction, ModelFamily, PeriodMetrics, Portfolio, PredictionTarget,
   TradeProposal, WeightingMethod,
 } from '@/lib/types'
-import { date, dateTime, familyLabels, money, num, pct, relativeTime, targetLabels, weightingText } from '@/lib/format'
+import { date, dateTime, familyLabels, money, num, pct, targetLabels, weightingText } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { ChangeChart, ChangeSummary, ModelCheckSection, NextBar, OptimizationPicker, OptimizerTabs, SaveFirst, SaveStep, WorkflowSteps, type OptimizerTab } from '@/components/workflow'
+import { WatchToggle } from '@/components/watchlist'
+import { HistoryPage } from './history'
+import { BacktestStep } from './backtest'
+import { ArenaStep } from './strategy-comparison'
+import { SectionJumpBar } from '@/components/section-index'
+import { modelCheck, weightChanges, workflowSteps } from '@/lib/workflow'
 import { MatrixLoader, WorkingPanel } from '@/components/matrix-loader'
 
 const horizons = [5, 10, 21, 63, 126].map((h) => ({ value: h, label: `${h} trading days (≈ ${h <= 10 ? `${Math.round(h / 5)} week${h > 5 ? 's' : ''}` : `${Math.round(h / 21)} month${h > 21 ? 's' : ''}`})` }))
 
+type MlSetupScreen = 'model' | 'stocks' | 'mandate'
+
+/** `?a=1&b=2` from the given values (empty ones left out), or nothing. */
+const query = (values: Record<string, string | undefined>) => {
+  const s = new URLSearchParams(Object.entries(values).filter((e): e is [string, string] => !!e[1])).toString()
+  return s ? `?${s}` : ''
+}
+
 /**
- * ML Optimization of one portfolio (`/portfolios/:id/ml-optimize[/:experimentId]`), laid out like Math Optimization:
- * configuration and run history on the left, the selected experiment's results on the right – all sections visible.
+ * ML Optimization of one portfolio, laid out like Math Optimization (D-79): sub-tabs Optimizations · Arena · Trade · Trace.
+ * Optimizations holds the steps, one screen each: Model Selection (`…/ml-optimize`, `?from=<experiment>` starts from that
+ * experiment's configuration), Stock Review (`?step=stocks`), Mandate (`?step=mandate`, Learn starts there), Result
+ * (`…/ml-optimize/:experimentId`, learning in process until it is done) and Backtesting (`…/:experimentId/backtest`).
  */
-export function MlOptimizePage() {
+export function MlOptimizePage({ stage }: { stage?: 'backtest' | 'save' | 'arena' | 'trade' | 'trace' }) {
   const { experimentId } = useParams()
   const { portfolioId, isLoading } = usePortfolioContext()
-  const list = useMlExperiments(1, { portfolioId })
-  const activeId = experimentId ?? list.data?.items[0]?.id
-  const experiment = useMlExperiment(activeId)
+  const list = useMlExperiments(1, { portfolioId, pageSize: 100 })
+  const experiment = useMlExperiment(experimentId)
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
 
   if (!isLoading && !portfolioId) return <NoPortfolio />
   // An experiment always opens inside its own portfolio (like a Math Optimization run).
   const owner = experiment.data?.summary.portfolioId
   if (portfolioId && owner && owner !== portfolioId) return <Navigate to={portfolioPath(owner, `ml-optimize/${experiment.data!.summary.id}`)} replace />
+
+  const s = experiment.data?.summary
+  const path = (rest: string) => (portfolioId ? portfolioPath(portfolioId, rest) : '#')
+  const tab: OptimizerTab = stage === 'arena' || stage === 'trade' || stage === 'trace' ? stage : 'optimizations'
+  const succeeded = (list.data?.items ?? []).filter((x) => x.status === 'Succeeded')
+  // Arena and Trade: saved optimizations only (D-80).
+  const picked = experimentId && s?.status === 'Succeeded' && s.isSaved !== false ? experimentId : succeeded[0]?.id
+  const links: Record<OptimizerTab, string> = {
+    optimizations: path(experimentId && tab !== 'optimizations' ? `ml-optimize/${experimentId}` : 'ml-optimize'),
+    arena: path(picked ? `ml-optimize/${picked}/arena` : 'ml-optimize/arena'),
+    trade: path(picked ? `ml-optimize/${picked}/trade` : 'ml-optimize/trade'),
+    trace: path('ml-optimize/trace'),
+  }
+  const step = searchParams.get('step')
+  const setup: MlSetupScreen = step === 'stocks' || step === 'mandate' ? step : 'model'
+  const from = experimentId ?? searchParams.get('from') ?? undefined
+  const stepTo = (to: MlSetupScreen) => path(`ml-optimize${query({ from, step: to === 'model' ? undefined : to })}`)
+  const steps = workflowSteps({
+    kind: 'ml', screen: experimentId ? (stage === 'backtest' || stage === 'save' ? stage : 'result') : setup, status: s?.status, saved: s ? s.isSaved !== false : false,
+    setupTo: stepTo, runTo: experimentId ? path(`ml-optimize/${experimentId}`) : undefined,
+  })
+  const pickerItems = [
+    ...(experimentId && s?.status === 'Succeeded' && s.isSaved !== false && !succeeded.some((x) => x.id === experimentId) ? [s] : []), ...succeeded,
+  ].map((x) => ({ id: x.id, label: `${x.name} · ${dateTime(x.createdAtUtc)}` }))
+
+  let body: ReactNode
+  if (tab === 'trace') body = <HistoryPage kind="ml" />
+  else if (tab !== 'optimizations' && !experimentId) {
+    body = list.isLoading ? <LoadingBlock height="h-96" /> : succeeded[0] ? <Navigate to={path(`ml-optimize/${succeeded[0].id}/${tab}`)} replace /> : (
+      <EmptyState title="No finished ML Optimization yet" description={`${tab === 'arena' ? 'The Arena' : 'Trade'} works on a successful ML Optimization of this portfolio.`}
+        action={<Button render={<Link to={path('ml-optimize')} />}>Open Optimizations</Button>} />
+    )
+  } else if (experimentId && portfolioId) {
+    const st = tab === 'optimizations' ? (stage === 'backtest' || stage === 'save' ? stage : undefined) : tab
+    body = st ? (
+      <ExperimentStage stage={st} id={experimentId} portfolioId={portfolioId}
+        picker={tab !== 'optimizations' && pickerItems.length > 0
+          ? <OptimizationPicker items={pickerItems} value={experimentId} onChange={(id) => navigate(path(`ml-optimize/${id}/${tab}`))} /> : undefined} />
+    ) : <ExperimentResults id={experimentId} portfolioId={portfolioId} />
+  } else if (portfolioId) {
+    body = <NewExperimentCard portfolioId={portfolioId} fromId={searchParams.get('from') ?? undefined} screen={setup} stepTo={stepTo} />
+  }
 
   return (
     <>
@@ -63,20 +123,13 @@ export function MlOptimizePage() {
         level={2}
         titleHidden
         title="ML Optimization"
-        info="Configure a machine-learning model for this portfolio's universe, train and test it chronologically, then review its ranking-based allocation and confirm a simulated trade proposal. A result never changes holdings by itself."
+        info="Optimizations: choose the model, review the stocks, write the mandate and let the model learn and test chronologically; read the result on the untouched test period and backtest it. Arena faces an optimization against another one, Trade prepares a simulated trade proposal, Trace lists every run. A result never changes holdings by itself."
       />
-      <div className="grid gap-6 xl:grid-cols-[400px_minmax(0,1fr)]">
-        <div className="space-y-4">
-          {/* History first, as on Math Optimization. */}
-          {portfolioId && <ExperimentHistory portfolioId={portfolioId} activeId={activeId} />}
-          {portfolioId && <NewExperimentCard portfolioId={portfolioId} />}
-        </div>
-        <div className="min-w-0 scroll-mt-4" id="optimization-results">
-          {activeId ? <ExperimentResults id={activeId} portfolioId={portfolioId!} /> : list.isLoading ? <LoadingBlock height="h-96" /> : (
-            <EmptyState title="No ML optimization yet"
-              description="Configure the model on the left and click Learn patterns." />
-          )}
-        </div>
+      <div className="space-y-4">
+        <OptimizerTabs active={tab} links={links} label="Pattern sections" />
+        {tab === 'optimizations' && <WorkflowSteps steps={steps} />}
+        <SectionJumpBar />
+        {body}
       </div>
     </>
   )
@@ -112,28 +165,42 @@ const defaults: Omit<MlExperimentRequest, 'universe' | 'benchmarkSymbol' | 'risk
   initialCapital: 100_000,
 }
 
-function NewExperimentCard({ portfolioId }: { portfolioId: string }) {
+function NewExperimentCard({ portfolioId, fromId, screen, stepTo }: { portfolioId: string; fromId?: string; screen: MlSetupScreen; stepTo: (s: MlSetupScreen) => string }) {
   const catalog = useMlCatalog()
   const portfolio = usePortfolio(portfolioId)
+  const from = useMlExperiment(fromId)
   if (catalog.error) return <ErrorState error={catalog.error} />
   if (portfolio.error) return <ErrorState error={portfolio.error} />
-  if (!catalog.data || !portfolio.data) return <LoadingBlock height="h-[520px]" />
-  // Keyed by portfolio: switching portfolio starts from that portfolio's universe and settings.
-  return <NewExperimentForm key={portfolioId} catalog={catalog.data} portfolio={portfolio.data} />
+  if (!catalog.data || !portfolio.data || (fromId && from.isLoading)) return <LoadingBlock height="h-[520px]" />
+  // "Edit setup" of a result starts from that experiment's configuration (only one of this portfolio, D-75).
+  const initial = from.data && from.data.summary.portfolioId === portfolioId ? from.data.configuration : undefined
+  // Keyed by portfolio (and the experiment it starts from): switching starts from that portfolio's universe and settings.
+  return <NewExperimentForm key={`${portfolioId}:${fromId ?? ''}`} catalog={catalog.data} portfolio={portfolio.data} initial={initial} screen={screen} stepTo={stepTo} />
 }
 
-function NewExperimentForm({ catalog, portfolio }: { catalog: MlCatalog; portfolio: Portfolio }) {
+/** The settings of an earlier experiment that the form edits (`defaults`' keys only, so nothing else is carried over). */
+function pickDefaults(c: MlExperimentRequest): typeof defaults {
+  const out = { ...defaults } as Record<string, unknown>
+  for (const k of Object.keys(defaults)) if (k in c) out[k] = (c as unknown as Record<string, unknown>)[k]
+  return out as typeof defaults
+}
+
+function NewExperimentForm({ catalog, portfolio, initial, screen, stepTo }: {
+  catalog: MlCatalog; portfolio: Portfolio; initial?: MlExperimentRequest; screen: MlSetupScreen; stepTo: (s: MlSetupScreen) => string
+}) {
   const selection = useSelection()
   const create = useCreateMlExperiment()
   const navigate = useNavigate()
   const missingData = useMissingDataGuard()
   // Like Math Optimization: the portfolio's universe, benchmark and risk-free rate; computed in its currency.
-  const [form, setForm] = useState({ ...defaults, benchmarkSymbol: portfolio.settings.benchmarkSymbol, riskFreeRate: portfolio.settings.riskFreeRate })
+  const [form, setForm] = useState(() => initial
+    ? { ...defaults, ...pickDefaults(initial), name: null, benchmarkSymbol: initial.benchmarkSymbol, riskFreeRate: initial.riskFreeRate }
+    : { ...defaults, benchmarkSymbol: portfolio.settings.benchmarkSymbol, riskFreeRate: portfolio.settings.riskFreeRate })
   // "from=selection" (selection tray) starts from the stock selection instead, like Math Optimization.
   const [searchParams] = useSearchParams()
   const fromSelection = searchParams.get('from') === 'selection' && selection.count > 0
-  const [universe, setUniverse] = useState<string[]>(fromSelection ? selection.symbols : portfolio.settings.universe)
-  const [allFeatures, setAllFeatures] = useState(true)
+  const [universe, setUniverse] = useState<string[]>(fromSelection ? selection.symbols : initial?.universe ?? portfolio.settings.universe)
+  const [allFeatures, setAllFeatures] = useState(!initial || initial.features.length === 0)
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }))
 
   const family = catalog.modelFamilies.find((f) => f.value === form.modelFamily)!
@@ -164,13 +231,16 @@ function NewExperimentForm({ catalog, portfolio }: { catalog: MlCatalog; portfol
     }
   }
 
+  // One form for the three screens (D-79): its state stays while the user moves between Model Selection, Stock Review and
+  // Mandate; Learn starts from the Mandate.
   return (
+    <>
+    {screen === 'model' && (
+    <>
     <Card>
+      <CardHeader><CardTitle className="text-sm">Model</CardTitle></CardHeader>
       <CardContent className="space-y-5">
-        <UniverseField symbols={universe} onChange={setUniverse} browseTo={portfolioPath(portfolio.id, 'ml-optimize/stocks')} />
-
         <section className="space-y-3">
-          <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Model</h3>
           <Field label="Model family" hint={family.description}>
             <Select value={form.modelFamily} onValueChange={(v) => changeFamily(v as ModelFamily)} items={catalog.modelFamilies.map((m) => ({ value: m.value, label: familyLabels[m.value] }))}>
               <SelectTrigger className="w-full" aria-label="Model family"><SelectValue /></SelectTrigger>
@@ -220,7 +290,44 @@ function NewExperimentForm({ catalog, portfolio }: { catalog: MlCatalog; portfol
             )}
           </div>
         </section>
+        <details className="rounded-md border px-3 py-2">
+          <summary className="cursor-pointer text-sm font-medium">Advanced: validation &amp; training</summary>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <NumberField label="Training share (%)" value={form.trainFraction * 100} min={30} max={80} onChange={(v) => set('trainFraction', v / 100)}
+              hint="Earliest share of decision dates used for training. Splits are chronological, never random." />
+            <NumberField label="Validation share (%)" value={form.validationFraction * 100} min={10} max={40} onChange={(v) => set('validationFraction', v / 100)}
+              hint="Next share used only to choose hyperparameters; the rest is the untouched test period." />
+            <NumberField label="Embargo (days)" value={form.embargoDays} min={0} max={63} onChange={(v) => set('embargoDays', v)}
+              hint="Extra gap after purging between periods (labels already never overlap the next period)." />
+            <NumberField label="Sample step (days)" value={form.sampleStepDays} min={1} max={21} onChange={(v) => set('sampleStepDays', v)}
+              hint="Spacing of decision dates; overlapping horizons make nearby samples dependent." />
+            <NumberField label="Retrain every N rebalances" value={form.retrainEveryRebalances} min={0} max={24} onChange={(v) => set('retrainEveryRebalances', v)}
+              hint="Walk-forward retraining in the backtest using only labels already realized. 0 = keep the evaluation model." />
+            <NumberField label="Seed" value={form.seed} min={0} max={2147483647} onChange={(v) => set('seed', v)} hint="Fixes randomness (tree bagging) for reproducible results." />
+          </div>
+          <p className="mt-2 text-[11px] text-muted-foreground">{catalog.validationMethodology}</p>
+        </details>
+      </CardContent>
+    </Card>
+    <NextBar to={stepTo('stocks')} text="Review the stocks of the universe." />
+    </>
+    )}
 
+    {screen === 'stocks' && (
+    <>
+    <Card>
+      <CardContent className="space-y-2">
+        <UniverseField symbols={universe} onChange={setUniverse} browseTo={portfolioPath(portfolio.id, 'ml-optimize/stocks')} />
+      </CardContent>
+    </Card>
+    <NextBar to={stepTo('mandate')} text="Write the mandate and let the model learn." />
+    </>
+    )}
+
+    {screen === 'mandate' && (
+    <Card>
+      <CardHeader><CardTitle className="text-sm">Mandate</CardTitle></CardHeader>
+      <CardContent className="space-y-5">
         <section className="space-y-3">
           <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Portfolio construction</h3>
           <div className="grid grid-cols-2 gap-3">
@@ -255,31 +362,15 @@ function NewExperimentForm({ catalog, portfolio }: { catalog: MlCatalog; portfol
           </div>
         </section>
 
-        <details className="rounded-md border px-3 py-2">
-          <summary className="cursor-pointer text-sm font-medium">Advanced: validation &amp; training</summary>
-          <div className="mt-3 grid grid-cols-2 gap-3">
-            <NumberField label="Training share (%)" value={form.trainFraction * 100} min={30} max={80} onChange={(v) => set('trainFraction', v / 100)}
-              hint="Earliest share of decision dates used for training. Splits are chronological, never random." />
-            <NumberField label="Validation share (%)" value={form.validationFraction * 100} min={10} max={40} onChange={(v) => set('validationFraction', v / 100)}
-              hint="Next share used only to choose hyperparameters; the rest is the untouched test period." />
-            <NumberField label="Embargo (days)" value={form.embargoDays} min={0} max={63} onChange={(v) => set('embargoDays', v)}
-              hint="Extra gap after purging between periods (labels already never overlap the next period)." />
-            <NumberField label="Sample step (days)" value={form.sampleStepDays} min={1} max={21} onChange={(v) => set('sampleStepDays', v)}
-              hint="Spacing of decision dates; overlapping horizons make nearby samples dependent." />
-            <NumberField label="Retrain every N rebalances" value={form.retrainEveryRebalances} min={0} max={24} onChange={(v) => set('retrainEveryRebalances', v)}
-              hint="Walk-forward retraining in the backtest using only labels already realized. 0 = keep the evaluation model." />
-            <NumberField label="Seed" value={form.seed} min={0} max={2147483647} onChange={(v) => set('seed', v)} hint="Fixes randomness (tree bagging) for reproducible results." />
-          </div>
-          <p className="mt-2 text-[11px] text-muted-foreground">{catalog.validationMethodology}</p>
-        </details>
-
         <Button className="w-full" onClick={submit} disabled={create.isPending || missingData.checking || universe.length < 5}>
           {(create.isPending || missingData.checking) && <MatrixLoader />} {create.isPending ? 'Learning…' : 'Learn patterns'}
         </Button>
-        {missingData.dialog}
-        {universe.length > 0 && universe.length < 5 && <p className="text-xs text-warn">Select at least 5 stocks.</p>}
+        {universe.length < 5 && <p className="text-xs text-warn">Select at least 5 stocks under Stock Review.</p>}
       </CardContent>
     </Card>
+    )}
+    {missingData.dialog}
+    </>
   )
 }
 
@@ -312,53 +403,26 @@ function StatusBadge({ status }: { status: MlExperimentSummary['status'] }) {
   return <Badge variant="outline" className={cls}>{status === 'Running' && <MatrixLoader className="size-3" />}{status}</Badge>
 }
 
-function ExperimentHistory({ portfolioId, activeId }: { portfolioId: string; activeId?: string }) {
-  const [page, setPage] = useState(1)
-  const list = useMlExperiments(page, { portfolioId })
-  const navigate = useNavigate()
-  if (list.data && list.data.items.length === 0) return null
+// ------------------------------------------------------------------ experiment detail
+
+/** The title row of an experiment, the same on Result, Backtesting, Arena and Trade. */
+function ExperimentHeader({ e }: { e: MlExperiment }) {
+  const s = e.summary
   return (
-    <Card>
-      <CardHeader><CardTitle className="text-sm">Optimization history</CardTitle></CardHeader>
-      <CardContent>
-        {list.error ? <ErrorState error={list.error} /> : !list.data ? <LoadingBlock height="h-40" /> : list.data.items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No ML optimization yet.</p>
-        ) : (
-          <>
-            <ul className="divide-y rounded-md border">
-              {list.data.items.map((e) => (
-                <li key={e.id}>
-                  <button type="button" onClick={() => {
-                    navigate(portfolioPath(portfolioId, `ml-optimize/${e.id}`))
-                    // The results change on the right (below on narrow screens): bring them into view.
-                    requestAnimationFrame(() => document.getElementById('optimization-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
-                  }}
-                    className={cn('w-full border-l-2 border-transparent px-3 py-2 text-left text-sm hover:bg-muted', e.id === activeId && 'border-primary bg-muted')} aria-current={e.id === activeId ? 'true' : undefined}>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-medium">{e.name}</span>
-                      <StatusBadge status={e.status} />
-                    </div>
-                    <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular">
-                      <span>{relativeTime(e.createdAtUtc)}</span>
-                      {e.weighting && <span>top {e.topK} of {e.universeSize} · {weightingText(e.weighting)}</span>}
-                      {e.testRankCorrelation !== null && <span>test IC {num(e.testRankCorrelation, 3)}</span>}
-                      {e.testRocAuc !== null && <span>AUC {num(e.testRocAuc, 3)}</span>}
-                      {e.usesSimulatedData && <span className="text-foreground">simulated</span>}
-                    </div>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <Pager page={page} totalPages={list.data.totalPages} onChange={setPage} />
-          </>
-        )}
-      </CardContent>
-    </Card>
+    <div className="flex flex-wrap items-center gap-2">
+      <h2 className="text-lg font-semibold">{s.name}</h2>
+      {s.status !== 'Succeeded' && <StatusBadge status={s.status} />}
+      {s.usesSimulatedData && <DataBadge kind="simulated" />}
+      {s.isExploratory && <Badge variant="outline" className="border-warn/50 text-warn" title="Too few independent test periods for robust conclusions">Exploratory</Badge>}
+      <div className="ml-auto flex items-center gap-2">
+        <Badge variant="outline">In {e.currency}</Badge>
+        <span className="text-xs text-muted-foreground tabular">{dateTime(s.createdAtUtc)}</span>
+      </div>
+    </div>
   )
 }
 
-// ------------------------------------------------------------------ experiment detail
-
+/** Result (D-75, D-76, D-79): model check, what would change, the allocation and its change by stock, the analyses; Next opens Backtesting. */
 function ExperimentResults({ id, portfolioId }: { id: string; portfolioId: string }) {
   const experiment = useMlExperiment(id)
   if (experiment.error) return <ErrorState error={experiment.error} onRetry={() => experiment.refetch()} />
@@ -370,17 +434,7 @@ function ExperimentResults({ id, portfolioId }: { id: string; portfolioId: strin
 
   return (
     <div className="space-y-4">
-      {/* Header like Math Optimization: name, data badges and – on the right – currency and date. The status shows only while it matters. */}
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-lg font-semibold">{s.name}</h2>
-        {s.status !== 'Succeeded' && <StatusBadge status={s.status} />}
-        {s.usesSimulatedData && <DataBadge kind="simulated" />}
-        {s.isExploratory && <Badge variant="outline" className="border-warn/50 text-warn" title="Too few independent test periods for robust conclusions">Exploratory</Badge>}
-        <div className="ml-auto flex items-center gap-2">
-          <Badge variant="outline">In {e.currency}</Badge>
-          <span className="text-xs text-muted-foreground tabular">{dateTime(s.createdAtUtc)}</span>
-        </div>
-      </div>
+      <ExperimentHeader e={e} />
       <ExperimentPortfolio id={id} experimentPortfolioId={s.portfolioId ?? null} currency={e.currency} portfolioId={portfolioId} />
 
       {active && (
@@ -392,16 +446,51 @@ function ExperimentResults({ id, portfolioId }: { id: string; portfolioId: strin
       )}
 
       {ok && <HeadlineMetrics e={e} />}
-      {/* Next step right under the key figures, as on Math Optimization. */}
-      {ok && <MlTradeProposal e={e} portfolioId={portfolioId} />}
-      {/* Results are sections, never tabs; the same order as Math Optimization. The allocation and the out-of-sample walk-forward
-          backtest are open; validation details and explainability are folded with a summary and listed in the jump bar (AMIR-68). */}
-      {ok && <ResultSection title="Allocation" hint={<AllocationBasis e={e} />}><AllocationSection e={e} /></ResultSection>}
+      {/* The model on the untouched test period and what would change – as on Math Optimization (D-76). */}
+      {ok && <MlReview e={e} portfolioId={portfolioId} />}
+      {/* Results are sections, never tabs; the same order as Math Optimization. */}
+      {ok && (
+        <ResultSection title="Allocation" hint={<AllocationBasis e={e} />}>
+          <AllocationSection e={e} />
+          <MlChangeChart e={e} portfolioId={portfolioId} />
+        </ResultSection>
+      )}
       {ok && <ResultSection title="Validation & test" collapsible summary="chronological split · one test evaluation" hint={e.results!.validationMethodology}><EvaluationSection e={e} /></ResultSection>}
       {ok && <ResultSection title="Walk-forward backtest (test period)"><BacktestSection id={id} /></ResultSection>}
       {ok && <ResultSection title="Explainability" collapsible summary="which inputs the model relied on"><ExplainSection e={e} /></ResultSection>}
       {/* One reference box, last: what the numbers mean → how the run was computed → notes about its data. */}
       {ok ? <MlInsights e={e} /> : e.warnings.length > 0 && <Warnings items={e.warnings} title="Data notes" collapsible />}
+      {ok && <NextBar to={portfolioPath(portfolioId, `ml-optimize/${id}/backtest`)} text="Backtest this optimization on past prices." />}
+    </div>
+  )
+}
+
+/**
+ * Backtesting and Save (the last steps of Optimizations), Arena and Trade (sub-tabs) of one experiment (D-79, D-80); Arena
+ * and Trade need a saved one.
+ */
+function ExperimentStage({ stage, id, portfolioId, picker }: { stage: 'backtest' | 'save' | 'arena' | 'trade'; id: string; portfolioId: string; picker?: ReactNode }) {
+  const experiment = useMlExperiment(id)
+  const save = useSaveMlExperiment()
+  if (experiment.error) return <ErrorState error={experiment.error} onRetry={() => experiment.refetch()} />
+  if (!experiment.data) return <LoadingBlock height="h-96" />
+  const e = experiment.data
+  const base = portfolioPath(portfolioId, `ml-optimize/${id}`)
+  if (e.summary.status !== 'Succeeded' || !e.results) return <Navigate to={base} replace />
+  const strategy = `MachineLearning:${e.summary.id}`
+  const saved = e.summary.isSaved !== false
+  if (!saved && (stage === 'arena' || stage === 'trade')) return <div className="space-y-4">{picker}<SaveFirst saveTo={`${base}/save`} /></div>
+  return (
+    <div className="space-y-4">
+      {picker}
+      <ExperimentHeader e={e} />
+      {stage === 'backtest' && <BacktestStep portfolioId={portfolioId} strategy={strategy}
+        after={<NextBar to={`${base}/save`} text="Save this optimization with its backtests." />} />}
+      {stage === 'save' && <SaveStep kind="ml" saved={saved} pending={save.isPending} error={save.error}
+        onSave={() => save.mutate(e.summary.id)} arenaTo={`${base}/arena`} />}
+      {stage === 'arena' && <ArenaStep portfolioId={portfolioId} strategy={strategy}
+        after={<NextBar to={`${base}/trade`} text="Prepare the trade proposal." />} />}
+      {stage === 'trade' && <MlTradeProposal e={e} portfolioId={portfolioId} />}
     </div>
   )
 }
@@ -709,6 +798,7 @@ function AllocationSection({ e }: { e: MlExperiment }) {
 
       {/* Searchable and paged like every long list: an experiment can rank hundreds of stocks. */}
       <SearchableTable label="stock predictions" rows={set.predictions} columns={columns} rowKey={(p) => p.symbol} dense pageSize={25} maxRows={12} fullScreen="Stock predictions and target weights"
+        fullScreenColumns={[{ key: 'watch', header: 'Watchlist', cell: (p) => <WatchToggle symbol={p.symbol} size="icon-xs" /> }]}
         initialSort={{ key: 'rank', dir: 'asc' }} placeholder="Search symbol, name or sector"
         matches={(p, q) => p.symbol.toLowerCase().includes(q) || (p.name ?? '').toLowerCase().includes(q) || (p.sector ?? '').toLowerCase().includes(q)}
         breakdown={`${set.predictions.length.toLocaleString()} stocks ranked · ${set.predictions.filter((p) => p.selected).length.toLocaleString()} selected`} />
@@ -874,4 +964,26 @@ function EligibilityTable({ rows }: { rows: AssetEligibility[] }) {
 
 function Info({ label, value }: { label: string; value: string }) {
   return <div><div className="text-xs text-muted-foreground">{label}</div><div className="break-words">{value}</div></div>
+}
+
+const mlTarget = (e: MlExperiment) => (e.latestPredictions?.predictions ?? []).map((p) => ({ symbol: p.symbol, name: p.name, weight: p.targetWeight }))
+
+/** Pattern's review step (D-75, D-76): the model check from test-period numbers, then what its target weights would change. */
+function MlReview({ e, portfolioId }: { e: MlExperiment; portfolioId: string }) {
+  const bt = useMlBacktest(e.summary.id, !!e.results)
+  const holdings = useHoldings(portfolioId)
+  return (
+    <>
+      <ModelCheckSection items={modelCheck(e, bt.data)} loading={bt.isLoading} />
+      {holdings.data
+        ? <ChangeSummary changes={weightChanges(holdings.data.holdings, mlTarget(e))} />
+        : holdings.error ? <ErrorState error={holdings.error} /> : <LoadingBlock height="h-28" />}
+    </>
+  )
+}
+
+/** The change of each stock's weight, under the allocation (D-76). */
+function MlChangeChart({ e, portfolioId }: { e: MlExperiment; portfolioId: string }) {
+  const holdings = useHoldings(portfolioId)
+  return holdings.data ? <ChangeChart changes={weightChanges(holdings.data.holdings, mlTarget(e))} /> : null
 }

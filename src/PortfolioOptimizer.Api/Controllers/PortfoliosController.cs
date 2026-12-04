@@ -56,12 +56,14 @@ public sealed class PortfoliosController(
 
     /// <summary>
     /// The portfolio's optimizations that can be backtested or compared: successful mathematical runs and successful ML
-    /// experiments linked to it, newest first.
+    /// experiments linked to it, newest first. <paramref name="includeUnsaved"/> adds the caller's unsaved ones (D-80) – for
+    /// the Backtesting step of an unsaved result; the Arena leaves it off.
     /// </summary>
     [HttpGet("{id:guid}/strategies")]
     [ProducesResponseType<IReadOnlyList<PortfolioStrategyDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public Task<IReadOnlyList<PortfolioStrategyDto>> Strategies(Guid id, CancellationToken ct) => strategies.ListAsync(id, ct);
+    public Task<IReadOnlyList<PortfolioStrategyDto>> Strategies(Guid id, CancellationToken ct, [FromQuery] bool includeUnsaved = false) =>
+        strategies.ListAsync(id, ct, includeUnsaved);
 
     /// <summary>Renames a portfolio and/or replaces its configuration. Does not trade.</summary>
     [HttpPut("{id:guid}")]
@@ -200,6 +202,17 @@ public sealed class PortfoliosController(
         return CreatedAtAction(nameof(OptimizationRunsController.Get), "OptimizationRuns", new { runId = run.Id }, run);
     }
 
+    /// <summary>
+    /// Save (D-80): stores an unsaved run of this portfolio with its finished backtests (and, if chosen at Solve, its settings as
+    /// the portfolio's defaults). Until then a run sent with <c>draft: true</c> is held in memory only. An already stored run is
+    /// returned unchanged; a backtest still running → 409.
+    /// </summary>
+    [HttpPost("{id:guid}/optimization-runs/{runId:guid}/save")]
+    [ProducesResponseType<OptimizationRunDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public Task<OptimizationRunDto> SaveOptimization(Guid id, Guid runId, CancellationToken ct) => optimization.SaveAsync(id, runId, ct);
+
     /// <summary>Checks a Math Optimization setup without running it (AMIR-67): every problem, each with its fixes. Stores nothing.</summary>
     [HttpPost("{id:guid}/optimization-check")]
     [EnableRateLimiting(RateLimitPolicies.SetupCheck)]
@@ -208,6 +221,15 @@ public sealed class PortfoliosController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public Task<OptimizationCheckDto> CheckOptimization(Guid id, CheckOptimizationRequest request, CancellationToken ct) =>
         optimization.CheckAsync(id, request, ct);
+
+    /// <summary>A trial optimization (D-76): the whole run on these settings, nothing stored – Validate in Solver.</summary>
+    [HttpPost("{id:guid}/optimization-trial")]
+    [EnableRateLimiting("expensive")]
+    [ProducesResponseType<OptimizationTrialDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<OptimizationTrialDto> TrialOptimization(Guid id, CheckOptimizationRequest request, CancellationToken ct) =>
+        optimization.TrialAsync(id, request, ct);
 
     /// <summary>Optimization runs of a portfolio, newest first.</summary>
     [HttpGet("{id:guid}/optimization-runs")]

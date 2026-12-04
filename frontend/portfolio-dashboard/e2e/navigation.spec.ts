@@ -2,10 +2,10 @@ import { expect, test, type Page } from '@playwright/test'
 import { ADMIN_STATE, admin, approve, register, requireAdminCredentials, signIn, signOut, strongPassword, uniqueEmail } from './helpers'
 
 // Application navigation: eight primary areas in the top bar, View sections and administration in the sidebar.
-const PRIMARY = ['View', 'Wire', 'Radar', 'Atlas', 'Codex', 'Lexicon', 'Settings']
+const PRIMARY = ['Core', 'Wire', 'Radar', 'Atlas', 'Codex', 'Lexicon', 'Settings']
 
 const primary = (page: Page) => page.getByRole('navigation', { name: 'Primary' })
-const optimizer = (page: Page) => page.getByRole('navigation', { name: 'View sections' }).first()
+const optimizer = (page: Page) => page.getByRole('navigation', { name: 'Core sections' }).first()
 
 function collectErrors(page: Page) {
   const errors: string[] = []
@@ -17,11 +17,11 @@ function collectErrors(page: Page) {
 test.describe('as administrator', () => {
   test.use({ storageState: ADMIN_STATE })
 
-  test('primary areas, View sections, admin settings, deep links and history', async ({ page }) => {
+  test('primary areas, Core sections, admin settings, deep links and history', async ({ page }) => {
     const errors = collectErrors(page)
     await page.goto('/')
     await expect(primary(page).getByRole('link')).toHaveText(PRIMARY)
-    await expect(primary(page).getByRole('link', { name: 'View' })).toHaveAttribute('aria-current', 'page')
+    await expect(primary(page).getByRole('link', { name: 'Core' })).toHaveAttribute('aria-current', 'page')
 
     for (const [name, heading, url] of [
       ['Wire', 'Financial news', /\/news$/],
@@ -60,7 +60,7 @@ test.describe('as administrator', () => {
 
     // View opens Lens. The sidebar holds Lens, Forge and the portfolios (D-74); the lists across portfolios open from Lens,
     // a portfolio's sections are its tabs. All of them keep View active.
-    await primary(page).getByRole('link', { name: 'View' }).click()
+    await primary(page).getByRole('link', { name: 'Core' }).click()
     await expect(page).toHaveURL(/\/$/)
     await optimizer(page).getByRole('link', { name: 'Forge', exact: true }).click()
     await expect(page).toHaveURL(/\/stocks$/)
@@ -75,7 +75,7 @@ test.describe('as administrator', () => {
       await expect(page).toHaveURL(url)
       await expect(page.getByRole('heading', { name: heading, exact: true }).first()).toBeVisible()
       await expect(optimizer(page).getByRole('link', { name: 'Lens', exact: true })).toHaveAttribute('aria-current', 'page')
-      await expect(primary(page).getByRole('link', { name: 'View' })).toHaveAttribute('aria-current', 'true')
+      await expect(primary(page).getByRole('link', { name: 'Core' })).toHaveAttribute('aria-current', 'true')
     }
     // A portfolio from the sidebar, then its Pattern tab: the portfolio is marked, Lens is not.
     const portfolios = page.getByRole('navigation', { name: 'Your portfolios' }).first()
@@ -90,7 +90,7 @@ test.describe('as administrator', () => {
     await expect(page.getByRole('heading', { name: 'Comparison', exact: true }).first()).toBeVisible()
 
     // Selecting View inside the workspace keeps the open page.
-    await primary(page).getByRole('link', { name: 'View' }).click()
+    await primary(page).getByRole('link', { name: 'Core' }).click()
     await expect(page).toHaveURL(/\/strategy-comparison$/)
 
     // Back and forward follow the history; the active items follow the URL.
@@ -113,7 +113,7 @@ test.describe('as administrator', () => {
     await expect(primary(page).locator('[aria-current]')).toHaveCount(0)
 
     // Deep links survive a reload.
-    for (const [path, name] of [['/news', 'Wire'], ['/backtest', 'View']] as const) {
+    for (const [path, name] of [['/news', 'Wire'], ['/backtest', 'Core']] as const) {
       await page.goto(path)
       await page.reload()
       await expect(primary(page).getByRole('link', { name })).toHaveAttribute('aria-current', /page|true/)
@@ -149,7 +149,7 @@ test.describe('as administrator', () => {
         await expect(optimizer(page)).toBeVisible()
       }
       // Keyboard: the primary links are focusable in order.
-      await primary(page).getByRole('link', { name: 'View' }).focus()
+      await primary(page).getByRole('link', { name: 'Core' }).focus()
       await page.keyboard.press('Tab')
       await expect(primary(page).getByRole('link', { name: 'Wire' })).toBeFocused()
     })

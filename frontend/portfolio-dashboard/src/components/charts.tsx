@@ -383,8 +383,9 @@ export function CorrelationHeatmap({ symbols, matrix }: { symbols: string[]; mat
       <span className="ml-auto tabular" aria-live="polite">{hover ? `${symbols[hover.i]} · ${symbols[hover.j]}: ${matrix[hover.i][hover.j].toFixed(3)}` : `${symbols.length} × ${symbols.length} · hover a cell for details, drag to move`}</span>
     </div>
   )
+  // As wide as its card (owner, 2026-12-04): cells grow with the room, up to MATRIX.maxCell.
   return (
-    <div className="max-w-3xl">
+    <div>
       <div className="mb-2 flex justify-end">
         <Button type="button" size="xs" variant="outline" onClick={() => setFullScreen(true)}>Full screen</Button>
       </div>
@@ -421,10 +422,12 @@ function MatrixView({ label, className, symbols, matrix, hover, onHover }: {
   }, [el])
 
   const n = symbols.length
-  const cell = cellSize(n, view.width)
+  // Company names (D-77) need a wider label column than tickers; the column labels on top truncate with the full name as title.
+  const labelWidth = symbols.some((s) => s.length > 7) ? 168 : MATRIX.labelWidth
+  const cell = cellSize(n, view.width, labelWidth)
   const step = cell + MATRIX.gap
   const rows = visibleRange(n, view.top, view.height, MATRIX.labelHeight, step)
-  const cols = visibleRange(n, view.left, view.width, MATRIX.labelWidth, step)
+  const cols = visibleRange(n, view.left, view.width, labelWidth, step)
   const area = n * step
   const range = (r: { from: number; to: number }) => Array.from({ length: r.to - r.from + 1 }, (_, k) => r.from + k)
   const visibleRows = range(rows)
@@ -436,9 +439,9 @@ function MatrixView({ label, className, symbols, matrix, hover, onHover }: {
       onScroll={(e) => { const t = e.currentTarget; setView({ left: t.scrollLeft, top: t.scrollTop, width: t.clientWidth, height: t.clientHeight }) }}>
       {/* Pictures of the numbers: screen readers get them from the data-table view of the card. The pinned labels use the
           opaque popover surface (cards are translucent over the world map), so scrolled cells never show through. */}
-      <div className="relative tabular" style={{ width: MATRIX.labelWidth + area, fontSize }} aria-hidden>
+      <div className="relative tabular" style={{ width: labelWidth + area, fontSize }} aria-hidden>
         <div className="sticky top-0 z-20 flex bg-popover" style={{ height: MATRIX.labelHeight }}>
-          <div className="sticky left-0 z-30 shrink-0 bg-popover" style={{ width: MATRIX.labelWidth }} />
+          <div className="sticky left-0 z-30 shrink-0 bg-popover" style={{ width: labelWidth }} />
           <div className="relative shrink-0" style={{ width: area }}>
             {visibleCols.map((j) => (
               <div key={j} title={symbols[j]} className="absolute top-0 truncate text-center font-medium text-muted-foreground" style={{ left: j * step, width: cell }}>{symbols[j]}</div>
@@ -446,11 +449,11 @@ function MatrixView({ label, className, symbols, matrix, hover, onHover }: {
           </div>
         </div>
         <div className="flex" style={{ height: area }}>
-          <div className="sticky left-0 z-10 shrink-0 bg-popover" style={{ width: MATRIX.labelWidth }}>
+          <div className="sticky left-0 z-10 shrink-0 bg-popover" style={{ width: labelWidth }}>
             <div className="relative h-full">
               {visibleRows.map((i) => (
                 <div key={i} title={symbols[i]} className="absolute left-0 flex items-center truncate pr-1 pl-1 font-medium text-muted-foreground"
-                  style={{ top: i * step, height: cell, width: MATRIX.labelWidth }}>{symbols[i]}</div>
+                  style={{ top: i * step, height: cell, width: labelWidth }}>{symbols[i]}</div>
               ))}
             </div>
           </div>
@@ -476,7 +479,7 @@ function MatrixView({ label, className, symbols, matrix, hover, onHover }: {
 
 // ------------------------------------------------------------------ weight vs risk contribution (grouped bars)
 
-export function RiskContributionChart({ items, height }: { items: { symbol: string; weight: number; risk: number | null }[]; height?: number }) {
+export function RiskContributionChart({ items, height, labelWidth = 56 }: { items: { symbol: string; weight: number; risk: number | null }[]; height?: number; labelWidth?: number }) {
   const data = items.filter((i) => i.weight > 1e-6).map((i) => ({ symbol: i.symbol, weight: i.weight, risk: i.risk ?? 0 }))
   const h = height ?? Math.max(160, data.length * 34 + 40)
   return (
@@ -485,7 +488,7 @@ export function RiskContributionChart({ items, height }: { items: { symbol: stri
         <BarChart data={data} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 0 }} barGap={2} barCategoryGap="28%">
           <CartesianGrid horizontal={false} stroke="var(--chart-grid)" />
           <XAxis type="number" {...axisProps} tickFormatter={(v) => pct(v, 0)} />
-          <YAxis type="category" dataKey="symbol" {...axisProps} width={56} />
+          <YAxis type="category" dataKey="symbol" {...axisProps} width={labelWidth} tick={{ ...axisProps.tick, fontSize: 10 }} />
           <Tooltip cursor={{ fill: 'var(--muted)', opacity: 0.5 }} content={({ active, payload, label }) => active && payload?.length ? (
             <TooltipBox title={String(label)} rows={[
               { name: 'Weight', color: seriesColor(0), value: pct(Number(payload[0]?.value)) },

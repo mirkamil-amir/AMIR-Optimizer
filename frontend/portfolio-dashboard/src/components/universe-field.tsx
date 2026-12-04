@@ -13,7 +13,7 @@ interface UniverseRow { symbol: string; name: string; observations: number | nul
 
 /**
  * The stocks an optimization may invest in (Math and ML Optimization alike): the chosen stocks as a searchable, paged
- * list with name and a remove button, "Browse stocks" to open the full stock list (`browseTo`, which starts with these
+ * list with name and a remove button, "Edit stocks" to open the full stock list (`browseTo`, which starts with these
  * stocks), the temporary selection and Clear.
  * Stocks without enough stored prices are marked; the pages explain and offer the download.
  */
@@ -29,8 +29,9 @@ export function UniverseField({ symbols, onChange, browseTo }: { symbols: string
   const short = rows.filter((r) => r.observations !== null && r.observations < MIN_OBSERVATIONS).length
 
   const columns: Column<UniverseRow>[] = [
-    { key: 'symbol', header: 'Symbol', sortValue: (r) => r.symbol, cell: (r) => <span className="font-medium">{r.symbol}</span> },
-    { key: 'name', header: 'Name', sortValue: (r) => r.name, cell: (r) => <span className="block max-w-56 truncate text-muted-foreground">{r.name}</span> },
+    // Company name first and bold, the ticker beside it (owner, 2026-12-04).
+    { key: 'name', header: 'Company Name', sortValue: (r) => r.name || r.symbol, cell: (r) => <span className="block max-w-72 truncate font-semibold" title={r.name}>{r.name || r.symbol}</span> },
+    { key: 'symbol', header: 'Symbol', sortValue: (r) => r.symbol, cell: (r) => <span className="text-muted-foreground">{r.symbol}</span> },
     {
       key: 'history', header: 'History', align: 'right', sortValue: (r) => r.observations,
       cell: (r) => r.observations === null ? <span className="text-xs text-muted-foreground">—</span>
@@ -57,13 +58,13 @@ export function UniverseField({ symbols, onChange, browseTo }: { symbols: string
         <p className="rounded-lg border border-dashed px-3 py-5 text-center text-sm text-muted-foreground">No stocks chosen yet.</p>
       ) : (
         <SearchableTable label="stocks in the universe" caption="Stocks in the universe" rows={rows} columns={columns} rowKey={(r) => r.symbol} dense pageSize={25} maxRows={8}
-          placeholder="Search symbol or name"
+          placeholder="Search company name or symbol"
           matches={(r, q) => r.symbol.toLowerCase().includes(q) || r.name.toLowerCase().includes(q)}
           breakdown={`${symbols.length.toLocaleString()} stocks${stocks.isLoading ? '' : ` · ${short.toLocaleString()} without enough history`}`} />
       )}
 
       <div className="flex flex-wrap gap-1.5">
-        <Button type="button" size="sm" variant="outline" render={<Link to={browseTo} state={{ universe: symbols }} />}>Browse stocks</Button>
+        <Button type="button" size="sm" variant="outline" render={<Link to={browseTo} state={{ universe: symbols }} />}>Edit stocks</Button>
         {selection.count > 0 && !sameAsSelection && (
           <Button type="button" size="sm" variant="ghost" onClick={() => onChange(selection.symbols)}>Use stock selection ({selection.count})</Button>
         )}

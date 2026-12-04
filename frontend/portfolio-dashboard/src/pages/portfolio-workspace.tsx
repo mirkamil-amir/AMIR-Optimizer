@@ -32,9 +32,6 @@ const SECTIONS = [
   { path: 'optimize', ...SECTION_NAMES.math },
   { path: 'ml-optimize', ...SECTION_NAMES.ml },
   { path: 'pilot', ...SECTION_NAMES.pilot },
-  { path: 'runs', ...SECTION_NAMES.history },
-  { path: 'backtest', ...SECTION_NAMES.backtest },
-  { path: 'comparison', ...SECTION_NAMES.comparison },
   { path: 'transactions', ...SECTION_NAMES.transactions },
 ] as const
 
@@ -83,7 +80,8 @@ export function PortfolioWorkspace() {
       {/* Long tabs list their sections in a sticky jump bar (AMIR-68); the index starts fresh on every tab and portfolio. */}
       <SectionIndexProvider key={`${portfolio.id}:${pageKey}`} pageKey={pageKey}>
         {/* Pilot places the bar below its own sub-tabs. */}
-        {!pageKey.startsWith('pilot/') && <SectionJumpBar />}
+        {/* Pilot, Solver and Pattern place it themselves, under their sub-tabs or step bar (D-75). */}
+        {!(pageKey.startsWith('pilot/') || pageKey === 'optimize' || pageKey === 'ml-optimize') && <SectionJumpBar />}
         <div key={portfolio.id}>
           <Suspense fallback={<LoadingBlock height="h-96" />}>
             <Outlet />

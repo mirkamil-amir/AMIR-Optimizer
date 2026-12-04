@@ -88,6 +88,16 @@ public sealed class MachineLearningController(MlExperimentService experiments) :
         return CreatedAtAction(nameof(Predictions), new { id }, set);
     }
 
+    /// <summary>
+    /// Save (D-80): writes an unsaved, finished experiment (sent with <c>draft: true</c>) – model files, versions, predictions,
+    /// results – with its finished backtests. An already stored one is returned unchanged; still learning → 409.
+    /// </summary>
+    [HttpPost("experiments/{id:guid}/save")]
+    [ProducesResponseType<MlExperimentDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public Task<MlExperimentDto> Save(Guid id, CancellationToken ct) => experiments.SaveAsync(id, ct);
+
     /// <summary>Deletes a finished experiment with its model artifacts and predictions.</summary>
     [HttpDelete("experiments/{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
