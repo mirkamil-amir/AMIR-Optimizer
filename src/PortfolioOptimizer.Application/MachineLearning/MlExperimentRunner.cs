@@ -28,17 +28,20 @@ public sealed class MlExperimentRunner(
     IModelArtifactStore artifacts,
     IOptions<MachineLearningOptions> options,
     TimeProvider clock,
+    UnsavedResults unsaved,
     ILogger<MlExperimentRunner> logger)
 {
     public async Task ExecuteAsync(Guid id, CancellationToken stoppingToken)
     {
-        var experiment = await db.MlExperiments.SingleOrDefaultAsync(e => e.Id == id, stoppingToken);
+        // An unsaved experiment (D-80) lives in memory only: the same training, but nothing is written until Save.
+        var draft = unsaved.Find(id);
+        var experiment = draft?.Entity as MlExperiment ?? await db.MlExperiments.SingleOrDefaultAsync(e => e.Id == id, stoppingToken);
         if (experiment is null || experiment.Status != JobStatus.Queued) return;
         experiment.Status = JobStatus.Running;
         experiment.StartedAtUtc = clock.GetUtcNow().UtcDateTime;
         experiment.ProgressPercent = 1;
         experiment.ProgressMessage = "Loading market data";
-        await db.SaveChangesAsync(stoppingToken);
+        if (draft is null) await db.SaveChangesAsync(stoppingToken);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(options.Value.MaxRunMinutes));
@@ -59,13 +62,14 @@ public sealed class MlExperimentRunner(
                 await Task.WhenAny(run, Task.Delay(1000, CancellationToken.None));
                 if (progress.Current is { } p && p.Percent != experiment.ProgressPercent)
                 {
-                    await db.MlExperiments.Where(e => e.Id == id).ExecuteUpdateAsync(s => s
+                    if (draft is not null) experiment.ProgressMessage = p.Message;
+                    else await db.MlExperiments.Where(e => e.Id == id).ExecuteUpdateAsync(s => s
                         .SetProperty(e => e.ProgressPercent, p.Percent).SetProperty(e => e.ProgressMessage, p.Message), CancellationToken.None);
                     experiment.ProgressPercent = p.Percent;
                 }
             }
             var result = await run;
-            await StoreAsync(experiment, result, data, timeout.Token);
+            await StoreAsync(experiment, result, data, draft, timeout.Token);
             experiment.Status = JobStatus.Succeeded;
             experiment.ProgressPercent = 100;
             experiment.ProgressMessage = "Completed";
@@ -95,12 +99,15 @@ public sealed class MlExperimentRunner(
         experiment.CompletedAtUtc = clock.GetUtcNow().UtcDateTime;
         experiment.DurationMs = sw.Elapsed.TotalMilliseconds;
         if (experiment.Status != JobStatus.Succeeded) experiment.ProgressMessage = experiment.Status.ToString();
-        db.MlExperiments.Update(experiment);
-        await db.SaveChangesAsync(CancellationToken.None);
+        if (draft is null)
+        {
+            db.MlExperiments.Update(experiment);
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
         logger.LogInformation("ML experiment {ExperimentId} finished with {Status} in {Elapsed:0} ms", id, experiment.Status, sw.Elapsed.TotalMilliseconds);
     }
 
-    private async Task StoreAsync(MlExperiment experiment, ExperimentResult result, MlData data, CancellationToken ct)
+    private async Task StoreAsync(MlExperiment experiment, ExperimentResult result, MlData data, UnsavedResult? draft, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var versions = new List<MlModelVersion>();
@@ -125,7 +132,15 @@ public sealed class MlExperimentRunner(
                 CreatedAtUtc = now,
                 DataSnapshotHash = result.DataSnapshotHash,
             };
-            var stored = await artifacts.SaveAsync(experiment.Id, versionId, ModelArtifact.Serialize(info.Model, manifest), ct);
+            var bytes = ModelArtifact.Serialize(info.Model, manifest);
+            StoredArtifact stored;
+            if (draft is null) stored = await artifacts.SaveAsync(experiment.Id, versionId, bytes, ct);
+            else
+            {
+                // Unsaved: the model file is written only on Save (path set then); the checksum is fixed now.
+                draft.Artifacts[versionId] = bytes;
+                stored = new StoredArtifact("", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), bytes.Length);
+            }
             versions.Add(new MlModelVersion
             {
                 Id = versionId,
@@ -168,9 +183,8 @@ public sealed class MlExperimentRunner(
             bt.Values.SelectMany(kv => StrategyMetrics.MonthlyReturns(bt.Dates, kv.Value).Select(m => new MonthlyReturnPoint(kv.Key, m.Year, m.Month, m.Return))).ToList(),
             bt.Warnings, bt.Methodology), MlJson.Options);
 
-        foreach (var v in versions) db.MlModelVersions.Add(v);
         var deployment = versions.Single(v => v.Role == "Deployment");
-        db.MlPredictionSets.Add(new MlPredictionSet
+        var set = new MlPredictionSet
         {
             Id = Guid.NewGuid(),
             ExperimentId = experiment.Id,
@@ -183,7 +197,17 @@ public sealed class MlExperimentRunner(
             Notes = [.. result.LatestPredictions.ConstructionNotes],
             UsesSimulatedData = data.UsesSimulatedData,
             PredictionsJson = JsonSerializer.Serialize(result.LatestPredictions.Predictions, MlJson.Options),
-        });
+        };
+        if (draft is null)
+        {
+            foreach (var v in versions) db.MlModelVersions.Add(v);
+            db.MlPredictionSets.Add(set);
+        }
+        else
+        {
+            experiment.ModelVersions = versions; // one reference swap: readers see none or all
+            draft.PredictionSet = set;
+        }
     }
 
     /// <summary>Per-stock funnel: data quality (loader) → samples (engine) → latest prediction and selection (construction).</summary>

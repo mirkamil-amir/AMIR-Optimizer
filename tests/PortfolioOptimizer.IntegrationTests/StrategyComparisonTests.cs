@@ -157,6 +157,9 @@ public sealed class StrategyComparisonTests(StrategyComparisonTests.Shared share
         Assert.Equal(["a", "b", "equal", "benchmark"], ml.Result!.Strategies.Select(s => s.Key));
         Assert.All(ml.Result.Strategies.Take(2), s => Assert.Equal(StrategyKind.MachineLearning, s.Kind));
         Assert.Equal(2, ml.Summary.StrategyLabels!.Count);
+        // The compared optimizations' ids, A then B: the Arena step lists the comparisons of one optimization (D-77).
+        Assert.Equal([_run.Id, _run2.Id], math.Summary.StrategyIds);
+        Assert.Equal([_experiment.Summary.Id, second.Summary.Id], ml.Summary.StrategyIds);
     }
 
     [Fact]
@@ -251,12 +254,93 @@ public sealed class StrategyComparisonTests(StrategyComparisonTests.Shared share
         }
         var list = await (await _user.GetAsync($"/api/v1/backtests?portfolioId={_portfolio.Id}")).ReadAsync<PagedResult<BacktestSummaryDto>>();
         Assert.Equal([OptimizationKind.MachineLearning, OptimizationKind.Mathematical], list.Items.Take(2).Select(b => b.StrategyKind!.Value));
+        // The backtested optimization's id, so Solver's and Pattern's Backtesting step can list its own backtests (D-77).
+        Assert.Equal([_experiment.Summary.Id, _run.Id], list.Items.Take(2).Select(b => b.StrategyId!.Value));
 
         var (stranger, _) = await _factory.CreateApprovedUserAsync(_admin);
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.PostJsonAsync("/api/v1/backtests/from-strategy", new CreateStrategyBacktestRequest
         {
             PortfolioId = _portfolio.Id, Strategy = Math(_run), StartDate = start, EndDate = end,
         })).StatusCode);
+    }
+
+    [Fact]
+    public async Task UnsavedOptimizations_StoreNothing_UntilSave_ThenWithTheirBacktests()
+    {
+        // D-80: Solve and Learn with draft: true hold the result in memory; no list shows it, no setting changes.
+        var p = await CreatePortfolioAsync(_user, "Unsaved", "USD");
+        var settingsBefore = p.Settings;
+        var run = await (await _user.PostJsonAsync($"/api/v1/portfolios/{p.Id}/optimization-runs", new RunOptimizationRequest
+        {
+            Settings = p.Settings with { Objective = ObjectiveKind.MinimumVariance, MaxWeight = 0.25 }, PersistSettings = true, Draft = true,
+        })).ReadAsync<OptimizationRunDto>();
+        Assert.Equal(OptimizationRunStatus.Succeeded, run.Status);
+        Assert.False(run.IsSaved);
+        Assert.False((await (await _user.GetAsync($"/api/v1/optimization-runs/{run.Id}")).ReadAsync<OptimizationRunDto>()).IsSaved);
+        Assert.Equal(0, (await (await _user.GetAsync($"/api/v1/portfolios/{p.Id}/optimization-runs")).ReadAsync<PagedResult<OptimizationRunSummaryDto>>()).TotalCount);
+        Assert.Equal(settingsBefore.MaxWeight, (await (await _user.GetAsync($"/api/v1/portfolios/{p.Id}")).ReadAsync<PortfolioDto>()).Settings.MaxWeight);
+
+        var created = await (await _user.PostJsonAsync("/api/v1/ml/experiments", new CreateMlExperimentRequest
+        {
+            Universe = [.. Universe], ModelFamily = ModelFamily.RidgeRegression, HistoryYears = 6, TopK = 4, MaxWeight = 0.3, PortfolioId = p.Id, Draft = true,
+        })).ReadAsync<MlExperimentDto>();
+        var experiment = await WaitAsync<MlExperimentDto>(_user, $"/api/v1/ml/experiments/{created.Summary.Id}", e => e.Summary.Status);
+        Assert.True(experiment.Summary.Status == JobStatus.Succeeded, experiment.Summary.Error);
+        Assert.False(experiment.Summary.IsSaved);
+        Assert.NotNull(experiment.LatestPredictions);
+        Assert.Equal(0, (await (await _user.GetAsync($"/api/v1/ml/experiments?portfolioId={p.Id}")).ReadAsync<PagedResult<MlExperimentSummaryDto>>()).TotalCount);
+        // Unsaved: not in the Arena's list, and Trade cannot use it.
+        var strategies = await (await _user.GetAsync($"/api/v1/portfolios/{p.Id}/strategies")).ReadAsync<List<PortfolioStrategyDto>>();
+        Assert.Empty(strategies);
+        // The Backtesting step of an unsaved result asks for them explicitly.
+        var withUnsaved = await (await _user.GetAsync($"/api/v1/portfolios/{p.Id}/strategies?includeUnsaved=true")).ReadAsync<List<PortfolioStrategyDto>>();
+        Assert.Equal([experiment.Summary.Id, run.Id], withUnsaved.Select(s => s.Id));
+        Assert.Equal(HttpStatusCode.NotFound, (await _user.PostJsonAsync($"/api/v1/optimization-runs/{run.Id}/trade-proposals", new { })).StatusCode);
+
+        // Backtests of unsaved optimizations are held with them.
+        var end = DateOnly.FromDateTime(DateTime.UtcNow);
+        var backtests = new List<BacktestDto>();
+        foreach (var strategy in new[] { Math(run), Ml(experiment) })
+        {
+            var queued = await (await _user.PostJsonAsync("/api/v1/backtests/from-strategy", new CreateStrategyBacktestRequest
+            {
+                PortfolioId = p.Id, Strategy = strategy, StartDate = end.AddYears(-2), EndDate = end, TransactionCostBps = 10,
+            })).ReadAsync<BacktestDto>();
+            Assert.False(queued.IsSaved);
+            var done = await WaitAsync<BacktestDto>(_user, $"/api/v1/backtests/{queued.Id}", b => b.Status);
+            Assert.True(done.Status == JobStatus.Succeeded, done.Error);
+            backtests.Add(done);
+        }
+        var listed = await (await _user.GetAsync($"/api/v1/backtests?portfolioId={p.Id}")).ReadAsync<PagedResult<BacktestSummaryDto>>();
+        Assert.All(listed.Items, b => Assert.False(b.IsSaved));
+        Assert.Equal(2, listed.TotalCount);
+
+        // Another user can neither read nor save them.
+        var (stranger, _) = await _factory.CreateApprovedUserAsync(_admin);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync($"/api/v1/optimization-runs/{run.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync($"/api/v1/ml/experiments/{experiment.Summary.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync($"/api/v1/backtests/{backtests[0].Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.PostJsonAsync($"/api/v1/portfolios/{p.Id}/optimization-runs/{run.Id}/save", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.PostJsonAsync($"/api/v1/ml/experiments/{experiment.Summary.Id}/save", new { })).StatusCode);
+
+        // Save stores each with its backtest; the portfolio's defaults change only now, as chosen at Solve.
+        var savedRun = await (await _user.PostJsonAsync($"/api/v1/portfolios/{p.Id}/optimization-runs/{run.Id}/save", new { })).ReadAsync<OptimizationRunDto>();
+        Assert.True(savedRun.IsSaved);
+        Assert.Equal(run.Allocation.Select(a => a.Weight), savedRun.Allocation.Select(a => a.Weight));
+        Assert.Equal(0.25, (await (await _user.GetAsync($"/api/v1/portfolios/{p.Id}")).ReadAsync<PortfolioDto>()).Settings.MaxWeight);
+        var savedMl = await (await _user.PostJsonAsync($"/api/v1/ml/experiments/{experiment.Summary.Id}/save", new { })).ReadAsync<MlExperimentDto>();
+        Assert.True(savedMl.Summary.IsSaved);
+        // The stored deployment model scores new data (its file was written on Save).
+        Assert.Equal(HttpStatusCode.Created, (await _user.PostJsonAsync($"/api/v1/ml/experiments/{experiment.Summary.Id}/predictions", new { })).StatusCode);
+
+        Assert.Equal(1, (await (await _user.GetAsync($"/api/v1/portfolios/{p.Id}/optimization-runs")).ReadAsync<PagedResult<OptimizationRunSummaryDto>>()).TotalCount);
+        Assert.Equal(1, (await (await _user.GetAsync($"/api/v1/ml/experiments?portfolioId={p.Id}")).ReadAsync<PagedResult<MlExperimentSummaryDto>>()).TotalCount);
+        var after = await (await _user.GetAsync($"/api/v1/backtests?portfolioId={p.Id}")).ReadAsync<PagedResult<BacktestSummaryDto>>();
+        Assert.Equal(2, after.TotalCount);
+        Assert.All(after.Items, b => Assert.True(b.IsSaved));
+        Assert.Equal(2, (await (await _user.GetAsync($"/api/v1/portfolios/{p.Id}/strategies")).ReadAsync<List<PortfolioStrategyDto>>()).Count);
+        // Saving again changes nothing.
+        Assert.Equal(HttpStatusCode.OK, (await _user.PostJsonAsync($"/api/v1/portfolios/{p.Id}/optimization-runs/{run.Id}/save", new { })).StatusCode);
     }
 
     [Fact]

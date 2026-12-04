@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useState, type ReactNode } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -88,15 +88,22 @@ const kindOptions = [
  * the simulation's period, capital, costs and rebalancing. `fixedPortfolioId`: inside a portfolio – its optimizations only,
  * no portfolio choice.
  */
-function BacktestAnOptimization({ fixedPortfolioId }: { fixedPortfolioId?: string }) {
+function BacktestAnOptimization({ fixedPortfolioId, fixedStrategy, onCreated }: {
+  fixedPortfolioId?: string
+  /** Solver's and Pattern's Backtesting step (D-77): this optimization only, no list to choose from. */
+  fixedStrategy?: string
+  onCreated?: (id: string) => void
+}) {
   const { portfolioId: defaultPortfolio, portfolios } = usePortfolioContext()
   const [portfolioId, setPortfolioId] = useState<string | undefined>(fixedPortfolioId ?? defaultPortfolio)
-  const strategies = usePortfolioStrategies(portfolioId)
+  const strategies = usePortfolioStrategies(portfolioId, !!fixedStrategy)
   const create = useCreateStrategyBacktest()
   const missingData = useMissingDataGuard()
   const navigate = useNavigate()
   const [kind, setKind] = useState<(typeof kindOptions)[number]['value']>('all')
-  const [key, setKey] = useState<string | null>(null)
+  // Next steps of Solver and Pattern link here with the optimization preselected (?optimization=<kind>:<id>, D-75).
+  const [searchParams] = useSearchParams()
+  const [key, setKey] = useState<string | null>(() => fixedStrategy ?? searchParams.get('optimization'))
   const [end, setEnd] = useState(() => isoDate(new Date()))
   const [start, setStart] = useState(() => { const d = new Date(); d.setFullYear(d.getFullYear() - 3); return isoDate(d) })
   const [capital, setCapital] = useState(100_000)
@@ -114,7 +121,8 @@ function BacktestAnOptimization({ fixedPortfolioId }: { fixedPortfolioId?: strin
       try {
         const b = await create.mutateAsync({ portfolioId, strategy: ref, startDate: start, endDate: end, initialCapital: capital, transactionCostBps: costs, rebalanceFrequency: rebalance })
         toast.success('Backtest queued', { description: 'It runs in the background; results appear automatically.' })
-        navigate(`${backtestBase(fixedPortfolioId)}/${b.id}`)
+        if (onCreated) onCreated(b.id)
+        else navigate(`${backtestBase(fixedPortfolioId)}/${b.id}`)
       } catch (e) {
         toast.error('Could not start backtest', { description: errorMessage(e) })
       }
@@ -130,11 +138,13 @@ function BacktestAnOptimization({ fixedPortfolioId }: { fixedPortfolioId?: strin
             walk-forward with its selected hyperparameters. Results before an ML Optimization&apos;s test period are marked as partly in-sample.
           </InfoTip>
         </CardTitle>
-        <CardDescription className="text-xs">Pick one optimization, then the period to simulate.</CardDescription>
+        <CardDescription className="text-xs">{fixedStrategy ? 'The period, capital, costs and rebalancing to simulate this optimization with.' : 'Pick one optimization, then the period to simulate.'}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {!fixedPortfolioId && <PortfolioPicker value={portfolioId} onChange={(id) => { setPortfolioId(id); setKey(null) }} id="bt-portfolio" />}
-        {portfolioId && (strategies.error ? <ErrorState error={strategies.error} /> : !strategies.data ? <LoadingBlock height="h-32" /> : list.length === 0
+        {fixedStrategy ? (
+          <p className="text-sm">{chosen ? <><span className="font-medium">{chosen.kind === 'MachineLearning' ? 'ML' : 'Math'} · {chosen.label}</span> <span className="text-xs text-muted-foreground">· {chosen.detail} · {chosen.stocks} stocks</span></> : <span className="text-muted-foreground">{strategies.data ? "This optimization is no longer available – an unsaved result is kept for 24 hours and until the server restarts. Solve it again." : "Loading the optimization…"}</span>}</p>
+        ) : portfolioId && (strategies.error ? <ErrorState error={strategies.error} /> : !strategies.data ? <LoadingBlock height="h-32" /> : list.length === 0
           ? <NoStrategies portfolioId={portfolioId} />
           : (
             <div className="space-y-2">
@@ -228,7 +238,7 @@ function BacktestResults({ bt }: { bt: Backtest }) {
             rowKey={(m) => m.name}
             dense
             columns={[
-              { key: 'n', header: 'Series', cell: (m) => <span className="flex items-center gap-2 font-medium"><span className="inline-block size-2.5 rounded-sm" style={{ background: seriesColor(r.metrics.indexOf(m)) }} aria-hidden />{m.name}</span> },
+              { key: 'n', header: 'Series', cell: (m) => <span className="flex items-center gap-2 font-medium"><span className="inline-block size-2.5 rounded-sm" style={{ background: seriesColor(r.metrics.indexOf(m)) }} aria-hidden />{SERIES_HINTS[m.name] ? <InfoTip of={m.name}>{SERIES_HINTS[m.name]}</InfoTip> : m.name}</span> },
               { key: 't', header: 'Total return', align: 'right', cell: (m) => pct(m.totalReturn, 1, true) },
               { key: 'a', header: 'CAGR', align: 'right', cell: (m) => <MetricValue metric={m.annualizedReturn} format={(v) => pct(v)} /> },
               { key: 'v', header: 'Volatility', align: 'right', cell: (m) => <MetricValue metric={m.annualizedVolatility} format={(v) => pct(v)} /> },
@@ -337,5 +347,54 @@ function MonthlyReturnsChart({ months }: { months: { year: number; month: number
       legend={series.map((x) => ({ name: x.name, color: x.color, dashed: x.dashed }))} table={timeSeriesTable(dates, series, (v) => pct(v, 1))}>
       <TimeSeriesChart dates={dates} series={series} format={(v) => pct(v, 0)} height={260} zeroLine />
     </ChartCard>
+  )
+}
+
+/**
+ * Solver's and Pattern's Backtesting step (D-77): Rewind for the optimization of this run only – its settings on the left
+ * with its earlier backtests, the chosen (or latest) backtest's result on the right. `?backtest=<id>` keeps the choice.
+ */
+/** What the reference series of a backtest are (their names are short since 2026-12-04, owner). */
+const SERIES_HINTS: Record<string, string> = {
+  'Buy & Hold': "The strategy's first allocation, bought on the first day and held without rebalancing.",
+  'Equal Weight': "1/N of the stocks with a full lookback window on the first day, held without rebalancing; same costs and cash reserve, none of the mandate's rules.",
+}
+
+export function BacktestStep({ portfolioId, strategy, after }: { portfolioId: string; strategy: string; after?: ReactNode }) {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const list = useBacktests(portfolioId)
+  const sourceId = strategy.slice(strategy.indexOf(':') + 1)
+  const mine = (list.data?.items ?? []).filter((b) => b.strategyId === sourceId)
+  const activeId = searchParams.get('backtest') ?? mine[0]?.id
+  const bt = useBacktest(activeId)
+  const choose = (id: string) => setSearchParams((p) => { const n = new URLSearchParams(p); n.set('backtest', id); return n }, { replace: true })
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[360px_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-4">
+          <BacktestAnOptimization fixedPortfolioId={portfolioId} fixedStrategy={strategy} onCreated={choose} />
+          {mine.length > 0 && (
+            <Card>
+              <CardHeader><CardTitle className="text-sm">Earlier backtests of this optimization</CardTitle></CardHeader>
+              <CardContent className="max-h-72 space-y-1 overflow-y-auto">
+                {mine.map((b) => (
+                  <button key={b.id} type="button" onClick={() => choose(b.id)} aria-current={b.id === activeId ? 'true' : undefined}
+                    className={cn('block w-full rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-muted', b.id === activeId && 'bg-muted')}>
+                    <div className="flex items-center justify-between gap-2"><span className="truncate font-medium">{b.name}</span><StatusBadge status={b.status} /></div>
+                    <div className="text-xs text-muted-foreground">{dateTime(b.createdAtUtc)}</div>
+                  </button>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+        <div className="min-w-0">
+          {list.isLoading || bt.isLoading ? <LoadingBlock height="h-96" /> : bt.error ? <ErrorState error={bt.error} /> : bt.data ? <BacktestResults bt={bt.data} /> : (
+            <EmptyState title="Not backtested yet" description="Choose the period on the left and press Rewind: this optimization is re-run on past prices with costs and rebalancing." />
+          )}
+        </div>
+      </div>
+      {after}
+    </div>
   )
 }

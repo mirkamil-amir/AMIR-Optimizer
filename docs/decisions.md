@@ -2,6 +2,111 @@
 
 Short records of decisions that are not obvious from the code. Newest first. Format: context → decision → consequences.
 
+## D-80 Nothing is stored until Save; Model holds only the model (2026-12-04)
+**Context:** the owner asked for a seventh step, "Save": without it no optimization result or data may be stored anywhere.
+Earlier optimizations, ML Optimizations, backtests and comparisons were deleted from the development database (backup first).
+**Decision:** Solve and Learn send `draft: true`; the server keeps the result – an `OptimizationRun`, or an `MlExperiment` with
+its model versions, model files (bytes), prediction set and results – detached in `UnsavedResults` (a singleton in memory,
+owner-scoped, 24 h, at most 40 per user, lost on restart). Backtests of an unsaved optimization are held with it. `POST
+…/optimization-runs/{id}/save` and `POST ml/experiments/{id}/save` store it with its finished backtests in one transaction
+(ML writes its model files first); "Save these settings as the portfolio's defaults" is applied only then. Lists, Trace, the
+Arena, Trade and comparisons use saved optimizations only; Result, Backtesting and the reality check work on unsaved ones
+too. Requests without `draft` are stored at once (API clients, tests, Matrix Pilot is unaffected). The Model card keeps
+the method, its target, covariance, lookback and risk-free rate; benchmark, costs, rebalancing, position limits, fractional
+shares and the defaults switch moved to the Mandate card above the group ranges.
+**Consequences:** steps Model Selection → Stock Review → Mandate → Solve/Learn → Result → Backtesting → Save; an unsaved
+result disappears after 24 hours or an API restart; one API instance holds it (no shared store).
+
+## D-79 Solver and Pattern: sub-tabs and six steps (2026-12-04)
+**Context:** the owner asked for a second row of panels under Solver and Pattern, a finer split of the mandate, a step bar
+that only says In process, Done or Waiting and fills from left to right, Trace inside each tab, and no earlier-mandates list.
+**Decision:** sub-tabs Optimizations · Arena · Trade · Trace. Optimizations has six steps – Model Selection (card "Model"),
+Stock Review (the equity universe), Mandate (card "Mandate" with the ranges, then Validate), Solve / Learn, Result (formerly
+Review), Backtesting – one screen each, one form kept in memory between them. Arena and Trade work on one successful
+optimization chosen in a picker (the latest by default); Trace lists the tab's own runs (`/runs` redirects to Solver's).
+The portfolio's Trace tab and the Earlier mandates lists are removed; "Edit mandate" still opens a run's settings
+(`?from=<run>&step=mandate`).
+**Consequences:** View · Solver · Pattern · Pilot · Ledger are the portfolio tabs; the stock chooser returns to Stock Review.
+
+## D-78 Background jobs in three lanes (2026-12-04)
+**Context:** a backtest stayed queued for minutes behind the scheduled price refresh of every tracked instrument, though it
+needs half a second; the owner asked for analyses to run at the same time, with the last available data.
+**Decision:** the worker runs three lanes side by side (`JobLane`): data (syncs, quote refreshes), training (ML
+Optimizations) and analysis (backtests, comparisons); each lane keeps one job at a time in queue order. An analysis reads the
+prices stored when it starts, as before; nothing waits for a download. "Download and continue" still waits for its own
+download before it starts the analysis, and an ML Optimization or comparison that queues a download of missing history runs
+in the data lane right after it (`BackgroundJob.Lane`); after a restart with downloads still queued, queued analyses go
+behind them too.
+**Consequences:** at most three jobs at once (plus a Pilot cycle); an analysis started during a refresh may miss the newest
+day for some stocks (its data snapshot hash and dates show what it used). A new job kind needs a lane.
+
+## D-77 Mandate, Backtesting and Arena as steps; company names first (2026-12-04)
+**Context:** the owner wanted the whole path from a mandate to a trade inside Solver and Pattern, and companies named
+before tickers.
+**Decision:** six steps, Mandate · Solve/Learn · Review · Backtesting · Arena · Trade, each a screen (`…/:runId`,
+`/backtest`, `/arena`, `/trade`). The setup card is the Mandate, with Earlier mandates beside it at its height (a double
+click fills the Mandate with that run's settings, `?from=`); Stocks, Restrictions and Validate span the width below.
+Validate is the only check button. Backtesting and Arena are Rewind's and Arena's forms with this optimization fixed (as
+strategy A in the Arena) and only its own earlier backtests and comparisons (the list endpoints now return the strategy
+ids); Trade holds the trade proposal only. Rewind and Arena are no longer portfolio tabs; the lists across portfolios stay
+on Lens and the old URLs still open. Review sections "Risk contribution" → "Risk", "Comparison with reference portfolios" →
+"Performance". Company names come first and bold in tables and replace tickers in chart labels (ticker when unknown).
+**Consequences:** the Pilot's live record in Arena (D-63) is reached by URL or from the Pilot tab, no longer by a tab;
+column labels of the correlation matrix truncate long names (full name on hover; rows have a wider label column).
+
+## D-76 One screen per step: Validate before Solve, Review and Trade (2026-12-04)
+**Context:** the owner wanted the steps of D-75 to be walked, not just shown: the setup screen still held Solve and the
+result screen still held the next steps.
+**Decision:** Solver has four screens. Set up (`…/optimize`): cards Setup (run assumptions, lookback, covariance, method,
+weights), Stocks, Restrictions (the ranges per sector, market, currency and label, always open) and Validate – every
+check, then a trial optimization of exactly these settings (`POST …/optimization-trial`, the run's code, nothing stored);
+only a successful trial lights Next; any change afterwards needs a new Validate. Solve (`?step=solve`, the same form kept
+in memory; a reload asks for Validate again): a summary, Solve, a progress bar and Next to Review. The server answers only
+when the run is stored, so the bar is an estimate from the trial's duration, says so and waits at 95 % until the answer.
+Review (`…/optimize/:runId`, also Pattern's `…/:id`): what would change as figures without a heading, the allocation with
+the change per stock as bars under its table, the analyses, then Next. Trade (`…/:id/trade`): Rewind, Arena and the trade
+proposal. Steps are named Set up · Solve/Learn · Review · Trade on both tabs. Pattern has no setup check, so no Validate:
+Learn stays on its setup screen.
+**Consequences:** Solve costs two optimizations (trial and run); a trial is rate-limited like a run. The correlation matrix
+uses its card's width (cells still at most 96 px).
+
+## D-75 Solver and Pattern as a work flow (2026-12-04)
+**Context:** the owner found that Solver and Pattern felt like reviewing the portfolio again: setup and latest result side
+by side, the result led by charts, no sign of where one is in the process or what comes next.
+**Decision:** both tabs follow four steps shown in a step bar (`WorkflowSteps`, states from stored data and the setup
+check – `lib/workflow.ts`): Set up → Solve / Learn → Review the change / Check the model → Test & act. Setup and result are
+separate screens: `…/optimize` (`ml-optimize`) is the setup with earlier runs beside it (`?from=<run>` starts from that
+run's settings – "Edit setup"); `…/optimize/:runId` is the result. A result leads with what would change against today's
+holdings (weights, actions, one-way turnover, cash; whole shares and costs stay with the trade proposal; an unvalued
+holding shows no change and no turnover) – Pattern first with a model check from test-period numbers only (the IC
+with |t| ≥ 2, a simple baseline rule, the walk-forward backtest vs equal weight, exploratory flag; labelled estimate / fact /
+caution) – then Next steps: Rewind and Arena with the run preselected (`?optimization=<kind>:<id>`) and the trade proposal.
+The explanatory analyses follow, folded as in D-74.
+**Consequences:** opening the tab starts at the setup, not at the latest result (the step bar links it); the Enlarge
+toggle is gone (the setup has the screen's width). Nothing is computed newly: the change table reshapes stored holdings and
+the run's weights, the model check reads stored metrics; no recommendation to use or trade a result.
+
+## D-74 One navigation layer per scope, summary first, three message levels (2026-12-04)
+**Amendment (owner, 2026-12-04):** the top-bar area is **Core** and the portfolio's first tab **View** (swapped); its
+sections are named News, Performance and Weights (the summary's return figures are "Returns", so no two sections share a
+name); the sidebar's "Portfolios" label is heading-sized and portfolio names start with a capital there (display only).
+**Context:** a UI review (AMIR-68) found portfolio pages of 3,300–5,200 px with every section given the same weight, the
+same destinations twice on one screen (sidebar Solver … Arena and the portfolio tabs), a portfolio dropdown in the
+header, urgent Pilot messages styled like data notes and five rows of four tiles on Pilot. The owner approved the plan.
+**Decision:** the sidebar holds **Lens**, **Forge** and the user's **portfolios** (active ones, most recently opened first,
+at most six, the open one always – switching keeps the open tab); Solver, Pattern, Pilot, Trace, Rewind and Arena are
+portfolio tabs only (supersedes the sidebar part of D-47 and D-67), and the lists across portfolios open from Lens
+("Open Trace/Rewind/Arena"); the header's portfolio dropdown is gone (on phones Record transaction moves into More).
+Long tabs show a sticky **jump bar** of their sections (`SectionIndexProvider`, `SectionJumpBar`); the summary is open
+and secondary sections are folded `ResultSection`s with a one-line summary, their open state kept per tab for the
+session (View tab: Risk, Performance, Weights; Solver: frontier, correlation, risk contribution,
+in-sample comparison; Pattern: validation details, explainability – the out-of-sample walk-forward backtest stays open;
+Pilot: behaviour and mandate fit). Messages use `Notice` with three levels – action needed, warning, note. Solve stays
+at the top of the form (owner, 2026-12-03) and is repeated in a sticky bar only while it is scrolled past.
+**Consequences:** results are still sections, never tabs; folding hides nothing that a label must show (in-sample
+captions, dates, currency and price kind stay visible). Old URLs (`/optimize`, `/pilot`, `/backtest`, …) keep working and
+belong to Lens in the navigation; `/portfolios` redirects to Lens.
+
 ## D-73 Ranges per sector, market, currency and label in Math Optimization (2026-12-03)
 **Context:** Math Optimization limited weights per stock and per sector only, although the universe spans 36 markets;
 Matrix Pilot's mandate had country and currency limits that only checked a proposal afterwards. The owner asked for a

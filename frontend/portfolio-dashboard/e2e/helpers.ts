@@ -73,3 +73,42 @@ export async function acceptDownloadIfAsked(page: Page) {
   await ask.waitFor({ state: 'visible', timeout: 3_000 }).catch(() => undefined)
   if (await ask.isVisible()) await ask.getByRole('button', { name: 'Download and continue' }).click()
 }
+
+/**
+ * Solver's flow (D-76, D-79): on to the Mandate step, Validate (every check and a trial run) → Next → Solve on the Solve
+ * screen → Next to Result.
+ * Missing prices are offered for download at Validate (and again at Solve if anything is still missing).
+ */
+export async function validateAndSolve(page: Page, timeout = 120_000) {
+  const validate = page.getByRole('button', { name: 'Validate', exact: true })
+  if ((await validate.count()) === 0) {
+    await page.getByRole('navigation', { name: 'Steps' }).getByRole('link', { name: /Mandate/ }).click()
+    await expect(page).toHaveURL(/step=mandate/)
+  }
+  await page.getByRole('button', { name: 'Validate', exact: true }).click()
+  await acceptDownloadIfAsked(page)
+  const next = page.getByRole('button', { name: 'Next', exact: true })
+  await expect(next).toBeEnabled({ timeout })
+  await next.click()
+  await expect(page).toHaveURL(/step=solve/)
+  await page.getByRole('button', { name: 'Solve', exact: true }).click()
+  await acceptDownloadIfAsked(page)
+  await expect(page.getByRole('progressbar', { name: 'Solving' })).toBeVisible()
+  await expect(next).toBeVisible({ timeout })
+  await next.click()
+  await expect(page).toHaveURL(/\/optimize\/[0-9a-f-]{36}$/)
+}
+
+/**
+ * Save (D-80), the last step: a result is held unsaved until saved. From a result (or its Backtesting) screen: open Save,
+ * save, and return to the result. Arena, Trade, Trace and the lists across portfolios show saved optimizations only.
+ */
+export async function saveResult(page: Page) {
+  const steps = page.getByRole('navigation', { name: 'Steps' })
+  await steps.getByRole('link', { name: /Save/ }).click()
+  await expect(page).toHaveURL(/\/save$/)
+  await page.getByRole('button', { name: /^Save (Math|ML) Optimization$/ }).click()
+  await expect(page.getByText(/^This (Math|ML) Optimization is saved\.$/)).toBeVisible({ timeout: 30_000 })
+  await steps.getByRole('link', { name: /Result/ }).click()
+  await expect(page).toHaveURL(/\/(ml-)?optimize\/[0-9a-f-]{36}$/)
+}

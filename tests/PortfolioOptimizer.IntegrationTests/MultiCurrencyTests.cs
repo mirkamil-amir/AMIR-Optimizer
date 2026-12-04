@@ -179,6 +179,32 @@ public sealed class MultiCurrencyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ATrialOptimization_SolvesLikeARun_AndStoresNothing()
+    {
+        var p = await CreatePortfolioAsync("EUR");
+        var url = $"/api/v1/portfolios/{p.Id}/optimization-trial";
+        var ok = await (await _client.PostJsonAsync(url, new CheckOptimizationRequest { Settings = p.Settings with { MaxWeight = 0.5 } }))
+            .ReadAsync<OptimizationTrialDto>();
+        Assert.Equal("Succeeded", ok.Status);
+        Assert.NotNull(ok.Volatility);
+        Assert.True(ok.Holdings > 0);
+        Assert.True(ok.ElapsedMs >= 0);
+
+        // The same limits a run stores as infeasible: the trial says so without storing it.
+        var tight = await (await _client.PostJsonAsync(url, new CheckOptimizationRequest
+        {
+            Settings = p.Settings with { MaxWeight = 0.5, CurrencyLimits = [], CountryLimits = new() { ["US"] = 0.05, ["DE"] = 0.05, ["JP"] = 0.05 }, CountryMinimums = [], SectorMinimums = [] },
+        })).ReadAsync<OptimizationTrialDto>();
+        Assert.Equal("Infeasible", tight.Status);
+        Assert.Null(tight.ExpectedReturn);
+
+        var runs = await (await _client.GetAsync($"/api/v1/portfolios/{p.Id}/optimization-runs")).ReadAsync<PagedResult<OptimizationRunSummaryDto>>();
+        Assert.Equal(0, runs.TotalCount);
+        var saved = await (await _client.GetAsync($"/api/v1/portfolios/{p.Id}")).ReadAsync<PortfolioDto>();
+        Assert.Equal(p.Settings.MaxWeight, saved.Settings.MaxWeight);   // the portfolio's settings are unchanged
+    }
+
+    [Fact]
     public async Task NewListings_TakeTheCurrencyOfTheirExchange()
     {
         var de = await (await _client.PostJsonAsync("/api/v1/assets", new CreateAssetRequest { Symbol = "ZZTEST.DE" })).ReadAsync<AssetDto>();

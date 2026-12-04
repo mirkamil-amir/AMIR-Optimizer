@@ -84,12 +84,13 @@ public sealed class StrategyComparisonService(
         foreach (var s in snapshots.Where(s => s.Currency != currency.Currency))
             comparison.Warnings.Add($"{s.Label} was computed in {s.Currency}; in the comparison it is re-evaluated on {currency.Currency} returns.");
         if (currency.Note is not null) comparison.Warnings.Add(currency.Note);
-        // The benchmark (and any stock) without enough history is downloaded first; jobs run in order.
+        // The benchmark (and any stock) without enough history is downloaded first; the comparison then runs in the data lane
+        // right after that download (D-78), otherwise in its own lane.
         var queued = await marketData.EnsureHistoryAsync([.. a.Universe.Union(b.Universe), benchmark], start.AddYears(-3), 60, ct);
         if (queued.Count > 0) comparison.Warnings.Add($"Price history for {string.Join(", ", queued)} was incomplete and is downloaded before the comparison runs.");
         db.StrategyComparisons.Add(comparison);
         await db.SaveChangesAsync(ct);
-        await queue.EnqueueAsync(new BackgroundJob(BackgroundJobKind.StrategyComparison, comparison.Id), ct);
+        await queue.EnqueueAsync(new BackgroundJob(BackgroundJobKind.StrategyComparison, comparison.Id, queued.Count > 0 ? JobLane.Data : null), ct);
         return ToDto(comparison);
     }
 
@@ -124,7 +125,7 @@ public sealed class StrategyComparisonService(
 
     private static StrategyComparisonSummaryDto Summary(StrategyComparison c) => new(c.Id, c.Name, c.Status, c.ProgressPercent, c.ProgressMessage,
         c.CreatedAtUtc, c.CompletedAtUtc, c.EvaluationStart, c.EvaluationEnd, c.OptimizationRunId, c.MlExperimentId, c.UsesSimulatedData, c.IsFair, c.Error,
-        c.PortfolioId, Configuration(c).Strategies!.Select(s => s.Label).ToList());
+        c.PortfolioId, Configuration(c).Strategies!.Select(s => s.Label).ToList(), Configuration(c).Strategies!.Select(s => s.SourceId).ToList());
 
     /// <summary>The stored configuration with its strategies resolved (also for the format before 2026-10-24).</summary>
     internal static ComparisonConfigurationDto Configuration(StrategyComparison c)

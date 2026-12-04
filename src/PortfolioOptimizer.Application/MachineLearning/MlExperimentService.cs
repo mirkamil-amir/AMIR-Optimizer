@@ -52,6 +52,7 @@ public sealed class MlExperimentService(
     ICurrentUser currentUser,
     IOptions<MachineLearningOptions> options,
     TimeProvider clock,
+    UnsavedResults unsaved,
     ILogger<MlExperimentService> logger)
 {
     public const string Disclaimer =
@@ -102,6 +103,7 @@ public sealed class MlExperimentService(
             errors["modelFamily"] = [$"{Label(request.ModelFamily)} does not support the target {TargetLabel(request.Target)}."];
         var badFeatures = request.Features.Where(f => FeatureCatalog.All.All(c => c.Name != f)).ToList();
         if (badFeatures.Count > 0) errors["features"] = [$"Unknown feature(s): {string.Join(", ", badFeatures)}."];
+        if (request.Draft && request.PortfolioId is null) errors["portfolioId"] = ["An unsaved ML Optimization belongs to a portfolio."];
         if (errors.Count > 0) throw new ValidationException(errors);
 
         // An experiment of a portfolio is computed in that portfolio's base currency (owner-scoped: another user's → 404).
@@ -115,7 +117,8 @@ public sealed class MlExperimentService(
         var currency = await UniverseCurrency.ResolveAsync(db, universe, benchmark, portfolio?.BaseCurrency ?? request.Currency, ct);
         benchmark = currency.Benchmark;
 
-        var active = await db.MlExperiments.CountAsync(e => e.OwnerId == owner && (e.Status == JobStatus.Queued || e.Status == JobStatus.Running), ct);
+        var active = await db.MlExperiments.CountAsync(e => e.OwnerId == owner && (e.Status == JobStatus.Queued || e.Status == JobStatus.Running), ct)
+                     + unsaved.OfOwner(owner).Count(r => r.Entity is MlExperiment { Status: JobStatus.Queued or JobStatus.Running });
         if (active >= options.Value.MaxActiveExperimentsPerUser)
             throw new ConflictException($"You already have {active} experiment(s) queued or running (limit {options.Value.MaxActiveExperimentsPerUser}). Wait for them to finish.");
 
@@ -146,14 +149,19 @@ public sealed class MlExperimentService(
             ConfigJson = JsonSerializer.Serialize(normalized, MlJson.Options),
         };
         if (currency.Note is not null) experiment.Warnings.Add(currency.Note);
-        // Missing history (typically an index benchmark or newly selected stocks) is downloaded first: the worker runs
-        // jobs in order, so the experiment starts once the prices are stored.
+        // Missing history (typically an index benchmark or newly selected stocks) is downloaded first: the experiment then runs
+        // in the data lane right after that download, so it starts once the prices are stored (D-78); otherwise in its own lane.
         var queued = await marketData.EnsureHistoryAsync([.. universe, benchmark], experiment.HistoryStart, MlDataLoader.MinimumObservations, ct);
         if (queued.Count > 0)
             experiment.Warnings.Add($"Price history for {string.Join(", ", queued)} was incomplete and is downloaded before training starts.");
-        db.MlExperiments.Add(experiment);
-        await db.SaveChangesAsync(ct);
-        await queue.EnqueueAsync(new BackgroundJob(BackgroundJobKind.MlExperiment, experiment.Id), ct);
+        if (request.Draft)
+            unsaved.Put(new UnsavedResult { Id = experiment.Id, OwnerId = owner, PortfolioId = portfolio!.Id, Entity = experiment, ExpiresAtUtc = unsaved.NewExpiry() });
+        else
+        {
+            db.MlExperiments.Add(experiment);
+            await db.SaveChangesAsync(ct);
+        }
+        await queue.EnqueueAsync(new BackgroundJob(BackgroundJobKind.MlExperiment, experiment.Id, queued.Count > 0 ? JobLane.Data : null), ct);
         logger.LogInformation("ML experiment {ExperimentId} queued by {UserId}: {Family} {Target}", experiment.Id, owner, request.ModelFamily, request.Target);
         return await ToDtoAsync(experiment, ct);
     }
@@ -182,6 +190,7 @@ public sealed class MlExperimentService(
     {
         var experiment = await LoadAsync(id, ct);
         // Only sets whose model version is part of the experiment snapshot loaded above (the job may commit in between).
+        if (unsaved.Find(id)?.PredictionSet is MlPredictionSet draftSet) return [await ToDtoAsync(draftSet, experiment, ct)];
         var versionIds = experiment.ModelVersions.Select(v => v.Id).ToList();
         var sets = await db.MlPredictionSets.AsNoTracking().Where(p => p.ExperimentId == id && versionIds.Contains(p.ModelVersionId))
             .OrderByDescending(p => p.CreatedAtUtc).Take(20).ToListAsync(ct);
@@ -197,6 +206,7 @@ public sealed class MlExperimentService(
     public async Task<MlPredictionSetDto> PredictAsync(Guid id, CancellationToken ct)
     {
         var experiment = await LoadAsync(id, ct);
+        if (unsaved.Contains(id)) throw new ConflictException("Save the ML Optimization before scoring new data with it.");
         if (experiment.Status != JobStatus.Succeeded) throw new ConflictException("Only completed experiments can produce predictions.");
         var version = experiment.ModelVersions.Where(v => v.Role == "Deployment").MaxBy(v => v.Version)
                       ?? throw new ConflictException("The experiment has no deployment model.");
@@ -231,8 +241,59 @@ public sealed class MlExperimentService(
         return await ToDtoAsync(set, experiment, ct);
     }
 
+    /// <summary>
+    /// Save (D-80): writes an unsaved, finished experiment of the caller – model files, model versions, prediction set, results –
+    /// and its finished backtests. An experiment that is already stored is returned as it is; still training or a backtest still
+    /// running → 409; a failed one cannot be saved; another user's or an expired one → 404.
+    /// </summary>
+    public async Task<MlExperimentDto> SaveAsync(Guid id, CancellationToken ct)
+    {
+        var owner = currentUser.RequireUserId();
+        if (unsaved.Get(id, owner) is not { } draft) return await GetAsync(id, ct);
+        var experiment = draft.As<MlExperiment>();
+        if (experiment.Status is JobStatus.Queued or JobStatus.Running) throw new ConflictException("The ML Optimization is still learning; save it once it has finished.");
+        if (experiment.Status != JobStatus.Succeeded) throw new ConflictException("Only a finished ML Optimization can be saved.");
+        var portfolio = await portfolios.LoadAsync(draft.PortfolioId, ct);
+        portfolio.EnsureActive();
+        var backtests = unsaved.ChildrenOf(id);
+        if (backtests.Any(b => b.As<BacktestRun>().Status is JobStatus.Queued or JobStatus.Running))
+            throw new ConflictException("A backtest of this ML Optimization is still running; save once it has finished.");
+
+        foreach (var version in experiment.ModelVersions)
+        {
+            var bytes = draft.Artifacts.TryGetValue(version.Id, out var b) ? b : throw new ConflictException("The model file of this ML Optimization is missing; run it again.");
+            var stored = await artifacts.SaveAsync(experiment.Id, version.Id, bytes, ct);
+            version.ArtifactPath = stored.RelativePath;
+            version.ArtifactSha256 = stored.Sha256;
+            version.ArtifactSizeBytes = stored.SizeBytes;
+        }
+        try
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            db.MlExperiments.Add(experiment); // with its model versions
+            if (draft.PredictionSet is MlPredictionSet set) db.MlPredictionSets.Add(set);
+            foreach (var bt in backtests) db.Backtests.Add(bt.As<BacktestRun>());
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch
+        {
+            await artifacts.DeleteExperimentAsync(experiment.Id, CancellationToken.None);
+            throw;
+        }
+        unsaved.Remove(id);
+        logger.LogInformation("ML experiment {ExperimentId} saved with {Backtests} backtest(s)", id, backtests.Count);
+        return await GetAsync(id, ct);
+    }
+
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
+        if (unsaved.Get(id, currentUser.RequireUserId()) is { } draft)
+        {
+            if (draft.As<MlExperiment>().Status is JobStatus.Queued or JobStatus.Running) throw new ConflictException("A queued or running experiment cannot be deleted.");
+            unsaved.Remove(id);
+            return;
+        }
         var experiment = await LoadAsync(id, ct, tracking: true);
         if (experiment.Status is JobStatus.Queued or JobStatus.Running) throw new ConflictException("A queued or running experiment cannot be deleted.");
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
@@ -253,6 +314,7 @@ public sealed class MlExperimentService(
     /// </summary>
     public async Task<MlExperimentDto> AssignPortfolioAsync(Guid id, Guid? portfolioId, CancellationToken ct)
     {
+        if (unsaved.Contains(id)) throw new ConflictException("Save the ML Optimization first.");
         var experiment = await LoadAsync(id, ct, tracking: true);
         if (portfolioId is { } pid)
         {
@@ -270,6 +332,7 @@ public sealed class MlExperimentService(
     public async Task<MlExperiment> LoadAsync(Guid id, CancellationToken ct, bool tracking = false)
     {
         var owner = currentUser.RequireUserId();
+        if (!tracking && unsaved.Get(id, owner) is { } draft) return draft.As<MlExperiment>();
         var q = db.MlExperiments.Include(e => e.ModelVersions).Where(e => e.Id == id && e.OwnerId == owner);
         if (!tracking) q = q.AsNoTracking();
         return await q.SingleOrDefaultAsync(ct) ?? throw new NotFoundException("ML experiment", id);
@@ -280,11 +343,12 @@ public sealed class MlExperimentService(
         // The experiment and its versions were loaded together; a running job may commit sets afterwards, so only use
         // sets that belong to the loaded versions (consistent view).
         var versionIds = e.ModelVersions.Select(v => v.Id).ToList();
-        var latestSet = versionIds.Count == 0 ? null : await db.MlPredictionSets.AsNoTracking()
+        var draft = unsaved.Find(e.Id);
+        var latestSet = draft is not null ? draft.PredictionSet as MlPredictionSet : versionIds.Count == 0 ? null : await db.MlPredictionSets.AsNoTracking()
             .Where(p => p.ExperimentId == e.Id && versionIds.Contains(p.ModelVersionId))
             .OrderByDescending(p => p.CreatedAtUtc).FirstOrDefaultAsync(ct);
         return new MlExperimentDto(
-            Summary(e),
+            Summary(e) with { IsSaved = draft is null },
             JsonSerializer.Deserialize<CreateMlExperimentRequest>(e.ConfigJson, MlJson.Options)!,
             e.FeatureSetVersion,
             e.BenchmarkSymbol,

@@ -35,10 +35,14 @@ prices); migrations in `Persistence/Migrations` (create with `dotnet ef migratio
 the API's `migrate` command (`migrate` compose service) with an owner role, the API runs with a DML-only role. Query
 shape rules (no per-row `HistoricalPrices.Any`, batched price queries): `docs/performance.md`. **There is no cache
 layer** (no Redis, no response cache) – fix queries first; measure with `PERF_BENCH=1` (`PerformanceBenchmarkTests`).
+Unsaved optimization results (D-80) are not a cache: `Application/Common/UnsavedResults.cs` holds detached runs, ML
+Optimizations (model bytes) and their backtests per owner until Save (`…/save` endpoints) – never add them to a DbContext
+before Save, and give any new read of a run, experiment or backtest an owner-scoped look into it where the step needs it.
 
 ## Background work
-`src/PortfolioOptimizer.Infrastructure/Jobs/BackgroundJobWorker.cs` with `ChannelBackgroundJobQueue.cs`: one worker,
-sequential; on start, `Running` jobs are marked failed and `Queued` jobs re-enqueued. Hosted services also run
+`src/PortfolioOptimizer.Infrastructure/Jobs/BackgroundJobWorker.cs` with `ChannelBackgroundJobQueue.cs`: three lanes side
+by side (`JobLane`: data – syncs, quote refreshes; training – ML; analysis – backtests, comparisons), each sequential, so an
+analysis never waits for a download and uses the prices stored when it starts; a new job kind needs a lane in `JobLanes.Of`; on start, `Running` jobs are marked failed and `Queued` jobs re-enqueued. Hosted services also run
 `ScheduledMarketDataRefresh`, the news refresh (page-view) and `NewsScheduleWorker` (all feeds + held/watched/curated
 companies on a timer, `News:Schedule`; off in tests). Jobs must load their entities owner-scoped and be safe to re-run.
 

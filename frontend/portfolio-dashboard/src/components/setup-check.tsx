@@ -16,7 +16,8 @@ export function SetupCheckPanel({ check, stale, checking, error, localProblems, 
   checking: boolean
   error?: string
   localProblems: string[]
-  onCheck: () => void
+  /** A separate Check setup button; Solver leaves it out – Validate checks (owner, 2026-12-04, D-77). */
+  onCheck?: () => void
   onFix: (fix: SetupFix) => void
   /** Fits every range at once (each kind's room, then the smallest change for clashes); shown only when something can be fitted. */
   onFit?: () => void
@@ -48,9 +49,11 @@ export function SetupCheckPanel({ check, stale, checking, error, localProblems, 
           {onFit && (
             <Button type="button" size="sm" onClick={onFit} disabled={fitting}>{fitting && <MatrixLoader />} Make it fit</Button>
           )}
-          <Button type="button" variant="outline" size="sm" onClick={onCheck} disabled={checking}>
-            {checking && <MatrixLoader />} Check setup
-          </Button>
+          {onCheck && (
+            <Button type="button" variant="outline" size="sm" onClick={onCheck} disabled={checking}>
+              {checking && <MatrixLoader />} Check setup
+            </Button>
+          )}
         </span>
       </div>
       {error && <p role="alert" className="text-xs text-destructive">The check failed: {error}</p>}

@@ -69,7 +69,7 @@ describe('portfolio workspace', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Tech' })).toBeInTheDocument()
     expect(screen.getByText('Research ideas')).toBeInTheDocument()
     expect(screen.getByText('section of b (scoped)')).toBeInTheDocument()
-    expect(within(screen.getByRole('navigation', { name: 'Portfolio sections' })).getByRole('link', { name: 'Core' })).toHaveAttribute('aria-current', 'page')
+    expect(within(screen.getByRole('navigation', { name: 'Portfolio sections' })).getByRole('link', { name: 'View' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('says on every tab that an AI manages the portfolio, linking to its Pilot tab (D-67)', async () => {
@@ -91,12 +91,12 @@ describe('portfolio workspace', () => {
     const nav = await screen.findByRole('navigation', { name: 'Portfolio sections' })
     const links = within(nav).getAllByRole('link')
     expect(links.map((l) => l.textContent)).toEqual([
-      'Core', 'Solver', 'Pattern', 'Pilot', 'Trace', 'Rewind', 'Arena', 'Ledger',
+      // No Rewind, Arena or Trace tab (D-77, D-79): they are sub-tabs or steps of Solver and Pattern.
+      'View', 'Solver', 'Pattern', 'Pilot', 'Ledger',
     ])
     for (const link of links) expect(link.getAttribute('href')).toMatch(/^\/portfolios\/a(\/|$)/)
-    expect(within(nav).getByRole('link', { name: 'Trace' })).toHaveAttribute('href', '/portfolios/a/runs')
     // The branded names keep their plain term for screen readers (and as tooltip).
-    expect(within(nav).getByRole('link', { name: 'Rewind' })).toHaveAccessibleDescription(/^Backtesting:/)
+    expect(within(nav).getByRole('link', { name: 'Solver' })).toHaveAccessibleDescription(/^Math Optimization:/)
     expect(within(nav).getByRole('link', { name: 'Ledger' })).toHaveAccessibleDescription(/^Transactions:/)
   })
 

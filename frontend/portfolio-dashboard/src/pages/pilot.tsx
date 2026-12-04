@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useParams } from 'react-router'
 import { toast } from 'sonner'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -12,11 +11,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { EmptyState, ErrorState, LoadingBlock, MetricCard, MetricGroup, MetricValue, ResultSection, Warnings } from '@/components/common'
+import { EmptyState, ErrorState, InfoTip, LoadingBlock, MetricCard, MetricGroup, MetricValue, Notice, ResultSection, Warnings } from '@/components/common'
 import { SearchableTable, type Column } from '@/components/data-table'
 import { TimeSeriesChart, Legend, seriesColor } from '@/components/charts'
 import { MatrixLoader, WorkingPanel } from '@/components/matrix-loader'
 import { NavHint } from '@/components/nav-hint'
+import { SectionJumpBar } from '@/components/section-index'
 import { ReportingCurrencySelect } from '@/components/currency'
 import { MandateForm } from '@/components/mandate-form'
 import { fromForm, toForm } from '@/lib/mandate'
@@ -102,10 +102,7 @@ export function PilotPortfolioRedirect() {
 function ModelNote({ model }: { model: PilotModel }) {
   if (!model.available)
     return (
-      <Alert>
-        <AlertTitle>No language model is configured</AlertTitle>
-        <AlertDescription>Matrix Pilot needs one (MATRIX_PILOT_PROVIDER or AGENT_LLM_PROVIDER, with its key, in .env). It never falls back to fixed rules, so it cannot be switched on until a model is configured.</AlertDescription>
-      </Alert>
+      <Notice level="warning" title="No language model is configured">Matrix Pilot needs one (MATRIX_PILOT_PROVIDER or AGENT_LLM_PROVIDER, with its key, in .env). It never falls back to fixed rules, so it cannot be switched on until a model is configured.</Notice>
     )
   return (
     <div className="space-y-1">
@@ -195,6 +192,8 @@ export function PilotPortfolioPage({ section }: { section: PortfolioSection }) {
           {pilot && <PilotActions overview={o} pilot={pilot} />}
         </div>
       </div>
+      {/* The sections of this sub-tab, below the sub-tabs and controls (AMIR-68). */}
+      <SectionJumpBar />
       {!pilot ? <SetupCard overview={o} /> : <PilotSection overview={o} pilot={pilot} section={section} />}
     </>
   )
@@ -230,20 +229,19 @@ function PilotAlerts({ overview, pilot, section }: { overview: PilotOverview; pi
   const running = pilot.displayStatus === 'RUNNING'
   return (
     <>
+      {/* Both wait for the owner, so they are "action needed" notices, not quiet notes (AMIR-68). */}
       {pilot.status === 'KillSwitched' || pilot.status === 'Paused' ? (
-        <Alert>
-          <AlertTitle>{pilot.status === 'KillSwitched' ? 'Stopped by the kill switch' : 'Paused by the system'} {pilot.pausedAtUtc && `· ${dateTime(pilot.pausedAtUtc)}`}</AlertTitle>
-          <AlertDescription>{pilot.pauseReason} No decision or trade happens until you resume. Booked trades stay in the ledger.</AlertDescription>
-        </Alert>
+        <Notice level="action"
+          title={<>{pilot.status === 'KillSwitched' ? 'Stopped by the kill switch' : 'Paused by the system'} {pilot.pausedAtUtc && `· ${dateTime(pilot.pausedAtUtc)}`}</>}>
+          {pilot.pauseReason} No decision or trade happens until you resume (Resume, top right). Booked trades stay in the ledger.
+        </Notice>
       ) : null}
       {!pilot.modelMatchesConfiguration && (
-        <Alert>
-          <AlertTitle>The configured models changed</AlertTitle>
-          <AlertDescription>
-            This pilot was set up with {modelText(pilot)}; the server now runs {modelText(overview.configuredModel)}. Cycles fail (no trade)
-            until you confirm the change in the mandate, so decisions of different models are never mixed up.
-          </AlertDescription>
-        </Alert>
+        <Notice level="action" title="The configured models changed"
+          action={section !== 'mandate' ? <Button size="sm" variant="outline" render={<Link to={pilotPath('mandate', pilot.portfolioId)} />}>Open Mandate</Button> : undefined}>
+          This pilot was set up with {modelText(pilot)}; the server now runs {modelText(overview.configuredModel)}. Cycles fail (no trade)
+          until you confirm the change in the mandate, so decisions of different models are never mixed up.
+        </Notice>
       )}
       {running && (
         <WorkingPanel title={`Deciding: ${phaseLabel[pilot.runningPhase ?? 'Queued']}`}
@@ -321,21 +319,30 @@ function StatusSection({ pilot, currency }: { pilot: Pilot; currency?: string })
   const live = cmp.data?.pilot
   const e = pilot.evaluation
   const ccy = pilot.baseCurrency
+  const benchmark = cmp.data?.benchmark?.label ?? pilot.mandate.benchmark
   return (
+    <>
+    {/* One row of what matters now (AMIR-68); the model, cash, behaviour and fit to the mandate are one folded section below. */}
     <ResultSection title="At a glance" titleHidden hint="Where the pilot stands now. Figures come from the ledger and stored prices; the live record starts at the baseline.">
-      <MetricGroup title="Matrix Pilot" columns={4}>
-        <MetricCard label="Status" value={<StatusBadge status={pilot.displayStatus} />} sub={pilot.status === 'Active' ? `since ${dateTime(pilot.enabledAtUtc)}` : pilot.pauseReason ?? undefined} />
+      <MetricGroup title="Matrix Pilot" columns={4} period={pilot.baseline ? `live record since ${dateTime(pilot.baseline.atUtc)}` : undefined}
+        hint="Time-weighted return of this portfolio's ledger from the baseline; deposits and withdrawals are flows, not returns.">
+        <MetricCard label="Status" value={<StatusBadge status={pilot.displayStatus} />}
+          sub={pilot.status === 'Active' ? `since ${dateTime(pilot.enabledAtUtc)} · ${modelText(pilot)}` : modelText(pilot)} />
+        <MetricCard label="Return since baseline" value={<MetricValue metric={live?.totalReturn} format={(v) => pct(v, 2, true)} />} tone="signed" numeric={live?.totalReturn.value}
+          sub={cmp.data?.benchmark ? <>{benchmark} <MetricValue metric={cmp.data.benchmark.totalReturn} format={(v) => pct(v, 2, true)} /></> : benchmark ? `Benchmark ${benchmark}` : undefined} />
+        <MetricCard label="Maximum drawdown" value={<MetricValue metric={live?.maxDrawdown} format={(v) => pct(v)} />} sub={`Pause at ${pct(pilot.mandate.drawdownPauseThreshold, 0)}`} />
+        <MetricCard label="Next decision" value={<span className="text-base">{pilot.nextDecisionAtUtc ? dateTime(pilot.nextDecisionAtUtc) : '—'}</span>}
+          sub={`${pilot.frequency} · ${pilot.lastDecisionAtUtc ? `last ${relativeTime(pilot.lastDecisionAtUtc)}` : 'no decision yet'}`} />
+      </MetricGroup>
+    </ResultSection>
+    <ResultSection title="Behaviour and mandate fit" collapsible
+      summary={`${e.rebalanced + e.noTrade} decided · ${e.skipped + e.blocked + e.failed} not decided · ${e.fitRevisions} revision${e.fitRevisions === 1 ? '' : 's'}`}
+      hint="The model and setup, how the pilot behaved over its recorded cycles and how often its proposals fitted the mandate.">
+      <MetricGroup title="Setup">
         <MetricCard label="AI model" value={<span className="text-base">{modelText(pilot)}</span>} sub={`Effort ${pilot.effort}`} hint="Recorded on every decision, so a later model change never relabels old decisions." />
         <MetricCard label="Decision frequency" value={pilot.frequency} sub={`Mandate version ${pilot.mandateVersion}`} />
-        <MetricCard label="Next decision" value={<span className="text-base">{pilot.nextDecisionAtUtc ? dateTime(pilot.nextDecisionAtUtc) : '—'}</span>}
-          sub={pilot.lastDecisionAtUtc ? `Last: ${relativeTime(pilot.lastDecisionAtUtc)}` : 'No decision yet'} />
-      </MetricGroup>
-      <MetricGroup title="Live record" period={pilot.baseline ? `since ${dateTime(pilot.baseline.atUtc)}` : undefined}
-        hint="Time-weighted return of this portfolio's ledger from the baseline; deposits and withdrawals are flows, not returns.">
-        <MetricCard label="Return since baseline" value={<MetricValue metric={live?.totalReturn} format={(v) => pct(v, 2, true)} />} tone="signed" numeric={live?.totalReturn.value} />
-        <MetricCard label="Maximum drawdown" value={<MetricValue metric={live?.maxDrawdown} format={(v) => pct(v)} />} sub={`Pause at ${pct(pilot.mandate.drawdownPauseThreshold, 0)}`} />
         <MetricCard label="Cash" value={live?.cashWeight == null ? '—' : pct(live.cashWeight, 1)} sub={live ? `${live.holdings} holdings` : undefined} />
-        <MetricCard label="Benchmark" value={<span className="text-base">{cmp.data?.benchmark?.label ?? pilot.mandate.benchmark ?? '—'}</span>}
+        <MetricCard label="Benchmark" value={<span className="text-base">{benchmark ?? '—'}</span>}
           sub={cmp.data?.benchmark ? <MetricValue metric={cmp.data.benchmark.totalReturn} format={(v) => pct(v, 2, true)} /> : undefined} />
       </MetricGroup>
       <MetricGroup title="Behaviour" hint="Counted from the recorded cycles; nothing is selected or smoothed.">
@@ -353,6 +360,7 @@ function StatusSection({ pilot, currency }: { pilot: Pilot; currency?: string })
         <MetricCard label="Unconstrained portfolios" value={e.unconstrainedPortfolios} sub="the AI's own idea, recorded – never traded" />
       </MetricGroup>
     </ResultSection>
+    </>
   )
 }
 
@@ -712,7 +720,8 @@ function ComparisonBody({ data }: { data: PilotComparison }) {
             { key: 'text', header: 'Event', cell: (t) => t.text },
           ]} />
       )}
-      <p className="text-xs text-muted-foreground">{data.methodology}</p>
+      {/* The methodology is behind a visible label instead of a paragraph under every table (AMIR-68). */}
+      <p className="text-xs text-muted-foreground"><InfoTip of="How this is measured">{data.methodology}</InfoTip></p>
     </div>
   )
 }
@@ -742,7 +751,7 @@ function ScorecardSection({ pilot, currency }: { pilot: Pilot; currency?: string
           <SearchableTable label="decisions" rows={card.data.rows} rowKey={(r) => r.cycleId} columns={columns} placeholder="Search decisions" dense maxRows={10}
             matches={(r, q) => r.targets.some((t) => t.symbol.toLowerCase().includes(q)) || r.approach.includes(q)} initialSort={{ key: 'at', dir: 'desc' }}
             empty="No decision to score yet." />
-          <p className="text-xs text-muted-foreground">{card.data.methodology}</p>
+          <p className="text-xs text-muted-foreground"><InfoTip of="How this is measured – price moves after a decision are not proof that it caused them">{card.data.methodology}</InfoTip></p>
         </>
       )}
     </ResultSection>

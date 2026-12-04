@@ -17,9 +17,9 @@ namespace PortfolioOptimizer.Application.Comparisons;
 /// their frozen strategy settings for backtests and comparisons. Everything is resolved owner-scoped through the portfolio
 /// (another user's portfolio, run or experiment → 404).
 /// </summary>
-public sealed partial class PortfolioStrategyService(IApplicationDbContext db, PortfolioService portfolios)
+public sealed partial class PortfolioStrategyService(IApplicationDbContext db, PortfolioService portfolios, UnsavedResults unsaved)
 {
-    public async Task<IReadOnlyList<PortfolioStrategyDto>> ListAsync(Guid portfolioId, CancellationToken ct)
+    public async Task<IReadOnlyList<PortfolioStrategyDto>> ListAsync(Guid portfolioId, CancellationToken ct, bool includeUnsaved = false)
     {
         await portfolios.EnsureExistsAsync(portfolioId, ct);
         var runs = await db.OptimizationRuns.AsNoTracking()
@@ -28,6 +28,13 @@ public sealed partial class PortfolioStrategyService(IApplicationDbContext db, P
         var experiments = await db.MlExperiments.AsNoTracking()
             .Where(e => e.PortfolioId == portfolioId && e.Status == JobStatus.Succeeded)
             .OrderByDescending(e => e.CreatedAtUtc).Take(200).ToListAsync(ct);
+        if (includeUnsaved)
+        {
+            // The portfolio is the caller's (checked above), so its unsaved results are the caller's too (D-80).
+            var drafts = unsaved.OfPortfolio(portfolioId);
+            runs.AddRange(drafts.OfType<OptimizationRun>().Where(r => r.Status == OptimizationRunStatus.Succeeded));
+            experiments.AddRange(drafts.OfType<MlExperiment>().Where(e => e.Status == JobStatus.Succeeded));
+        }
         return runs.Select(r => new PortfolioStrategyDto(OptimizationKind.Mathematical, r.Id, RunLabel(r),
                 $"Mean-variance, {r.SettingsSnapshot.LookbackDays}-day lookback, max weight {r.SettingsSnapshot.MaxWeight:P0}", r.CreatedAtUtc, r.Symbols.Count, r.Currency, r.UsesSimulatedData,
                 r.Symbols, r.SettingsSnapshot.BenchmarkSymbol, (int)Math.Ceiling(r.SettingsSnapshot.LookbackDays * 1.5) + 10))
@@ -37,20 +44,26 @@ public sealed partial class PortfolioStrategyService(IApplicationDbContext db, P
             .OrderByDescending(s => s.CreatedAtUtc).ToList();
     }
 
-    /// <summary>Frozen settings of a successful optimization of <paramref name="portfolioId"/> (409 when it cannot be simulated).</summary>
-    public async Task<StrategySnapshotDto> SnapshotAsync(Guid portfolioId, StrategyRef strategy, CancellationToken ct)
+    /// <summary>
+    /// Frozen settings of a successful optimization of <paramref name="portfolioId"/> (409 when it cannot be simulated). With
+    /// <paramref name="allowUnsaved"/> also an unsaved one (D-80: its backtests are held with it until Save); comparisons use saved ones only.
+    /// </summary>
+    public async Task<StrategySnapshotDto> SnapshotAsync(Guid portfolioId, StrategyRef strategy, CancellationToken ct, bool allowUnsaved = false)
     {
         await portfolios.EnsureExistsAsync(portfolioId, ct);
+        var draft = allowUnsaved && unsaved.Find(strategy.Id) is { } d && d.PortfolioId == portfolioId ? d.Entity : null;
         if (strategy.Kind == OptimizationKind.Mathematical)
         {
-            var run = await db.OptimizationRuns.AsNoTracking().SingleOrDefaultAsync(r => r.Id == strategy.Id && r.PortfolioId == portfolioId, ct)
+            var run = draft as OptimizationRun
+                      ?? await db.OptimizationRuns.AsNoTracking().SingleOrDefaultAsync(r => r.Id == strategy.Id && r.PortfolioId == portfolioId, ct)
                       ?? throw new NotFoundException("Optimization run", strategy.Id);
             if (run.Status != OptimizationRunStatus.Succeeded) throw new ConflictException("The optimization run did not succeed; choose a successful run.");
             return new StrategySnapshotDto(OptimizationKind.Mathematical, run.Id, RunLabel(run), run.CreatedAtUtc, run.Currency, [.. run.Symbols],
                 run.SettingsSnapshot.BenchmarkSymbol, MathSettings: run.SettingsSnapshot.ToDto() with { Universe = [.. run.Symbols] }, MathObjective: run.Objective.ToString());
         }
 
-        var experiment = await db.MlExperiments.AsNoTracking().Include(e => e.ModelVersions)
+        var experiment = draft as MlExperiment
+                         ?? await db.MlExperiments.AsNoTracking().Include(e => e.ModelVersions)
                              .SingleOrDefaultAsync(e => e.Id == strategy.Id && e.PortfolioId == portfolioId, ct)
                          ?? throw new NotFoundException("ML experiment", strategy.Id);
         if (experiment.Status != JobStatus.Succeeded) throw new ConflictException("The ML experiment has not completed successfully.");

@@ -27,6 +27,7 @@ public sealed class OptimizationService(
     AnalyticsConventions conventions,
     ICurrentUser currentUser,
     TimeProvider clock,
+    UnsavedResults unsaved,
     ILogger<OptimizationService> logger)
 {
     public const int MinimumObservations = 60;
@@ -57,20 +58,27 @@ public sealed class OptimizationService(
         if (settings.Universe.Count > MaxUniverse)
             throw new ValidationException("universe",
                 $"A Math Optimization can use at most {MaxUniverse} stocks; this universe has {settings.Universe.Count}. Narrow it by market, index or sector.");
-        if (request.Settings is not null && request.PersistSettings)
+        var persistSettings = request.Settings is not null && request.PersistSettings;
+        // An unsaved run (D-80) changes nothing: the portfolio's defaults are updated only when it is saved.
+        if (persistSettings && !request.Draft)
             await portfolios.UpdateSettingsAsync(portfolioId, settings, ct);
 
         var timer = new PhaseTimer();
         var (run, assets) = await EvaluateAsync(portfolio, portfolio.OwnerId, settings, request.FrontierPoints, ct, timer: timer);
-        db.OptimizationRuns.Add(run);
-        await db.SaveChangesAsync(ct);
+        if (request.Draft)
+            unsaved.Put(new UnsavedResult { Id = run.Id, OwnerId = portfolio.OwnerId, PortfolioId = portfolio.Id, Entity = run, PersistSettings = persistSettings, ExpiresAtUtc = unsaved.NewExpiry() });
+        else
+        {
+            db.OptimizationRuns.Add(run);
+            await db.SaveChangesAsync(ct);
+        }
         timer.Mark("store");
         if (run.Status == OptimizationRunStatus.Succeeded)
             logger.LogInformation("Optimization run {RunId} for portfolio {PortfolioId}: {Objective} E[r]={Return:P2} σ={Vol:P2}",
                 run.Id, portfolioId, run.Objective, run.ExpectedReturn, run.Volatility);
         else
             logger.LogInformation("Optimization run {RunId} ended with {Status}: {Message}", run.Id, run.Status, run.Message);
-        var dto = ToDto(run, assets);
+        var dto = ToDto(run, assets) with { IsSaved = !request.Draft };
         timer.Mark("response");
         logger.LogInformation("Optimization run {RunId} ({Count} stocks) phases: {Phases}", run.Id, run.Symbols.Count, timer);
         return dto;
@@ -122,6 +130,27 @@ public sealed class OptimizationService(
             run.Observations > 0 ? run.PeriodEnd : null, run.Observations, run.Currency, now);
 
         static string Names(List<string> symbols) => string.Join(", ", symbols.Take(8)) + (symbols.Count > 8 ? $" and {symbols.Count - 8} more" : "");
+    }
+
+    /// <summary>
+    /// A trial optimization (D-76): the complete run of <see cref="RunAsync"/> on these settings – the same data steps, solve
+    /// and validation – but nothing is stored and the portfolio's settings are not changed. Read-only, so it is owner-scoped
+    /// like a check and works on archived portfolios too. Solve repeats the run and stores it.
+    /// </summary>
+    public async Task<OptimizationTrialDto> TrialAsync(Guid portfolioId, CheckOptimizationRequest request, CancellationToken ct)
+    {
+        var portfolio = await portfolios.LoadAsync(portfolioId, ct);
+        var settings = request.Settings?.ToDomain() ?? portfolio.Settings;
+        if (settings.Universe.Count > MaxUniverse)
+            throw new ValidationException("universe",
+                $"A Math Optimization can use at most {MaxUniverse} stocks; this universe has {settings.Universe.Count}. Narrow it by market, index or sector.");
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var (run, _) = await EvaluateAsync(portfolio, portfolio.OwnerId, settings, new RunOptimizationRequest().FrontierPoints, ct);
+        started.Stop();
+        var ok = run.Status == OptimizationRunStatus.Succeeded;
+        return new OptimizationTrialDto(run.Status.ToString(), run.Message, ok ? run.ExpectedReturn : null, ok ? run.Volatility : null,
+            ok ? run.SharpeRatio : null, ok ? run.Weights.Count(w => w.Weight > 1e-6) : 0, run.Symbols.Count, started.ElapsedMilliseconds,
+            clock.GetUtcNow().UtcDateTime);
     }
 
     /// <summary>
@@ -218,8 +247,7 @@ public sealed class OptimizationService(
         run.PeriodEnd = matrix.PriceDates.LastOrDefault();
         run.Observations = matrix.Observations;
         run.DataSnapshotHash = Hash(series, usable, matrix.PriceDates);
-        foreach (var (sym, dropped) in matrix.DroppedObservations.Where(d => d.Value > 0))
-            diagnostics.Add($"{sym}: {dropped} observation(s) dropped to align dates with the other assets.");
+        diagnostics.AddRange(DroppedObservationNotes(matrix.DroppedObservations));
 
         if (matrix.Observations < MinimumObservations)
             return (Fail(run, OptimizationRunStatus.InvalidInput,
@@ -334,9 +362,42 @@ public sealed class OptimizationService(
 
     public async Task<OptimizationRunDto> GetAsync(Guid runId, CancellationToken ct)
     {
-        var run = await LoadRunAsync(runId, ct);
+        var run = await LoadRunAsync(runId, ct, includeUnsaved: true);
         var assets = await db.Assets.AsNoTracking().Where(a => run.Symbols.Contains(a.Symbol)).ToDictionaryAsync(a => a.Symbol, ct);
-        return ToDto(run, assets);
+        return ToDto(run, assets) with { IsSaved = !unsaved.Contains(run.Id) };
+    }
+
+    /// <summary>
+    /// Save (D-80): stores an unsaved run of the caller with its finished backtests – and, when asked at Solve, its settings as
+    /// the portfolio's defaults – in one transaction. A run that is already stored is returned as it is; a backtest still
+    /// running → 409; another user's or an expired run → 404.
+    /// </summary>
+    public async Task<OptimizationRunDto> SaveAsync(Guid portfolioId, Guid runId, CancellationToken ct)
+    {
+        var owner = currentUser.RequireUserId();
+        var portfolio = await portfolios.LoadAsync(portfolioId, ct);
+        var entry = unsaved.Get(runId, owner);
+        if (entry is null || entry.PortfolioId != portfolioId)
+        {
+            var stored = await GetAsync(runId, ct);
+            return stored.PortfolioId == portfolioId ? stored : throw new NotFoundException("Optimization run", runId);
+        }
+        portfolio.EnsureActive();
+        var backtests = unsaved.ChildrenOf(runId);
+        if (backtests.Any(b => b.As<BacktestRun>().Status is JobStatus.Queued or JobStatus.Running))
+            throw new ConflictException("A backtest of this optimization is still running; save once it has finished.");
+        var run = entry.As<OptimizationRun>();
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            if (entry.PersistSettings) await portfolios.UpdateSettingsAsync(portfolioId, run.SettingsSnapshot, ct);
+            db.OptimizationRuns.Add(run);
+            foreach (var b in backtests) db.Backtests.Add(b.As<BacktestRun>());
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        unsaved.Remove(runId);
+        logger.LogInformation("Optimization run {RunId} saved with {Backtests} backtest(s)", runId, backtests.Count);
+        return await GetAsync(runId, ct);
     }
 
     public async Task<IReadOnlyList<AllocationDto>> GetAllocationAsync(Guid runId, CancellationToken ct) => (await GetAsync(runId, ct)).Allocation;
@@ -348,16 +409,21 @@ public sealed class OptimizationService(
     /// </summary>
     public async Task DeleteAsync(Guid runId, CancellationToken ct)
     {
+        if (unsaved.Get(runId, currentUser.RequireUserId()) is not null) { unsaved.Remove(runId); return; }
         var run = await LoadRunAsync(runId, ct);
         var portfolio = await portfolios.LoadAsync(run.PortfolioId, ct);
         portfolio.EnsureActive();
         await db.OptimizationRuns.Where(r => r.Id == runId && r.OwnerId == run.OwnerId).ExecuteDeleteAsync(ct);
     }
 
-    /// <summary>Loads one of the current user's runs; runs of other users are reported as not found.</summary>
-    public async Task<OptimizationRun> LoadRunAsync(Guid runId, CancellationToken ct)
+    /// <summary>
+    /// Loads one of the current user's stored runs – with <paramref name="includeUnsaved"/> also an unsaved one (D-80); runs of
+    /// other users are reported as not found.
+    /// </summary>
+    public async Task<OptimizationRun> LoadRunAsync(Guid runId, CancellationToken ct, bool includeUnsaved = false)
     {
         var owner = currentUser.RequireUserId();
+        if (includeUnsaved && unsaved.Get(runId, owner) is { } entry) return entry.As<OptimizationRun>();
         return await db.OptimizationRuns.AsNoTracking().Include(r => r.Weights).SingleOrDefaultAsync(r => r.Id == runId && r.OwnerId == owner, ct)
                ?? throw new NotFoundException("Optimization run", runId);
     }
@@ -365,6 +431,22 @@ public sealed class OptimizationService(
     // ------------------------------------------------------------------ helpers
 
     /// <summary>Current weights in the portfolio currency (foreign positions converted at the rate of their price date).</summary>
+    /// <summary>
+    /// Notes on observations dropped to align the stocks' dates: one note per number dropped, naming every stock with it
+    /// (owner, 2026-12-04: 46 stocks of one EUR portfolio each lost 77 dates – 46 identical lines hid the run's message).
+    /// </summary>
+    public static IEnumerable<string> DroppedObservationNotes(IReadOnlyDictionary<string, int> dropped) =>
+        dropped.Where(d => d.Value > 0)
+            .GroupBy(d => d.Value)
+            .OrderByDescending(g => g.Key)
+            .Select(g =>
+            {
+                var symbols = g.Select(d => d.Key).Order(StringComparer.Ordinal).ToList();
+                return symbols.Count == 1
+                    ? $"{symbols[0]}: {g.Key} observation(s) dropped to align dates with the other assets."
+                    : $"{symbols.Count} stocks: {g.Key} observation(s) each dropped to align dates with the other assets ({string.Join(", ", symbols)}).";
+            });
+
     private async Task<double[]?> CurrentWeightsAsync(Portfolio portfolio, IReadOnlyList<string> symbols, List<string> diagnostics, CancellationToken ct)
     {
         if (!portfolio.Holdings.Any(h => h.Quantity > 0)) return null;
@@ -414,7 +496,7 @@ public sealed class OptimizationService(
             matrix.DroppedObservations.GetValueOrDefault(s), series[s].UsesAdjustedClose)).ToList();
 
         var references = new List<ReferencePortfolioDto>();
-        var eq = optimizer.Optimize(input with { Objective = OptimizationObjective.EqualWeight, Constraints = input.Constraints with { MaxWeight = 1, MaxHoldings = null, MinPositionWeight = null, SectorMaxWeights = new Dictionary<string, double>(), MaxTurnover = null } });
+        var eq = optimizer.Optimize(input with { Objective = OptimizationObjective.EqualWeight, Constraints = input.Constraints.EqualWeightReference() });
         if (eq.Succeeded) references.Add(new ReferencePortfolioDto("Equal weight", eq.Statistics!.ExpectedReturn, eq.Statistics.Volatility, eq.Statistics.SharpeRatio, "Same universe and cash reserve, 1/N weights."));
 
         double[]? benchReturns = null;

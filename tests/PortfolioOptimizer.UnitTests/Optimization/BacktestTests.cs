@@ -115,4 +115,31 @@ public class BacktestTests
         var result = new BacktestEngine().Run(Input(), Settings with { Frequency = RebalanceFrequency.None });
         Assert.Single(result.Rebalances);
     }
+
+    [Fact]
+    public void EqualWeightBaseline_Invests_EvenWhenTheMandateRulesOut1OverN()
+    {
+        // Market DE ≥ 50 %: 1/3 per stock breaks it. The strategy keeps the rule; the reference is plain 1/N (owner,
+        // 2026-12-04: the baseline stayed in cash and showed only zeros).
+        var markets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["AAA"] = "US", ["BBB"] = "US", ["CCC"] = "DE" };
+        var settings = Settings with
+        {
+            Constraints = new PortfolioConstraints
+            {
+                MaxWeight = 0.6,
+                Groups = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase) { ["Market"] = markets },
+                GroupLimits = [new GroupLimit("Market", "DE", 1, MinWeight: 0.5)],
+            },
+        };
+        var result = new BacktestEngine().Run(Input(), settings);
+        var equal = result.Metrics.Single(m => m.Name == BacktestEngine.EqualWeight);
+        Assert.Equal("Equal Weight", equal.Name);
+        Assert.Equal("Buy & Hold", BacktestEngine.BuyAndHold);
+        Assert.True(equal.TotalTurnover > 0.45, $"turnover {equal.TotalTurnover}"); // one-way: all of the cash into stocks = 0.5
+        Assert.NotEqual(0, equal.TotalReturn);
+        Assert.True(equal.AnnualizedVolatility.Value > 0);
+        // The strategy still meets the mandate at every rebalance.
+        Assert.All(result.Rebalances.Where(r => r.OptimizationSucceeded && r.TargetWeights.Count > 0),
+            r => Assert.True(r.TargetWeights.GetValueOrDefault("CCC") >= 0.5 - 1e-6));
+    }
 }

@@ -138,10 +138,11 @@ export function DataTable<T>({
  * first/previous/next/last) inside a box that scrolls under a fixed header. A new search starts at page 1.
  * `breakdown` replaces the plain count when the rows mix kinds that must be counted apart (see `lib/instrument-counts.ts`).
  * `fullScreen` (the dialog title) adds a "Full screen" button: the same list, search and sort over the whole window, its
- * rows scrolling under the fixed header. `toolbar`: more filters next to the search box (shown in full screen too).
+ * rows scrolling under the fixed header; `fullScreenColumns` are added there only (e.g. a Watch button per stock). `toolbar`:
+ * more filters next to the search box (shown in full screen too).
  */
 export function SearchableTable<T>({
-  label, caption = label, hint, rows, columns, rowKey, initialSort, matches, placeholder, breakdown, empty, pageSize = 50, maxRows = 15, maxHeight, dense, onRowClick, fullScreen, toolbar,
+  label, caption = label, hint, rows, columns, rowKey, initialSort, matches, placeholder, breakdown, empty, pageSize = 50, maxRows = 15, maxHeight, dense, onRowClick, fullScreen, fullScreenColumns, toolbar,
 }: {
   label: string
   /** Accessible name of the table (defaults to `label`). */
@@ -151,6 +152,8 @@ export function SearchableTable<T>({
   breakdown?: string
   pageSize?: number; maxRows?: number; maxHeight?: string; dense?: boolean; onRowClick?: (row: T) => void
   fullScreen?: string; toolbar?: ReactNode
+  /** Extra columns of the full-screen view only (more room there). */
+  fullScreenColumns?: Column<T>[]
 }) {
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState(false)
@@ -170,7 +173,7 @@ export function SearchableTable<T>({
         {fullScreen && !inDialog && <Button type="button" size="xs" variant="outline" className="ml-auto" onClick={() => setOpen(true)}>Full screen</Button>}
       </div>
       {rows.length === 0 && empty ? <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">{empty}</p> : (
-        <DataTable<T> caption={caption} rows={filtered} rowKey={rowKey} initialSort={initialSort} columns={columns} dense={dense} onRowClick={onRowClick}
+        <DataTable<T> caption={caption} rows={filtered} rowKey={rowKey} initialSort={initialSort} columns={inDialog && fullScreenColumns ? [...columns, ...fullScreenColumns] : columns} dense={dense} onRowClick={onRowClick}
           pageSize={pageSize} pageResetKey={q} maxRows={maxRows} maxHeight={inDialog ? 'calc(100dvh - 15rem)' : maxHeight}
           empty={<p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">No {label} match “{search}”.</p>} />
       )}

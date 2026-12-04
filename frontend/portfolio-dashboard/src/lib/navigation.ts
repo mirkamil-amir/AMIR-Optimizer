@@ -28,7 +28,7 @@ export interface PrimaryEntry extends NavEntry { id: PrimaryId }
 export const SECTION_NAMES = {
   view: { label: 'Lens', hint: 'Portfolios: all of your portfolios at a glance' },
   new: { label: 'Forge', hint: 'New portfolio: choose stocks and build a portfolio from them' },
-  overview: { label: 'Core', hint: 'Overview: value, performance, holdings and positions of this portfolio' },
+  overview: { label: 'View', hint: 'Overview: value, performance, holdings and positions of this portfolio' },
   math: { label: 'Solver', hint: 'Math Optimization: weights from a mean-variance optimizer' },
   ml: { label: 'Pattern', hint: 'ML Optimization: weights from a model that ranks stocks by patterns in past prices' },
   pilot: { label: 'Pilot', hint: 'Matrix Pilot: AI-managed experimental portfolio – an AI model manages this paper portfolio under your mandate' },
@@ -58,39 +58,65 @@ export function pilotPath(section: PilotSectionPath, portfolioId?: string): stri
   return portfolioId ? `/portfolios/${portfolioId}/pilot/${section}` : `/pilot/${section}`
 }
 
-/** Sections of the Optimizer workspace, shown in the left sidebar. */
+/**
+ * Pages of View that list or open work across portfolios (all runs, backtests, comparisons) or lead into the current
+ * portfolio (`/optimize`, `/pilot`, …). They belong to Lens: one navigation layer per scope (AMIR-68, D-74) – inside a
+ * portfolio its sections are the portfolio's tabs, never sidebar entries as well.
+ */
+const LENS_PATHS = [
+  '/portfolios', '/history', '/reality-check', '/backtest', '/strategy-comparison',
+  '/optimize', '/ml-optimize', '/machine-learning', '/pilot', '/research', '/holdings', '/trades', '/analytics',
+]
+
+/**
+ * The fixed entries of the left sidebar (Lens, Forge). Below them the sidebar lists the user's portfolios
+ * (`components/app-shell.tsx`, `sidebarPortfolios`); a portfolio's sections are its tabs (D-74).
+ */
 export const optimizerSections: NavSection[] = [
   {
     title: 'Portfolios',
     items: [
-      // The overview lists all of the user's portfolios; each portfolio's workspace (/portfolios/:id/…) belongs to it.
-      { to: '/', ...SECTION_NAMES.view, end: true, match: ['/portfolios'] },
+      // The overview lists all of the user's portfolios and links the lists across them (Trace, Rewind, Arena).
+      { to: '/', ...SECTION_NAMES.view, end: true, match: LENS_PATHS },
       { to: '/stocks', ...SECTION_NAMES.new },
-    ],
-  },
-  {
-    title: 'Optimize',
-    items: [
-      // Opens the optimizer of the most recently opened portfolio; inside a workspace its own optimizer is highlighted.
-      { to: '/optimize', ...SECTION_NAMES.math, match: ['/portfolios/*/optimize'] },
-      // Like Solver: the ML Optimization of the current portfolio (earlier /machine-learning URLs redirect).
-      { to: '/ml-optimize', ...SECTION_NAMES.ml, match: ['/portfolios/*/ml-optimize', '/machine-learning'] },
-      // Matrix Pilot of the current portfolio (D-67): the AI decides here, while Solver and Pattern only propose.
-      { to: '/pilot', ...SECTION_NAMES.pilot, match: ['/portfolios/*/pilot', '/research'] },
-      { to: '/history', ...SECTION_NAMES.history, match: ['/reality-check', '/portfolios/*/runs'] },
-    ],
-  },
-  {
-    title: 'Test & compare',
-    items: [
-      // All of the user's backtests and comparisons; a portfolio's own tabs (/portfolios/:id/backtest, …/comparison) belong here too.
-      { to: '/backtest', ...SECTION_NAMES.backtest, match: ['/portfolios/*/backtest'] },
-      { to: '/strategy-comparison', ...SECTION_NAMES.comparison, match: ['/portfolios/*/comparison'] },
     ],
   },
 ]
 
-/** Administration stays in the sidebar, below the View sections, for administrators only. */
+/** Lists across all portfolios, linked from Lens ("Open Trace", …); inside a portfolio the same names are its tabs. */
+export const crossPortfolioPages: NavEntry[] = [
+  { to: '/history', ...SECTION_NAMES.history },
+  { to: '/backtest', ...SECTION_NAMES.backtest },
+  { to: '/strategy-comparison', ...SECTION_NAMES.comparison },
+]
+
+/** The portfolio id of a `/portfolios/:id/…` path, or undefined. */
+export function portfolioIdOfPath(pathname: string): string | undefined {
+  return /^\/portfolios\/([^/]+)/.exec(pathname)?.[1]
+}
+
+/** The section part of a `/portfolios/:id/<section>/…` path ('' for Core), so switching portfolios keeps the section. */
+export function portfolioSectionOfPath(pathname: string): string {
+  return pathname.replace(/^\/portfolios\/[^/]+\/?/, '').split('/')[0] ?? ''
+}
+
+/**
+ * The portfolios listed in the sidebar: active ones, most recently opened first, at most `limit` – the current portfolio
+ * always among them (even when archived), so the list never grows with the account (Lens lists every portfolio).
+ */
+export function sidebarPortfolios<T extends { id: string; status: string }>(portfolios: T[], current: string | undefined, recent: string | undefined, limit = 6): { shown: T[]; more: number } {
+  const active = portfolios.filter((p) => p.status !== 'Archived')
+  const first = (id: string | undefined, list: T[]) => {
+    const i = id ? list.findIndex((p) => p.id === id) : -1
+    return i <= 0 ? list : [list[i], ...list.slice(0, i), ...list.slice(i + 1)]
+  }
+  let shown = first(recent, active).slice(0, limit)
+  const cur = current ? portfolios.find((p) => p.id === current) : undefined
+  if (cur && !shown.some((p) => p.id === cur.id)) shown = [...shown.slice(0, limit - 1), cur]
+  return { shown, more: Math.max(0, active.length - shown.filter((p) => p.status !== 'Archived').length) }
+}
+
+/** Administration stays in the sidebar, below the Core sections, for administrators only. */
 export const adminSection: NavSection = {
   title: 'Administration',
   items: [
@@ -100,14 +126,12 @@ export const adminSection: NavSection = {
   ],
 }
 
-const optimizerEntries = optimizerSections.flatMap((s) => s.items)
-
-/** Top navigation, in this order (branded like the sidebar, D-47; Settings stays plain). Optimizer owns every route of its sidebar sections. */
+/** Top navigation, in this order (branded like the sidebar, D-47; Settings stays plain). View owns Lens, Forge and every portfolio. */
 export const primaryNav: PrimaryEntry[] = [
   {
-    id: 'optimizer', to: '/', label: 'View', hint: 'Portfolio workspace: build, optimize, backtest and compare your portfolios', end: true,
+    id: 'optimizer', to: '/', label: 'Core', hint: 'Portfolio workspace: build, optimize, backtest and compare your portfolios', end: true,
     // Earlier portfolio-less URLs (/holdings, /trades, /analytics) redirect into a portfolio workspace.
-    match: [...optimizerEntries.flatMap((e) => [...(e.end ? [] : [e.to]), ...(e.match ?? [])]), '/holdings', '/trades', '/analytics'],
+    match: [...LENS_PATHS, '/stocks'],
   },
   { id: 'news', to: '/news', label: 'Wire', hint: 'Financial News: articles from news providers, linked to stocks by the providers\' own tags' },
   { id: 'watchlist', to: '/watchlist', label: 'Radar', hint: 'Watchlist: stocks you follow without holding them' },
@@ -118,7 +142,7 @@ export const primaryNav: PrimaryEntry[] = [
   { id: 'settings', to: '/settings', label: 'Settings' },
 ]
 
-/** Sidebar sections for the current user: View sections, plus Administration for administrators. */
+/** Sidebar sections for the current user: Core sections, plus Administration for administrators. */
 export function sidebarSections(isAdministrator: boolean): NavSection[] {
   return isAdministrator ? [...optimizerSections, adminSection] : optimizerSections
 }
@@ -176,4 +200,10 @@ const STOCK_PAGE = /^\/stocks\/[^/]+\/?$/
 export function navPath(pathname: string, state: unknown): string {
   const from = (state as NavOriginState | null | undefined)?.navFrom
   return STOCK_PAGE.test(pathname) && typeof from === 'string' && from.startsWith('/') && !STOCK_PAGE.test(from) ? from : pathname
+}
+
+/** A portfolio's name as the sidebar shows it: the first letter always a capital (owner, 2026-12-04); the stored name is unchanged. */
+export function sidebarName(name: string): string {
+  const trimmed = name.trimStart()
+  return trimmed.charAt(0).toLocaleUpperCase() + trimmed.slice(1)
 }

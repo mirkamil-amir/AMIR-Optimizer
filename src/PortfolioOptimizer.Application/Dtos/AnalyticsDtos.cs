@@ -137,7 +137,11 @@ public sealed record BacktestSummaryDto(
     string? Error,
     Guid? PortfolioId = null,
     OptimizationKind? StrategyKind = null,
-    string? StrategyLabel = null);
+    string? StrategyLabel = null,
+    /// <summary>The backtested optimization's id – Solver's and Pattern's Backtest step lists the backtests of one optimization (D-77).</summary>
+    Guid? StrategyId = null,
+    /// <summary>False while it belongs to an unsaved optimization (D-80): saved together with it.</summary>
+    bool IsSaved = true);
 
 public sealed record BacktestSeriesMetricsDto(
     string Name,
@@ -185,4 +189,6 @@ public sealed record BacktestDto(
     bool UsesSimulatedData,
     string? Error,
     CreateBacktestRequest Config,
-    BacktestResultDto? Result);
+    BacktestResultDto? Result,
+    /// <summary>False while it belongs to an unsaved optimization (D-80): saved together with it.</summary>
+    bool IsSaved = true);

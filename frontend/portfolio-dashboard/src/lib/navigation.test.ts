@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  adminSection, navPath, optimizerSections, PILOT_SECTIONS, pilotPath, primaryForPath, primaryNav, sidebarEntryForPath, sidebarSections,
+  adminSection, crossPortfolioPages, navPath, optimizerSections, PILOT_SECTIONS, portfolioIdOfPath, portfolioSectionOfPath, sidebarName, sidebarPortfolios, pilotPath, primaryForPath, primaryNav, sidebarEntryForPath, sidebarSections,
 } from './navigation'
 
 const sidebarPaths = (admin: boolean) => sidebarSections(admin).flatMap((s) => s.items.map((i) => i.to))
@@ -8,7 +8,7 @@ const sidebarPaths = (admin: boolean) => sidebarSections(admin).flatMap((s) => s
 describe('navigation model', () => {
   it('has exactly seven primary destinations in the required order (Pilot is a View section, D-67)', () => {
     expect(primaryNav.map((p) => p.label)).toEqual([
-      'View', 'Wire', 'Radar', 'Atlas', 'Codex', 'Lexicon', 'Settings',
+      'Core', 'Wire', 'Radar', 'Atlas', 'Codex', 'Lexicon', 'Settings',
     ])
     expect(primaryNav.map((p) => p.to)).toEqual(['/', '/news', '/watchlist', '/market-data', '/learn', '/learn/glossary', '/settings'])
   })
@@ -19,11 +19,11 @@ describe('navigation model', () => {
     }
   })
 
-  it('keeps every other former sidebar destination under Optimizer', () => {
+  it('keeps only Lens and Forge as fixed sidebar entries – portfolio sections are tabs (D-74)', () => {
     const optimizer = optimizerSections.flatMap((s) => s.items.map((i) => i.to))
-    expect(optimizer.sort()).toEqual([
-      '/', '/backtest', '/history', '/ml-optimize', '/optimize', '/pilot', '/stocks', '/strategy-comparison',
-    ])
+    expect(optimizer).toEqual(['/', '/stocks'])
+    // The lists across portfolios are linked from Lens instead.
+    expect(crossPortfolioPages.map((e) => [e.label, e.to])).toEqual([['Trace', '/history'], ['Rewind', '/backtest'], ['Arena', '/strategy-comparison']])
     // Holdings, transactions and performance are sections of each portfolio's workspace, not global sidebar entries.
     expect(optimizerSections.flatMap((s) => s.items.map((i) => i.label))).toContain('Forge')
     expect(optimizerSections.flatMap((s) => s.items.map((i) => i.label))).not.toContain('Stock selection')
@@ -32,15 +32,14 @@ describe('navigation model', () => {
 
   it('gives every branded top-bar area its plain name as hint and keeps Settings plain', () => {
     expect(primaryNav.map((p) => [p.label, p.hint?.split(':')[0]])).toEqual([
-      ['View', 'Portfolio workspace'], ['Wire', 'Financial News'], ['Radar', 'Watchlist'],
+      ['Core', 'Portfolio workspace'], ['Wire', 'Financial News'], ['Radar', 'Watchlist'],
       ['Atlas', 'Market Data'], ['Codex', 'Strategy Guide'], ['Lexicon', 'Glossary'], ['Settings', undefined],
     ])
   })
 
   it('gives every branded Matrix entry its plain name as hint', () => {
     expect(optimizerSections.flatMap((s) => s.items.map((i) => [i.label, i.hint?.split(':')[0]]))).toEqual([
-      ['Lens', 'Portfolios'], ['Forge', 'New portfolio'], ['Solver', 'Math Optimization'], ['Pattern', 'ML Optimization'], ['Pilot', 'Matrix Pilot'],
-      ['Trace', 'History'], ['Rewind', 'Backtesting'], ['Arena', 'Comparison'],
+      ['Lens', 'Portfolios'], ['Forge', 'New portfolio'],
     ])
   })
 
@@ -68,8 +67,8 @@ describe('navigation model', () => {
   })
 
   it.each([
-    ['/', '/'], ['/stocks/MSFT', '/stocks'], ['/optimize/5', '/optimize'], ['/reality-check/5', '/history'],
-    ['/portfolios/p1', '/'], ['/portfolios/p1/holdings', '/'], ['/portfolios/p1/optimize', '/optimize'], ['/portfolios/p1/optimize/r9', '/optimize'],
+    ['/', '/'], ['/stocks/MSFT', '/stocks'], ['/optimize/5', '/'], ['/reality-check/5', '/'], ['/backtest', '/'], ['/portfolios', '/'],
+    ['/portfolios/p1', '/'], ['/portfolios/p1/holdings', '/'], ['/portfolios/p1/optimize', '/'], ['/portfolios/p1/optimize/r9', '/'],
     ['/portfoliosX', undefined],
     ['/learn', undefined], ['/learn/glossary', undefined], ['/news', undefined],
   ])('highlights the most specific sidebar entry for %s', (path, to) => {
@@ -84,10 +83,10 @@ describe('navigation model', () => {
 })
 
 describe('Pilot in View (D-67)', () => {
-  it('sits right after Pattern in the sidebar and leads to the current portfolio', () => {
-    const optimize = optimizerSections.find((s) => s.title === 'Optimize')!.items.map((i) => i.label)
-    expect(optimize).toEqual(['Solver', 'Pattern', 'Pilot', 'Trace'])
-    expect(sidebarEntryForPath('/portfolios/p1/pilot/audit', false)?.label).toBe('Pilot')
+  it('is a portfolio tab, not a sidebar entry; /pilot still belongs to View (D-74)', () => {
+    expect(optimizerSections.flatMap((s) => s.items.map((i) => i.label))).not.toContain('Pilot')
+    expect(primaryForPath('/pilot')?.id).toBe('optimizer')
+    expect(portfolioIdOfPath('/portfolios/p1/pilot/audit')).toBe('p1')
   })
 
   it('has the sub-tabs Performance, Decisions, Mandate and Audit inside the portfolio', () => {
@@ -110,7 +109,7 @@ describe('stock pages highlight the area they were opened from (AMIR-55)', () =>
   })
 
   it.each([
-    ['/news', 'Wire', undefined], ['/stocks', 'View', '/stocks'], ['/portfolios/p1/holdings', 'View', '/'],
+    ['/news', 'Wire', undefined], ['/stocks', 'Core', '/stocks'], ['/portfolios/p1/holdings', 'Core', '/'],
   ])('opened from %s: %s', (origin, primary, sidebar) => {
     const path = navPath('/stocks/MSFT', from(origin))
     expect(primaryForPath(path)?.label).toBe(primary)
@@ -129,5 +128,42 @@ describe('stock pages highlight the area they were opened from (AMIR-55)', () =>
     expect(navPath('/stocks/MSFT', from('https://example.test'))).toBe('/stocks/MSFT')
     expect(navPath('/stocks/MSFT', from('/stocks/AAPL'))).toBe('/stocks/MSFT')
     expect(navPath('/stocks/MSFT', { navFrom: 42 })).toBe('/stocks/MSFT')
+  })
+})
+
+describe('portfolios in the sidebar (D-74)', () => {
+  const p = (id: string, status = 'Active') => ({ id, status })
+
+  it('finds the portfolio and its section in a workspace path', () => {
+    expect(portfolioIdOfPath('/portfolios/p1/optimize/r9')).toBe('p1')
+    expect(portfolioIdOfPath('/portfolios')).toBeUndefined()
+    expect(portfolioIdOfPath('/backtest')).toBeUndefined()
+    expect(portfolioSectionOfPath('/portfolios/p1/optimize/r9')).toBe('optimize')
+    expect(portfolioSectionOfPath('/portfolios/p1')).toBe('')
+  })
+
+  it('lists active portfolios, the most recently opened first, and counts the rest', () => {
+    const list = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((id) => p(id))
+    const { shown, more } = sidebarPortfolios(list, undefined, 'c', 6)
+    expect(shown.map((x) => x.id)).toEqual(['c', 'a', 'b', 'd', 'e', 'f'])
+    expect(more).toBe(2)
+  })
+
+  it('always shows the open portfolio, even when archived or beyond the limit', () => {
+    const list = [p('a'), p('b'), p('c'), p('x', 'Archived')]
+    expect(sidebarPortfolios(list, 'x', 'a', 2).shown.map((x) => x.id)).toEqual(['a', 'x'])
+    expect(sidebarPortfolios(list, 'c', 'a', 2).shown.map((x) => x.id)).toEqual(['a', 'c'])
+    // Archived portfolios that are not open are left to Lens.
+    expect(sidebarPortfolios(list, undefined, undefined, 6).shown.map((x) => x.id)).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('portfolio names in the sidebar (owner, 2026-12-04)', () => {
+  it('always starts with a capital letter, the rest as stored', () => {
+    expect(sidebarName('tech growth')).toBe('Tech growth')
+    expect(sidebarName('über Fonds')).toBe('Über Fonds')
+    expect(sidebarName('  demo')).toBe('Demo')
+    expect(sidebarName('ETF mix')).toBe('ETF mix')
+    expect(sidebarName('')).toBe('')
   })
 })

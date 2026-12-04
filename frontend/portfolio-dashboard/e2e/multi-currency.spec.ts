@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { ADMIN_STATE, acceptDownloadIfAsked } from './helpers'
+import { ADMIN_STATE, saveResult, validateAndSolve } from './helpers'
 
 // A portfolio in EUR holding stocks from four markets (USD, EUR, JPY, GBP): created, optimized, traded and reported in one
 // base currency, on the e2e stack's simulated prices and simulated exchange rates.
@@ -51,9 +51,7 @@ test('mixed-currency portfolio: EUR base with US, German, Japanese and UK stocks
   await page.getByRole('navigation', { name: 'Portfolio sections' }).getByRole('link', { name: 'Solver', exact: true }).click()
   await page.getByRole('combobox', { name: 'Optimization method' }).click()
   await page.getByRole('option', { name: 'Minimum variance' }).click()
-  await page.getByRole('button', { name: 'Solve', exact: true }).click()
-  // The fresh e2e database lacks older GBP rates for the lookback: the app asks before running; accept the download.
-  await acceptDownloadIfAsked(page)
+  await validateAndSolve(page)
   await expect(page.getByText(/^In EUR · FX converted$/)).toBeVisible({ timeout: 120_000 })
   const allocation = page.getByRole('table', { name: 'Recommended allocation' })
   await expect(allocation.getByRole('row', { name: /7203\.T/ })).toContainText('JPY')
@@ -61,6 +59,12 @@ test('mixed-currency portfolio: EUR base with US, German, Japanese and UK stocks
   await expect(page.getByRole('list', { name: 'Currency exposure' })).toBeVisible()
 
   // 4. Proposal: EUR prices with the rate used (1 EUR = x JPY) and the native price in its own column; execution is a simulated exchange of the EUR cash.
+  // Result → Backtesting → Save → Arena → Trade (D-79, D-80); Trade needs a saved optimization.
+  await saveResult(page)
+  for (const step of ['backtest', 'save', 'arena', 'trade']) {
+    await page.getByRole('link', { name: 'Next', exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`/${step}$`))
+  }
   await page.getByRole('button', { name: 'Create trade proposal' }).click()
   await expect(page.getByText(/converted to EUR .*SIMULATED currency exchange/)).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(/1 EUR = [\d,.]+ JPY/).first()).toBeVisible()

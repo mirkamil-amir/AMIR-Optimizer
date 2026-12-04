@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_STATE, acceptDownloadIfAsked } from './helpers'
+import { ADMIN_STATE, validateAndSolve } from './helpers'
 
 // Main student and administrator journeys on the deterministic Mock data of the e2e stack.
 test.use({ storageState: ADMIN_STATE })
@@ -87,11 +87,13 @@ test('optimizing a selection explains the actual result', async ({ page }) => {
     await page.getByRole('checkbox', { name: `Select ${symbol}` }).check()
   }
   await page.getByRole('region', { name: 'Selected stocks' }).getByRole('link', { name: /^Math Optimization in “/ }).click()
-  // Minimum variance is always feasible (maximum Sharpe is undefined when no stock beats the risk-free rate).
+  // The selection opens on Stock Review (D-79); the method is chosen on Model Selection. Minimum variance is always
+  // feasible (maximum Sharpe is undefined when no stock beats the risk-free rate).
+  await expect(page).toHaveURL(/step=stocks/)
+  await page.getByRole('navigation', { name: 'Steps' }).getByRole('link', { name: /Model Selection/ }).click()
   await page.getByRole('combobox', { name: 'Optimization method' }).click()
   await page.getByRole('option', { name: 'Minimum variance' }).click()
-  await page.getByRole('button', { name: 'Solve', exact: true }).click()
-  await acceptDownloadIfAsked(page)
+  await validateAndSolve(page)
   const insights = page.getByText('What your result means')
   await expect(insights).toBeVisible({ timeout: 30_000 })
   // The interpretation is folded at the bottom of the page until opened.

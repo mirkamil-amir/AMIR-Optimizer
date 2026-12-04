@@ -175,8 +175,8 @@ public sealed class MarketDataService(
 
     /// <summary>
     /// Queues a download for those symbols that have fewer than <paramref name="minimumObservations"/> stored prices from
-    /// the active source since <paramref name="from"/>. Background jobs run in order, so an analysis queued afterwards
-    /// finds the history in place. Returns the symbols that were queued.
+    /// the active source since <paramref name="from"/>. Returns the symbols that were queued; when there are any, the caller
+    /// queues its analysis in <see cref="JobLane.Data"/> right after the download, so it finds the history in place (D-78).
     /// </summary>
     public async Task<IReadOnlyList<string>> EnsureHistoryAsync(IReadOnlyCollection<string> symbols, DateOnly from, int minimumObservations, CancellationToken ct)
     {

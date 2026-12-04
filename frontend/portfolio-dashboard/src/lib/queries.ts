@@ -1,7 +1,7 @@
 import { keepPreviousData, useQueries, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './api'
 import type {
-  OptimizationCheck,
+  OptimizationTrial, OptimizationCheck,
   AppSettings, Asset, AuditEvent, Backtest, BacktestRequest, BacktestSummary, CashEntry, CatalogueImportResult, HoldingsResponse,
   FxSync, MarketDataStatus, OptimizationRun, OptimizationRunSummary, Order, PagedResult, PaperTradeResult, Performance, Portfolio,
   PortfolioSettings, PortfolioSummary, PriceBar, Risk, RunStatus, Sector, StockAnalyst, StockDetail, StockFacets, StockLabels, StockLabelSummary, StockFinancials, StockFundamentals, StockListItem, StockTrend, SyncJob, TradeProposal,
@@ -251,17 +251,40 @@ export function useCheckOptimization(portfolioId: string) {
   })
 }
 
+/** A trial optimization (D-76, Validate): the whole run on these settings, nothing stored; elapsedMs sizes Solve's progress estimate. */
+export function useTrialOptimization(portfolioId: string) {
+  return useMutation({
+    mutationFn: ({ settings, signal }: { settings: PortfolioSettings; signal?: AbortSignal }) =>
+      api.post<OptimizationTrial>(`${V1}/portfolios/${portfolioId}/optimization-trial`, { settings }, undefined, signal),
+  })
+}
+
 /** Runs and stores an optimization. The settings are saved as portfolio defaults only when `persistSettings` is set. */
+/**
+ * Solve: the run is computed and held unsaved on the server (D-80) – nothing is stored, the portfolio's defaults do not
+ * change – until `useSaveOptimization`.
+ */
 export function useRunOptimization(portfolioId: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ settings, persistSettings }: { settings: PortfolioSettings; persistSettings: boolean }) =>
-      api.post<OptimizationRun>(`${V1}/portfolios/${portfolioId}/optimization-runs`, { settings, persistSettings, frontierPoints: 30 }),
+      api.post<OptimizationRun>(`${V1}/portfolios/${portfolioId}/optimization-runs`, { settings, persistSettings, frontierPoints: 30, draft: true }),
+    onSuccess: (run) => qc.setQueryData(keys.run(run.id), run),
+  })
+}
+
+/** Save (D-80): stores an unsaved run with its finished backtests (and its settings as defaults when chosen at Solve). */
+export function useSaveOptimization(portfolioId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (runId: string) => api.post<OptimizationRun>(`${V1}/portfolios/${portfolioId}/optimization-runs/${runId}/save`, {}),
     onSuccess: (run) => {
       qc.setQueryData(keys.run(run.id), run)
       qc.invalidateQueries({ queryKey: keys.runs(portfolioId) })
       qc.invalidateQueries({ queryKey: keys.portfolio(portfolioId) })
       qc.invalidateQueries({ queryKey: ['history'] })
+      qc.invalidateQueries({ queryKey: keys.backtests })
+      qc.invalidateQueries({ queryKey: ['portfolio-strategies'] })
     },
   })
 }
@@ -419,10 +442,13 @@ export function useCreateStrategyBacktest() {
   })
 }
 
-/** The portfolio's optimizations that can be backtested or compared (successful runs and linked ML experiments). */
-export const usePortfolioStrategies = (portfolioId: string | undefined) => useQuery({
-  queryKey: ['portfolio-strategies', portfolioId],
-  queryFn: () => api.get<PortfolioStrategy[]>(`${V1}/portfolios/${portfolioId}/strategies`),
+/**
+ * The portfolio's optimizations that can be backtested or compared (successful runs and linked ML experiments) – saved ones
+ * only, unless `includeUnsaved` (the Backtesting step of an unsaved result, D-80).
+ */
+export const usePortfolioStrategies = (portfolioId: string | undefined, includeUnsaved = false) => useQuery({
+  queryKey: ['portfolio-strategies', portfolioId, includeUnsaved],
+  queryFn: () => api.get<PortfolioStrategy[]>(`${V1}/portfolios/${portfolioId}/strategies${includeUnsaved ? '?includeUnsaved=true' : ''}`),
   enabled: !!portfolioId,
 })
 
@@ -765,11 +791,24 @@ export const useMlExperiment = (id?: string) =>
 export const useMlBacktest = (id?: string, enabled = true) =>
   useQuery({ queryKey: ['ml-backtest', id ?? ''], queryFn: () => api.get<MlBacktest>(`${V1}/ml/experiments/${id}/backtest`), enabled: !!id && enabled })
 
+/** Learn: the experiment trains and is held unsaved on the server (D-80) until `useSaveMlExperiment`. */
 export function useCreateMlExperiment() {
+  return useMutation({
+    mutationFn: (body: MlExperimentRequest) => api.post<MlExperiment>(`${V1}/ml/experiments`, { ...body, draft: true }),
+  })
+}
+
+/** Save (D-80): writes a finished, unsaved ML Optimization (models, predictions, results) with its finished backtests. */
+export function useSaveMlExperiment() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: MlExperimentRequest) => api.post<MlExperiment>(`${V1}/ml/experiments`, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['ml-experiments'] }),
+    mutationFn: (id: string) => api.post<MlExperiment>(`${V1}/ml/experiments/${id}/save`, {}),
+    onSuccess: (e) => {
+      qc.invalidateQueries({ queryKey: ['ml-experiment', e.summary.id] })
+      qc.invalidateQueries({ queryKey: ['ml-experiments'] })
+      qc.invalidateQueries({ queryKey: keys.backtests })
+      qc.invalidateQueries({ queryKey: ['portfolio-strategies'] })
+    },
   })
 }
 

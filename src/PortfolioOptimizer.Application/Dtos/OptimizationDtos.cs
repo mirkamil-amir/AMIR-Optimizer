@@ -13,6 +13,12 @@ public sealed record RunOptimizationRequest
 
     /// <summary>Number of efficient frontier points.</summary>
     [Range(2, 100)] public int FrontierPoints { get; init; } = 30;
+
+    /// <summary>
+    /// Keep the result unsaved (D-80): held in memory only, until <c>POST …/optimization-runs/{id}/save</c> stores it. The app
+    /// always sends true; without it the run is stored at once (API clients, tests).
+    /// </summary>
+    public bool Draft { get; init; }
 }
 
 public sealed record AllocationDto(
@@ -100,7 +106,9 @@ public sealed record OptimizationRunDto(
     string Currency = "USD",
     /// <summary>FX source of the conversion, null when no conversion was needed.</summary>
     string? FxSource = null,
-    IReadOnlyList<CurrencyExposureDto>? CurrencyExposure = null);
+    IReadOnlyList<CurrencyExposureDto>? CurrencyExposure = null,
+    /// <summary>False while the run is unsaved (D-80): held in memory only until Save.</summary>
+    bool IsSaved = true);
 
 public sealed record TradeProposalLineDto(
     string Symbol,
@@ -197,4 +205,20 @@ public sealed record OptimizationCheckDto(
     DateOnly? PeriodEnd,
     int Observations,
     string Currency,
+    DateTime CheckedAtUtc);
+
+/// <summary>
+/// A trial optimization (D-76, Validate in Solver): the complete run on the given settings – data, estimates, solve and the
+/// independent allocation check – with nothing stored. <paramref name="ElapsedMs"/> is how long it took on the server;
+/// Solve shows its progress estimate from it.
+/// </summary>
+public sealed record OptimizationTrialDto(
+    string Status,
+    string? Message,
+    double? ExpectedReturn,
+    double? Volatility,
+    double? SharpeRatio,
+    int Holdings,
+    int Stocks,
+    long ElapsedMs,
     DateTime CheckedAtUtc);

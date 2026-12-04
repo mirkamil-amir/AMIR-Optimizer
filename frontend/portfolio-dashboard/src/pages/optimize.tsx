@@ -18,16 +18,16 @@ import {
 } from '@/components/charts'
 import { SearchableTable } from '@/components/data-table'
 import { UniverseField } from '@/components/universe-field'
-import { GroupedBarChart } from '@/components/analysis-charts'
+import { SignedBarChart } from '@/components/analysis-charts'
 import { drawdownFromCumulative, weightsBySector } from '@/lib/run-charts'
-import { DataBadge, EmptyState, ErrorState, InfoTip, LoadingBlock, MetricCard, PageHeader, ResultSection } from '@/components/common'
+import { DataBadge, EmptyState, ErrorState, InfoTip, LoadingBlock, MetricCard, Notice, PageHeader, ResultSection, Warnings } from '@/components/common'
 import { TradeProposalCard } from '@/components/proposal'
 import { DataNotesList, StrategyInsights } from '@/components/strategy-insights'
 import { interpretOptimization } from '@/lib/interpretation'
 import { guideForObjective } from '@/lib/strategy-guide'
 import { errorMessage } from '@/lib/api'
 import { portfolioPath, usePortfolioContext } from '@/lib/portfolio-context'
-import { useAssets, useCheckOptimization, useCreateProposal, useFetchPrices, useHistoryCoverage, usePortfolio, useRun, useRunOptimization, useRuns, useStockLabelSummary, useStocks, useStocksBySymbols } from '@/lib/queries'
+import { useAssets, useCheckOptimization, useCreateProposal, useFetchPrices, useHoldings, useHistoryCoverage, usePortfolio, useRun, useRunOptimization, useRuns, useSaveOptimization, useStockLabelSummary, useStocks, useStocksBySymbols, useTrialOptimization } from '@/lib/queries'
 import { countryNames } from '@/lib/markets'
 import { GroupRanges, type RangeRow } from '@/components/group-ranges'
 import { makeItFit, roomOf, type RangeGroup, type WeightRules } from '@/lib/group-limits'
@@ -35,9 +35,16 @@ import { useMissingDataGuard } from '@/components/missing-data-dialog'
 import { lookbackStart } from '@/lib/data-check'
 import { useSelection } from '@/lib/selection'
 import { CurrencyExposureList } from '@/components/currency'
-import type { Allocation, Asset, ObjectiveKind, OptimizationCheck, OptimizationRun, Portfolio, SetupFix, PortfolioSettings, StockListItem, TradeProposal } from '@/lib/types'
+import type { Allocation, Asset, ObjectiveKind, OptimizationCheck, OptimizationRun, OptimizationTrial, Portfolio, SetupFix, PortfolioSettings, StockListItem, TradeProposal } from '@/lib/types'
 import { date, dateTime, num, objectiveLabels, pct } from '@/lib/format'
+import { ChangeChart, ChangeSummary, NextBar, OptimizationPicker, OptimizerTabs, SaveFirst, SaveStep, SolveProgress, WorkflowSteps, type OptimizerTab } from '@/components/workflow'
+import { WatchToggle } from '@/components/watchlist'
+import { SectionJumpBar } from '@/components/section-index'
+import { companyNames, weightChanges, workflowSteps, type WorkflowScreen } from '@/lib/workflow'
 import { InvestableValueCard, NoPortfolio } from './shared'
+import { HistoryPage } from './history'
+import { BacktestStep } from './backtest'
+import { ArenaStep } from './strategy-comparison'
 import { MatrixLoader } from '@/components/matrix-loader'
 import { SetupCheckPanel } from '@/components/setup-check'
 import { fixUpdate } from '@/lib/setup-check'
@@ -184,17 +191,76 @@ const lookbacks = [
 
 // ------------------------------------------------------------------ page
 
-export function OptimizePage() {
+/** `?a=1&b=2` from the given values (empty ones left out), or nothing. */
+const query = (values: Record<string, string | undefined>) => {
+  const s = new URLSearchParams(Object.entries(values).filter((e): e is [string, string] => !!e[1])).toString()
+  return s ? `?${s}` : ''
+}
+
+/** The screen of a Solver URL without a run: `?step=stocks|mandate|solve`, else Model Selection. */
+const setupScreen = (step: string | null): 'model' | 'stocks' | 'mandate' | 'solve' =>
+  step === 'stocks' || step === 'mandate' || step === 'solve' ? step : 'model'
+
+export function OptimizePage({ stage }: { stage?: 'backtest' | 'save' | 'arena' | 'trade' | 'trace' }) {
   const { runId } = useParams()
   const { portfolioId, isLoading } = usePortfolioContext()
   const runs = useRuns(portfolioId)
-  const activeRunId = runId ?? runs.data?.items[0]?.id
-  const run = useRun(activeRunId)
-  const [wide, setWide] = useState(false)
+  const run = useRun(runId)
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const [flow, setFlow] = useState<FlowState>({ check: null, validated: false, solving: false, solved: null })
 
   if (!isLoading && !portfolioId) return <NoPortfolio />
   // A run always opens inside its own portfolio (a link with another portfolio's id must not mix the two).
   if (portfolioId && run.data && run.data.portfolioId !== portfolioId) return <Navigate to={portfolioPath(run.data.portfolioId, `optimize/${run.data.id}`)} replace />
+
+  // Sub-tabs (D-79): Optimizations – the steps, one screen each: Model Selection (…/optimize, `?from=<run>` starts from
+  // that run's mandate), Stock Review (`?step=stocks`), Mandate (`?step=mandate`, Validate), Solve (`?step=solve`; the
+  // same form kept in memory), Result (…/optimize/:runId), Backtesting (…/:runId/backtest) – then Arena and Trade of one
+  // successful optimization (…/:runId/arena|trade) and Trace (…/optimize/trace).
+  const path = (rest: string) => (portfolioId ? portfolioPath(portfolioId, rest) : '#')
+  const from = searchParams.get('from') ?? undefined
+  const tab: OptimizerTab = stage === 'arena' || stage === 'trade' || stage === 'trace' ? stage : 'optimizations'
+  const succeeded = (runs.data?.items ?? []).filter((r) => r.status === 'Succeeded')
+  // Arena and Trade: saved optimizations only (D-80).
+  const picked = runId && run.data?.status === 'Succeeded' && run.data.isSaved !== false ? runId : succeeded[0]?.id
+  const links: Record<OptimizerTab, string> = {
+    optimizations: path(runId && tab !== 'optimizations' ? `optimize/${runId}` : 'optimize'),
+    arena: path(picked ? `optimize/${picked}/arena` : 'optimize/arena'),
+    trade: path(picked ? `optimize/${picked}/trade` : 'optimize/trade'),
+    trace: path('optimize/trace'),
+  }
+  const screen: WorkflowScreen = runId ? (stage === 'backtest' || stage === 'save' ? stage : 'result') : setupScreen(searchParams.get('step'))
+  const fromId = runId ?? from
+  const stepTo = (step: 'model' | 'stocks' | 'mandate' | 'solve') => path(`optimize${query({ from: fromId, step: step === 'model' ? undefined : step })}`)
+  const shownRun = runId ?? flow.solved?.id
+  const steps = workflowSteps({
+    kind: 'math', screen, validated: flow.validated, solving: flow.solving,
+    status: runId ? run.data?.status : flow.solved?.status, saved: runId ? run.data?.isSaved !== false : false,
+    setupTo: stepTo, solveTo: stepTo('solve'), runTo: shownRun ? path(`optimize/${shownRun}`) : undefined,
+  })
+  const pickerItems = [
+    ...(runId && run.data?.status === 'Succeeded' && run.data.isSaved !== false && !succeeded.some((r) => r.id === runId) ? [run.data] : []), ...succeeded,
+  ].map((r) => ({ id: r.id, label: `${objectiveLabels[r.objective]} · ${dateTime(r.createdAtUtc)}` }))
+
+  let body: ReactNode
+  if (tab === 'trace') body = <HistoryPage kind="math" />
+  else if (tab !== 'optimizations' && !runId) {
+    // Arena or Trade without a chosen optimization: the latest successful one, or the way to solve one.
+    body = runs.isLoading ? <LoadingBlock height="h-96" /> : succeeded[0] ? <Navigate to={path(`optimize/${succeeded[0].id}/${tab}`)} replace /> : (
+      <EmptyState title="No solved optimization yet" description={`${tab === 'arena' ? 'The Arena' : 'Trade'} works on a successful Math Optimization of this portfolio.`}
+        action={<Button render={<Link to={path('optimize')} />}>Open Optimizations</Button>} />
+    )
+  } else if (runId) {
+    body = run.isLoading ? <LoadingBlock height="h-96" /> : run.error ? <ErrorState error={run.error} /> : run.data && (
+      <RunScreen run={run.data} stage={tab === 'optimizations' ? screen : tab}
+        picker={tab !== 'optimizations' && pickerItems.length > 0
+          ? <OptimizationPicker items={pickerItems} value={runId} onChange={(id) => navigate(path(`optimize/${id}/${tab}`))} /> : undefined} />
+    )
+  } else if (portfolioId) {
+    body = <ConfigForm portfolioId={portfolioId} fromRunId={from} screen={screen as 'model' | 'stocks' | 'mandate' | 'solve'}
+      onState={setFlow} stepTo={stepTo} />
+  }
 
   return (
     <>
@@ -202,40 +268,73 @@ export function OptimizePage() {
         level={2}
         titleHidden
         title="Math Optimization"
-        info="Configure the universe and constraints of this portfolio, run a mean-variance optimization, then review its allocation and confirm a simulated trade proposal. A result never changes holdings by itself."
+        info="Optimizations: choose the model, review the stocks, write and validate the mandate, solve a mean-variance optimization, read the result and backtest it. Arena faces an optimization against another one, Trade prepares a simulated trade proposal, Trace lists every run. A result never changes holdings by itself."
       />
-      {/* Enlarge gives the setup the whole width; the results then follow below it. */}
-      <div className={cn('grid gap-6', !wide && 'xl:grid-cols-[400px_minmax(0,1fr)]')}>
-        <div className="min-w-0 space-y-4">
-          {portfolioId && <ConfigForm portfolioId={portfolioId} wide={wide} onToggleWide={() => setWide((w) => !w)} />}
-          {/* History last (owner, 2026-12-03): Run, stocks and setup come first. */}
-          <RunHistory activeId={activeRunId} />
-        </div>
-        <div className="min-w-0 scroll-mt-4" id="optimization-results">
-          {run.isLoading || runs.isLoading ? <LoadingBlock height="h-96" /> : run.error ? <ErrorState error={run.error} /> : run.data ? (
-            <RunResults run={run.data} />
-          ) : (
-            <EmptyState title="No optimization yet" description="Choose the stocks and the setup, then click Solve." />
-          )}
-        </div>
+      <div className="space-y-4">
+        <OptimizerTabs active={tab} links={links} label="Solver sections" />
+        {tab === 'optimizations' && <WorkflowSteps steps={steps} />}
+        <SectionJumpBar />
+        {body}
       </div>
     </>
   )
 }
 
-function ConfigForm({ portfolioId, wide, onToggleWide }: { portfolioId: string; wide: boolean; onToggleWide: () => void }) {
-  const portfolio = usePortfolio(portfolioId)
-  const assets = useAssets()
-  if (!portfolio.data || !assets.data) return <LoadingBlock height="h-[640px]" />
-  // Mount the form only once its data exists so every input is controlled from the first render.
-  return <ConfigFormInner key={portfolio.data.id} portfolio={portfolio.data} assets={assets.data} wide={wide} onToggleWide={onToggleWide} />
+/**
+ * The screens of a run (D-79, D-80): Result, Backtesting and Save under Optimizations, then Arena and Trade (saved runs
+ * only – an unsaved one is held in memory until Save).
+ */
+function RunScreen({ run, stage, picker }: { run: OptimizationRun; stage: WorkflowScreen | 'arena' | 'trade'; picker?: ReactNode }) {
+  const base = portfolioPath(run.portfolioId, `optimize/${run.id}`)
+  const strategy = `Mathematical:${run.id}`
+  const save = useSaveOptimization(run.portfolioId)
+  if (stage === 'result') return <RunResults run={run} />
+  if (run.status !== 'Succeeded') return <Navigate to={base} replace />
+  if (stage === 'backtest')
+    return <div className="space-y-4"><RunHeader run={run} /><BacktestStep portfolioId={run.portfolioId} strategy={strategy}
+      after={<NextBar to={`${base}/save`} text="Save this optimization with its backtests." />} /></div>
+  if (stage === 'save')
+    return <div className="space-y-4"><RunHeader run={run} /><SaveStep kind="math" saved={run.isSaved !== false} pending={save.isPending}
+      error={save.error} onSave={() => save.mutate(run.id)} arenaTo={`${base}/arena`} /></div>
+  if (run.isSaved === false) return <div className="space-y-4">{picker}<SaveFirst saveTo={`${base}/save`} /></div>
+  if (stage === 'arena')
+    return <div className="space-y-4">{picker}<RunHeader run={run} /><ArenaStep portfolioId={run.portfolioId} strategy={strategy}
+      after={<NextBar to={`${base}/trade`} text="Prepare the trade proposal." />} /></div>
+  return <div className="space-y-4">{picker}<RunTrade run={run} /></div>
 }
 
-function ConfigFormInner({ portfolio: portfolioData, assets: assetList, wide, onToggleWide }: { portfolio: Portfolio; assets: Asset[]; wide: boolean; onToggleWide: () => void }) {
+type SetupState = 'ready' | 'blocked' | 'checking' | 'data' | null
+type FormScreen = 'model' | 'stocks' | 'mandate' | 'solve'
+
+function ConfigForm({ portfolioId, fromRunId, screen, onState, stepTo }: {
+  portfolioId: string; fromRunId?: string; screen: FormScreen
+  onState: (s: FlowState) => void; stepTo: (step: FormScreen) => string
+}) {
+  const portfolio = usePortfolio(portfolioId)
+  const assets = useAssets()
+  const from = useRun(fromRunId)
+  if (!portfolio.data || !assets.data || (fromRunId && from.isLoading)) return <LoadingBlock height="h-[640px]" />
+  // "Edit mandate" of a result starts from that run's own settings (only a run of this portfolio); otherwise the portfolio's.
+  const initial = from.data && from.data.portfolioId === portfolioId ? from.data.settings : portfolio.data.settings
+  // Mount the form only once its data exists so every input is controlled from the first render. The key leaves out the
+  // screen, so the form survives the way through the steps and back.
+  return <ConfigFormInner key={`${portfolio.data.id}:${fromRunId ?? ''}`} portfolio={portfolio.data} assets={assets.data} initial={initial}
+    screen={screen} onState={onState} stepTo={stepTo} />
+}
+
+/** What the page's step bar needs from the form (D-76). */
+export interface FlowState { check: SetupState; validated: boolean; solving: boolean; solved: { id: string; status: string } | null }
+
+function ConfigFormInner({ portfolio: portfolioData, assets: assetList, initial, screen, onState, stepTo }: {
+  portfolio: Portfolio; assets: Asset[]; initial: PortfolioSettings; screen: FormScreen
+  onState: (s: FlowState) => void; stepTo: (step: FormScreen) => string
+}) {
+  const wide = true
   const portfolioId = portfolioData.id
   const portfolio = { data: portfolioData }
   const assets = { data: assetList }
   const runMutation = useRunOptimization(portfolioId)
+  const trialMutation = useTrialOptimization(portfolioId)
   const navigate = useNavigate()
   const selection = useSelection()
   const [searchParams] = useSearchParams()
@@ -248,7 +347,7 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList, wide, on
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     mode: 'onBlur',
-    defaultValues: { ...toForm(portfolioData.settings), ...(fromSelection ? { universe: selection.symbols } : {}) },
+    defaultValues: { ...toForm(initial), ...(fromSelection ? { universe: selection.symbols } : {}) },
   })
   const { register, control, handleSubmit, watch, setValue, formState: { errors } } = form
 
@@ -332,20 +431,49 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList, wide, on
     }
     for (const [field, next] of Object.entries(ranges)) setValue(field as keyof typeof rangeValues, next, { shouldDirty: true })
   }
-  // Missing prices or exchange rates for the lookback window are offered for download first.
-  const onSubmit = handleSubmit((values) => missingData.guard({
+  // Missing prices or exchange rates for the lookback window are offered for download first – by Validate and by Solve.
+  const dataNeeded = (values: FormValues) => ({
     symbols: values.universe, benchmarkSymbol: values.benchmarkSymbol || null, from: lookbackStart(new Date(), values.lookbackDays),
     currency: portfolio.data.baseCurrency,
-  }, () => run(values)))
-  const run = async (values: FormValues) => {
+  })
+
+  // Validate (D-76): every check of the setup, then a trial optimization of exactly these settings (nothing stored). Only a
+  // successful trial opens Solve; any change afterwards needs a new Validate (the result belongs to the settings' key).
+  const [validation, setValidation] = useState<{ key: string; trial: OptimizationTrial } | null>(null)
+  const [validating, setValidating] = useState(false)
+  const onValidate = handleSubmit((values) => missingData.guard(dataNeeded(values), () => validate(values)))
+  const validate = async (values: FormValues) => {
+    const key = checkKey
+    if (!key) return
+    setValidating(true)
     try {
-      const result = await runMutation.mutateAsync({
-        settings: fromForm(values, portfolio.data.settings.excludedSymbols.filter((s) => values.universe.includes(s))),
-        persistSettings,
-      })
+      const result = await runCheck()
+      // A check that left stocks out for missing prices judged a smaller universe: the trial run on the downloaded prices decides.
+      if (result && result.excluded.length === 0 && !result.findings.some((f) => f.area === 'Data')
+        && result.findings.some((f) => f.severity === 'Blocked')) {
+        toast.warning('The setup check blocks this setup', { description: 'Validate names every problem and the smallest change that makes the limits fit.' })
+        return
+      }
+      const trial = await trialMutation.mutateAsync({ settings: fromForm(values, excludedFor(values.universe)) })
+      setValidation({ key, trial })
+      if (trial.status === 'Succeeded') toast.success('Setup validated', { description: 'The trial optimization succeeded – press Next to solve.' })
+    } catch (e) {
+      toast.error('Validation failed', { description: errorMessage(e) })
+    } finally {
+      setValidating(false)
+    }
+  }
+
+  // Solve (D-76): on its own screen, only for a validated setup; the result is stored and Next opens it (Result).
+  const [solved, setSolved] = useState<OptimizationRunSummaryLike | null>(null)
+  const onSubmit = handleSubmit((values) => missingData.guard(dataNeeded(values), () => run(values)))
+  const run = async (values: FormValues) => {
+    setSolved(null)
+    try {
+      const result = await runMutation.mutateAsync({ settings: fromForm(values, excludedFor(values.universe)), persistSettings })
+      setSolved({ id: result.id, status: result.status, message: result.message, expectedReturn: result.expectedReturn, volatility: result.volatility, sharpeRatio: result.sharpeRatio })
       if (result.status === 'Succeeded') toast.success('Optimization succeeded', { description: `Expected return ${pct(result.expectedReturn)} · volatility ${pct(result.volatility)}` })
       else toast.warning(`Optimization ${result.status.toLowerCase()}`, { description: result.message })
-      navigate(portfolioPath(portfolioId, `optimize/${result.id}`))
     } catch (e) {
       toast.error('Optimization request failed', { description: errorMessage(e) })
     }
@@ -370,8 +498,8 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList, wide, on
   const inFlight = useRef<AbortController | null>(null)
   const fitAfterCheck = useRef(false)
   const [fitting, setFitting] = useState(false)
-  const runCheck = async () => {
-    if (!checkSettings || !checkKey) return
+  const runCheck = async (): Promise<OptimizationCheck | undefined> => {
+    if (!checkSettings || !checkKey) return undefined
     const id = ++latestCheck.current
     inFlight.current?.abort()
     const controller = new AbortController()
@@ -388,6 +516,7 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList, wide, on
           const fixes = fixesToFit(result)
           if (fixes.length > 0) { applyFixes(fixes); checkNow() }
         }
+        return result
       }
     } catch (e) {
       if (id === latestCheck.current && !controller.signal.aborted) setCheckError(errorMessage(e))
@@ -466,65 +595,75 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList, wide, on
     return mine.length > 0 ? () => { applyFixes(mine); checkNow() } : undefined
   }
 
+  const shownTrial = validation && validation.key === checkKey ? validation.trial : null
+  const validated = shownTrial?.status === 'Succeeded'
+  const validateDisabled = validating || missingData.checking || localProblems.length > 0 || checkBlocked
+  const solving = runMutation.isPending || missingData.checking
+  // The step bar above the form shows the same state (D-75, D-76).
+  const setupState: SetupState = localProblems.length > 0 || checkBlocked ? 'blocked' : checking || stale ? 'checking' : dataBlocked ? 'data' : fresh ? 'ready' : null
+  const solvedRef = solved ? { id: solved.id, status: solved.status } : null
+  useEffect(() => { onState({ check: setupState, validated, solving, solved: solvedRef }) },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solvedRef is rebuilt every render; its id and status decide
+    [onState, setupState, validated, solving, solvedRef?.id, solvedRef?.status])
+  // The way between the steps (D-79): Next of Mandate opens Solve, Back of Solve returns to the Mandate.
+  const onNext = () => { navigate(stepTo('solve')); window.scrollTo({ top: 0 }) }
+  const onBack = () => { navigate(stepTo('mandate')); window.scrollTo({ top: 0 }) }
+  const restrictionCount = rangeKinds.reduce((n, k) => n + k.groups.filter((g) => g.min !== undefined || g.max !== undefined).length, 0)
+
   return (
     <>
-    <form onSubmit={onSubmit} className="space-y-4" noValidate aria-label="Math Optimization setup">
-      {/* Run: what is assumed around the optimization and Solve – at the top (owner, 2026-12-03). */}
+    {/* One form for every screen, so the mandate stays as it is on the way through the steps: Enter validates on the
+        Mandate screen and solves on the Solve screen. */}
+    <form onSubmit={(e) => { if (screen === 'solve') void onSubmit(e); else if (screen === 'mandate') void onValidate(e); else e.preventDefault() }} className="space-y-4" noValidate aria-label="Math Optimization setup">
+      {/* Model Selection (owner, 2026-12-04, D-79/D-80): only the model – method, estimators, lookback and the risk-free
+          rate it uses; every rule of the portfolio is on the Mandate screen. */}
+      {screen === 'model' && (
+      <>
       <Card>
-        <CardHeader><CardTitle className="text-sm">Run</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-sm">Model</CardTitle></CardHeader>
         <CardContent className="space-y-4">
           <div className={cn('grid grid-cols-2 gap-3', wide && 'md:grid-cols-4')}>
+            <Field label="Optimization method">
+              <Controller control={control} name="objective" render={({ field }) => (
+                <Select value={field.value} onValueChange={(v) => field.onChange(v as ObjectiveKind)} items={Object.entries(objectiveLabels).map(([value, label]) => ({ value, label }))}>
+                  <SelectTrigger className="w-full" aria-label="Optimization method"><SelectValue /></SelectTrigger>
+                  <SelectContent>{Object.entries(objectiveLabels).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent>
+                </Select>
+              )} />
+            </Field>
+            <Field label="Covariance" hint="Ledoit–Wolf shrinkage stabilizes the covariance matrix for small samples; Sample uses the plain estimator.">
+              <Controller control={control} name="covarianceMethod" render={({ field }) => (
+                <Select value={field.value} onValueChange={(v) => field.onChange(v)} items={[{ value: 'LedoitWolf', label: 'Ledoit–Wolf' }, { value: 'Sample', label: 'Sample' }]}>
+                  <SelectTrigger className="w-full" aria-label="Covariance estimator"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="LedoitWolf">Ledoit–Wolf</SelectItem><SelectItem value="Sample">Sample</SelectItem></SelectContent>
+                </Select>
+              )} />
+            </Field>
+            <Field label="Lookback period" hint="Trailing window of daily returns used to estimate expected returns and covariances.">
+              <Controller control={control} name="lookbackDays" render={({ field }) => (
+                <Select value={field.value} onValueChange={(v) => field.onChange(Number(v))} items={lookbacks}>
+                  <SelectTrigger className="w-full" aria-label="Lookback period"><SelectValue /></SelectTrigger>
+                  <SelectContent>{lookbacks.map((l) => <SelectItem key={l.value} value={l.value}>{l.label}</SelectItem>)}</SelectContent>
+                </Select>
+              )} />
+            </Field>
+            {objective === 'TargetReturn' && (
+              <NumField label="Target expected return (% p.a.)" error={errors.targetReturn?.message} {...register('targetReturn', num_)} step="0.5" />
+            )}
+            {objective === 'MaximumReturnForRisk' && (
+              <NumField label="Volatility limit (% p.a.)" error={errors.maxVolatility?.message} {...register('maxVolatility', num_)} step="0.5" />
+            )}
             <NumField label="Risk-free rate (% p.a.)" error={errors.riskFreeRate?.message} {...register('riskFreeRate', num_)} step="0.05" hint="Assumption used for Sharpe ratios – not observed market data." />
-            <Field label="Benchmark">
-              <Controller control={control} name="benchmarkSymbol" render={({ field }) => (
-                <Select value={field.value} onValueChange={(v) => field.onChange(String(v))} items={enabledAssets.map((a) => ({ value: a.symbol, label: a.symbol }))}>
-                  <SelectTrigger className="w-full" aria-label="Benchmark"><SelectValue /></SelectTrigger>
-                  <SelectContent>{enabledAssets.map((a) => <SelectItem key={a.symbol} value={a.symbol}>{a.symbol}</SelectItem>)}</SelectContent>
-                </Select>
-              )} />
-            </Field>
-            <NumField label="Transaction cost (bps)" error={errors.transactionCostBps?.message} {...register('transactionCostBps', num_)} />
-            <NumField label="Minimum fee per order" error={errors.minimumFee?.message} {...register('minimumFee', num_)} step="0.5" />
-            <Field label="Rebalancing">
-              <Controller control={control} name="rebalanceFrequency" render={({ field }) => (
-                <Select value={field.value} onValueChange={(v) => field.onChange(v)} items={[{ value: 'None', label: 'Manual' }, { value: 'Monthly', label: 'Monthly' }, { value: 'Quarterly', label: 'Quarterly' }]}>
-                  <SelectTrigger className="w-full" aria-label="Rebalancing frequency"><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="None">Manual</SelectItem><SelectItem value="Monthly">Monthly</SelectItem><SelectItem value="Quarterly">Quarterly</SelectItem></SelectContent>
-                </Select>
-              )} />
-            </Field>
-            <NumField label="Drift threshold (%)" {...register('rebalanceDriftThreshold', num_)} step="0.5" hint="During rebalancing, positions within this weight drift of target are not traded." />
           </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <div className="flex items-center gap-2">
-              <Controller control={control} name="allowFractionalShares" render={({ field }) => (
-                <Switch id="fractional" checked={field.value} onCheckedChange={field.onChange} />
-              )} />
-              <Label htmlFor="fractional" className="font-normal">Allow fractional shares</Label>
-            </div>
-            <div className="flex items-center gap-2">
-              <Switch id="persist" checked={persistSettings} onCheckedChange={setPersistSettings} />
-              <Label htmlFor="persist" className="font-normal">Save these settings as the portfolio's defaults</Label>
-              <InfoTip>Every run stores its own inputs. Turn this on to also make this universe and these constraints the portfolio's saved configuration.</InfoTip>
-            </div>
-          </div>
-          {benchmarkMissing && (
-            <p className="text-xs text-warn">The benchmark has no price data – synchronize it in Atlas (Market Data).</p>
-          )}
-          <Button type="submit" className="w-full" disabled={runMutation.isPending || missingData.checking || localProblems.length > 0 || checkBlocked}>
-            {(runMutation.isPending || missingData.checking) && <MatrixLoader />}
-            {runMutation.isPending ? 'Solving…' : 'Solve'}
-          </Button>
-          <p className="text-[11px] text-muted-foreground">
-            {checkBlocked || localProblems.length > 0
-              ? 'Solve is available once the setup check in Optimization setup finds nothing blocked.'
-              : dataBlocked ? 'Solve first offers to download the missing prices and exchange rates.'
-              : 'Stores the run with its inputs; the run repeats every check on the server.'}
-          </p>
         </CardContent>
       </Card>
+      <NextBar to={stepTo('stocks')} text="Review the stocks of the universe." />
+      </>
+      )}
 
-      {/* Stocks: the universe on its own card, apart from the optimization setup. */}
+      {/* Stock Review: the equity universe on its own screen. */}
+      {screen === 'stocks' && (
+      <>
       <Card>
         <CardContent className="space-y-2">
           <Controller
@@ -547,85 +686,203 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList, wide, on
           )}
         </CardContent>
       </Card>
+      <NextBar to={stepTo('mandate')} text="Write the mandate and validate it." />
+      </>
+      )}
 
-      {/* Optimization setup: the setup check (owner, 2026-12-03), method, weights and ranges; Enlarge widens it to the whole page. */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-sm">Optimization setup</CardTitle>
-          <Button type="button" size="xs" variant="outline" onClick={onToggleWide} aria-pressed={wide}>
-            {wide ? 'Shrink' : 'Enlarge'}
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <SetupCheckPanel check={checked?.result} stale={stale} checking={checking} error={checkError} localProblems={localProblems}
-            onCheck={() => { void runCheck() }} onFix={(f) => { void applyFix(f) }} onFit={canFit ? fitAll : undefined} fitting={fitting} />
-          <Separator />
-          <div className={cn('grid grid-cols-2 gap-3', wide && 'md:grid-cols-3')}>
-            <Field label="Lookback period" hint="Trailing window of daily returns used to estimate expected returns and covariances.">
-              <Controller control={control} name="lookbackDays" render={({ field }) => (
-                <Select value={field.value} onValueChange={(v) => field.onChange(Number(v))} items={lookbacks}>
-                  <SelectTrigger className="w-full" aria-label="Lookback period"><SelectValue /></SelectTrigger>
-                  <SelectContent>{lookbacks.map((l) => <SelectItem key={l.value} value={l.value}>{l.label}</SelectItem>)}</SelectContent>
-                </Select>
-              )} />
-            </Field>
-            <Field label="Covariance" hint="Ledoit–Wolf shrinkage stabilizes the covariance matrix for small samples; Sample uses the plain estimator.">
-              <Controller control={control} name="covarianceMethod" render={({ field }) => (
-                <Select value={field.value} onValueChange={(v) => field.onChange(v)} items={[{ value: 'LedoitWolf', label: 'Ledoit–Wolf' }, { value: 'Sample', label: 'Sample' }]}>
-                  <SelectTrigger className="w-full" aria-label="Covariance estimator"><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="LedoitWolf">Ledoit–Wolf</SelectItem><SelectItem value="Sample">Sample</SelectItem></SelectContent>
-                </Select>
-              )} />
-            </Field>
-            <div className={cn('col-span-2', wide && 'md:col-span-1')}>
-              <Field label="Optimization method">
-                <Controller control={control} name="objective" render={({ field }) => (
-                  <Select value={field.value} onValueChange={(v) => field.onChange(v as ObjectiveKind)} items={Object.entries(objectiveLabels).map(([value, label]) => ({ value, label }))}>
-                    <SelectTrigger className="w-full" aria-label="Optimization method"><SelectValue /></SelectTrigger>
-                    <SelectContent>{Object.entries(objectiveLabels).map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent>
+      {/* Mandate (owner, 2026-12-04, D-79/D-80): the portfolio's rules – benchmark, costs, rebalancing, position limits – and
+          the ranges per sector, market, currency and label, then Validate. */}
+      {screen === 'mandate' && (
+      <>
+        <Card>
+          <CardHeader><CardTitle className="text-sm">Mandate</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <div className={cn('grid grid-cols-2 gap-3', wide && 'md:grid-cols-4')}>
+              <Field label="Benchmark">
+                <Controller control={control} name="benchmarkSymbol" render={({ field }) => (
+                  <Select value={field.value} onValueChange={(v) => field.onChange(String(v))} items={enabledAssets.map((a) => ({ value: a.symbol, label: a.symbol }))}>
+                    <SelectTrigger className="w-full" aria-label="Benchmark"><SelectValue /></SelectTrigger>
+                    <SelectContent>{enabledAssets.map((a) => <SelectItem key={a.symbol} value={a.symbol}>{a.symbol}</SelectItem>)}</SelectContent>
                   </Select>
                 )} />
               </Field>
+              <NumField label="Transaction cost (bps)" error={errors.transactionCostBps?.message} {...register('transactionCostBps', num_)} />
+              <NumField label="Minimum fee per order" error={errors.minimumFee?.message} {...register('minimumFee', num_)} step="0.5" />
+              <Field label="Rebalancing">
+                <Controller control={control} name="rebalanceFrequency" render={({ field }) => (
+                  <Select value={field.value} onValueChange={(v) => field.onChange(v)} items={[{ value: 'None', label: 'Manual' }, { value: 'Monthly', label: 'Monthly' }, { value: 'Quarterly', label: 'Quarterly' }]}>
+                    <SelectTrigger className="w-full" aria-label="Rebalancing frequency"><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="None">Manual</SelectItem><SelectItem value="Monthly">Monthly</SelectItem><SelectItem value="Quarterly">Quarterly</SelectItem></SelectContent>
+                  </Select>
+                )} />
+              </Field>
+              <NumField label="Drift threshold (%)" {...register('rebalanceDriftThreshold', num_)} step="0.5" hint="During rebalancing, positions within this weight drift of target are not traded." />
             </div>
-            {objective === 'TargetReturn' && (
-              <NumField label="Target expected return (% p.a.)" error={errors.targetReturn?.message} {...register('targetReturn', num_)} step="0.5" />
-            )}
-            {objective === 'MaximumReturnForRisk' && (
-              <NumField label="Volatility limit (% p.a.)" error={errors.maxVolatility?.message} {...register('maxVolatility', num_)} step="0.5" />
-            )}
-          </div>
-
-          <Separator />
-          <div className={cn('grid grid-cols-2 gap-3', wide && 'md:grid-cols-3')}>
-            <NumField label="Max weight per asset (%)" error={errors.maxWeight?.message} {...register('maxWeight', num_)} />
-            <NumField label="Min weight per asset (%)" error={errors.minWeight?.message} {...register('minWeight', num_)} hint="Applied to every asset in the universe (forces inclusion if > 0)." />
-            <NumField label="Max number of holdings" error={errors.maxHoldings?.message} {...register('maxHoldings', num_)} placeholder="No limit" hint="Heuristic: the smallest positions are removed and the problem re-solved until the limit is met." />
-            <NumField label="Min position size (%)" error={errors.minPositionWeight?.message} {...register('minPositionWeight', num_)} placeholder="None" hint="Positions smaller than this are removed (heuristic) rather than held as dust." />
-            <NumField label="Cash reserve (%)" error={errors.cashReserve?.message} {...register('cashReserve', num_)} />
-            <NumField label="Max turnover (%)" error={errors.maxTurnover?.message} {...register('maxTurnover', num_)} placeholder="No limit" hint="One-way turnover ½Σ|w − w₀| versus current holdings. Ignored when the portfolio holds only cash." />
-          </div>
-
-          {rangeKinds.length > 0 && (
-            <details className="rounded-md border px-3 py-2" open={wide || rangeKinds.some((k) => k.groups.some((g) => g.min !== undefined || g.max !== undefined))}>
-              <summary className="cursor-pointer text-sm font-medium">Limits per sector, market, currency and label (optional)</summary>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Drag the two ends of a bar to set the smallest and the largest share of a group; both ends at the edges mean no limit.
-                Limits of different kinds overlap freely. Labels describe today&apos;s figures, so backtests and comparisons leave label
-                limits out – they would look ahead.
-              </p>
-              <div className={cn('mt-3 grid gap-4', wide && 'lg:grid-cols-2')}>
-                {rangeKinds.map((k) => (
-                  <GroupRanges key={k.id} title={k.title} noun={k.noun} groups={k.groups} otherStocks={k.other} rules={rangeRules}
-                    onChange={(groups) => setRanges([[k, groups]])} onCommit={checkNow} onFit={fitOf(k)} />
-                ))}
+            <Separator />
+            <div className={cn('grid grid-cols-2 gap-3', wide && 'md:grid-cols-3')}>
+              <NumField label="Max weight per asset (%)" error={errors.maxWeight?.message} {...register('maxWeight', num_)} />
+              <NumField label="Min weight per asset (%)" error={errors.minWeight?.message} {...register('minWeight', num_)} hint="Applied to every asset in the universe (forces inclusion if > 0)." />
+              <NumField label="Max number of holdings" error={errors.maxHoldings?.message} {...register('maxHoldings', num_)} placeholder="No limit" hint="Heuristic: the smallest positions are removed and the problem re-solved until the limit is met." />
+              <NumField label="Min position size (%)" error={errors.minPositionWeight?.message} {...register('minPositionWeight', num_)} placeholder="None" hint="Positions smaller than this are removed (heuristic) rather than held as dust." />
+              <NumField label="Cash reserve (%)" error={errors.cashReserve?.message} {...register('cashReserve', num_)} />
+              <NumField label="Max turnover (%)" error={errors.maxTurnover?.message} {...register('maxTurnover', num_)} placeholder="No limit" hint="One-way turnover ½Σ|w − w₀| versus current holdings. Ignored when the portfolio holds only cash." />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              <div className="flex items-center gap-2">
+                <Controller control={control} name="allowFractionalShares" render={({ field }) => (
+                  <Switch id="fractional" checked={field.value} onCheckedChange={field.onChange} />
+                )} />
+                <Label htmlFor="fractional" className="font-normal">Allow fractional shares</Label>
               </div>
-            </details>
-          )}
+              <div className="flex items-center gap-2">
+                <Switch id="persist" checked={persistSettings} onCheckedChange={setPersistSettings} />
+                <Label htmlFor="persist" className="font-normal">Save these settings as the portfolio's defaults</Label>
+                <InfoTip>Every saved run keeps its own inputs. Turn this on to also make this universe and these rules the portfolio's defaults – applied when you save the result.</InfoTip>
+              </div>
+            </div>
+            {benchmarkMissing && (
+              <p className="text-xs text-warn">The benchmark has no price data – synchronize it in Atlas (Market Data).</p>
+            )}
+            <Separator />
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-medium">Group ranges</h3>
+              <span className="text-xs text-muted-foreground tabular">{restrictionCount === 0 ? 'none set' : `${restrictionCount} set`}</span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Optional limits per sector, market, currency and label. Drag the two ends of a bar to set the smallest and the
+              largest share of a group; both ends at the edges mean no limit. Limits of different kinds overlap freely. Labels
+              describe today&apos;s figures, so backtests and comparisons leave label limits out – they would look ahead.
+            </p>
+            {rangeKinds.length === 0 && <p className="text-sm text-muted-foreground">Ranges appear once the universe has stocks of more than one sector, market, currency or label.</p>}
+            <div className={cn('grid gap-4', wide && 'lg:grid-cols-2')}>
+              {rangeKinds.map((k) => (
+                <GroupRanges key={k.id} title={k.title} noun={k.noun} groups={k.groups} otherStocks={k.other} rules={rangeRules}
+                  onChange={(groups) => setRanges([[k, groups]])} onCommit={checkNow} onFit={fitOf(k)} />
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+      {/* Validate (owner, 2026-12-04, D-76): every check, then a trial optimization; only then Next opens Solve. */}
+      <Card>
+        <CardHeader><CardTitle className="text-sm">Validate</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
+          <SetupCheckPanel check={checked?.result} stale={stale} checking={checking} error={checkError} localProblems={localProblems}
+            onFix={(f) => { void applyFix(f) }} onFit={canFit ? fitAll : undefined} fitting={fitting} />
+          {shownTrial && (shownTrial.status === 'Succeeded' ? (
+            <Notice level="note" title="Trial optimization succeeded">
+              Expected return {pct(shownTrial.expectedReturn)} · volatility {pct(shownTrial.volatility)} · Sharpe {num(shownTrial.sharpeRatio)} ·{' '}
+              {shownTrial.holdings} holdings of {shownTrial.stocks} · {(shownTrial.elapsedMs / 1000).toFixed(1)} s. Nothing was stored – Solve runs it again and stores it.
+            </Notice>
+          ) : (
+            <Notice level="warning" title={`The trial optimization ended ${shownTrial.status.toLowerCase()}`}>{shownTrial.message}</Notice>
+          ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant={validated ? 'outline' : 'default'} disabled={validateDisabled} onClick={() => { void onValidate() }}>
+              {(validating || missingData.checking) && <MatrixLoader />}
+              {validating ? 'Validating…' : 'Validate'}
+            </Button>
+            <Button type="button" variant={validated ? 'default' : 'outline'} disabled={!validated} onClick={onNext}
+              className={cn(validated && 'ring-2 ring-primary/40 ring-offset-2 ring-offset-background')}>
+              Next
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              {validated ? 'Validated – Next opens Solve.'
+                : localProblems.length > 0 || checkBlocked ? 'Fix what the setup check names, then validate.'
+                : 'Runs every check and a trial optimization of this setup; nothing is stored. A change afterwards needs a new Validate.'}
+            </span>
+          </div>
         </CardContent>
       </Card>
+      </>
+      )}
+
+      {screen === 'solve' && (
+        <SolvePanel values={allValues} validated={validated} trial={shownTrial} solving={solving} solved={solved}
+          onBack={onBack} onResult={(id) => navigate(portfolioPath(portfolioId, `optimize/${id}`))} />
+      )}
     </form>
     {missingData.dialog}
     </>
+  )
+}
+
+/** What the Solve screen needs to know about a stored run. */
+interface OptimizationRunSummaryLike {
+  id: string; status: string; message: string | null; expectedReturn: number | null; volatility: number | null; sharpeRatio: number | null
+}
+
+/**
+ * The Solve screen (D-76): what will be solved, the Solve button, an estimated progress bar while it runs, then Next to
+ * Result. Open only for a validated setup – a direct link or a reload asks for Validate first.
+ */
+function SolvePanel({ values, validated, trial, solving, solved, onBack, onResult }: {
+  values: Partial<FormValues>; validated: boolean; trial: OptimizationTrial | null; solving: boolean
+  solved: OptimizationRunSummaryLike | null; onBack: () => void; onResult: (id: string) => void
+}) {
+  if (!validated && !solved && !solving)
+    return (
+      <Card>
+        <CardHeader><CardTitle className="text-sm">Solve</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <Notice level="action" title="Validate the setup first" action={<Button type="button" size="sm" variant="outline" onClick={onBack}>Back to mandate</Button>}>
+            Solve opens after a successful Validate of the current setup (every check and a trial optimization).
+          </Notice>
+        </CardContent>
+      </Card>
+    )
+  const limits = (['sector', 'country', 'currency', 'label'] as const)
+    .map((k) => Object.keys(values[`${k}Limits` as const] ?? {}).length + Object.keys(values[`${k}Minimums` as const] ?? {}).length)
+    .reduce((a, b) => a + b, 0)
+  const facts: [string, string][] = [
+    ['Method', values.objective ? objectiveLabels[values.objective] : '—'],
+    ['Stocks', String(values.universe?.length ?? 0)],
+    ['Lookback', lookbacks.find((l) => l.value === values.lookbackDays)?.label ?? `${values.lookbackDays} days`],
+    ['Covariance', values.covarianceMethod === 'LedoitWolf' ? 'Ledoit–Wolf' : 'Sample'],
+    ['Risk-free rate', `${values.riskFreeRate ?? 0} %`],
+    ['Max weight', `${values.maxWeight ?? '—'} %`],
+    ['Cash reserve', `${values.cashReserve ?? 0} %`],
+    ['Restrictions', limits === 0 ? 'none' : `${limits} range ends`],
+  ]
+  const ok = solved?.status === 'Succeeded'
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-sm">Solve</CardTitle></CardHeader>
+      <CardContent className="space-y-4">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-4">
+          {facts.map(([k, v]) => (
+            <div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd className="font-medium tabular">{v}</dd></div>
+          ))}
+        </dl>
+        {trial && (
+          <p className="text-xs text-muted-foreground">
+            Validated: the trial optimization gave an expected return of {pct(trial.expectedReturn)} at a volatility of {pct(trial.volatility)} in {(trial.elapsedMs / 1000).toFixed(1)} s.
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" disabled={solving || !validated}>
+            {solving && <MatrixLoader />}
+            {solving ? 'Solving…' : solved ? 'Solve again' : 'Solve'}
+          </Button>
+          <Button type="button" variant="outline" onClick={onBack} disabled={solving}>Back to mandate</Button>
+          {solved && (
+            <Button type="button" onClick={() => onResult(solved.id)} className={cn(ok && 'ring-2 ring-primary/40 ring-offset-2 ring-offset-background')}>
+              Next
+            </Button>
+          )}
+        </div>
+        {(solving || solved) && <SolveProgress estimateMs={trial?.elapsedMs ?? null} done={!solving && !!solved} />}
+        {solved && (ok ? (
+          <Notice level="note" title="Optimization stored">
+            Expected return {pct(solved.expectedReturn)} · volatility {pct(solved.volatility)} · Sharpe {num(solved.sharpeRatio)}. Next opens the result.
+          </Notice>
+        ) : (
+          <Notice level="warning" title={`The optimization ended ${solved.status.toLowerCase()}`}>
+            {solved.message} Next shows the stored run; Back to mandate changes it.
+          </Notice>
+        ))}
+      </CardContent>
+    </Card>
   )
 }
 
@@ -662,93 +919,40 @@ function FieldError({ msg, id }: { msg?: string; id?: string }) {
   return <p id={id} role="alert" className="text-xs text-destructive">{msg}</p>
 }
 
-function RunHistory({ activeId }: { activeId?: string }) {
-  const { portfolioId } = usePortfolioContext()
-  const runs = useRuns(portfolioId)
-  if (!runs.data || runs.data.items.length === 0) return null
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle className="text-sm">Optimization history</CardTitle>
-        <Badge variant="secondary" className="tabular">{runs.data.items.length}</Badge>
-      </CardHeader>
-      <CardContent className="max-h-64 space-y-1 overflow-y-auto">
-        {runs.data.items.map((r) => (
-          <Link key={r.id} to={portfolioPath(r.portfolioId, `optimize/${r.id}`)}
-            // The results change on the right (below on narrow screens): bring them into view.
-            onClick={() => requestAnimationFrame(() => document.getElementById('optimization-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))}
-            className={`block rounded-md border-l-2 px-2.5 py-1.5 text-sm hover:bg-muted ${r.id === activeId ? 'border-primary bg-muted' : 'border-transparent'}`} aria-current={r.id === activeId ? 'true' : undefined}>
-            <div className="flex items-center justify-between">
-              <span className="font-medium">{objectiveLabels[r.objective]}</span>
-              <Badge variant={r.status === 'Succeeded' ? 'secondary' : 'destructive'} className="text-[10px]">{r.status}</Badge>
-            </div>
-            <div className="text-xs text-muted-foreground tabular">
-              {dateTime(r.createdAtUtc)}
-              {r.status === 'Succeeded' && ` · E[r] ${pct(r.expectedReturn, 1)} · σ ${pct(r.volatility, 1)} · SR ${num(r.sharpeRatio)}`}
-            </div>
-          </Link>
-        ))}
-      </CardContent>
-    </Card>
-  )
-}
-
 // ------------------------------------------------------------------ results
 
+/** Result (D-76, D-79): what would change, the allocation and its change by stock, the analyses; Next opens Backtesting. */
 function RunResults({ run }: { run: OptimizationRun }) {
-  // The run's own analysis currency (its portfolio's base currency at the time) – never another portfolio's.
-  const ccy = run.currency
-  const createProposal = useCreateProposal()
-  // Proposal is tied to the run it was created for; switching runs hides it without an effect.
-  const [created, setCreated] = useState<{ runId: string; proposal: TradeProposal } | null>(null)
-  const proposal = created?.runId === run.id ? created.proposal : null
-
+  const holdings = useHoldings(run.portfolioId)
+  const changes = holdings.data ? weightChanges(holdings.data.holdings, run.allocation) : null
   const ok = run.status === 'Succeeded'
   const a = run.analytics
   const allocation = run.allocation.filter((x) => x.weight > 1e-6)
   const cashWeight = 1 - run.allocation.reduce((s, x) => s + x.weight, 0)
   // More views of the same stored run (reshaped, no new estimates).
   const sectors = weightsBySector(run.allocation)
+  // Company names first everywhere (owner, 2026-12-04, D-77); the ticker stays in the tables and tooltips.
+  const nameOf = companyNames(run.allocation)
   const dataNotes = [...(a.excludedForData.length ? [`Excluded for missing or too short price history: ${a.excludedForData.join(', ')}.`] : []), ...run.diagnostics]
   const inSampleDrawdowns = Object.entries(a.inSample?.cumulativeReturns ?? {}).map(([name, values]) => ({ name, values: drawdownFromCumulative(values) }))
 
-  async function makeProposal() {
-    try {
-      setCreated({ runId: run.id, proposal: await createProposal.mutateAsync(run.id) })
-    } catch (e) {
-      toast.error('Could not create trade proposal', { description: errorMessage(e) })
-    }
-  }
-
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {/* Like ML Optimization: the status only when it is not a success; currency and date on the right. */}
-        <h2 className="text-lg font-semibold">{objectiveLabels[run.objective]}</h2>
-        {!ok && <Badge variant="destructive">{run.status}</Badge>}
-        {run.usesSimulatedData && <DataBadge kind="simulated" />}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Badge variant="outline" title={run.fxSource ? `Prices in other currencies converted to ${run.currency} with the reference rate of each date` : `All prices in ${run.currency}`}>
-            In {run.currency}{run.fxSource ? ' · FX converted' : ''}
-          </Badge>
-          <span className="text-xs text-muted-foreground tabular">{dateTime(run.createdAtUtc)}</span>
-          {ok && (
-            <Button size="sm" variant="outline" render={<Link to={`/reality-check/${run.id}`} />}>
-              Portfolio reality check
-            </Button>
-          )}
-        </div>
-      </div>
+      <RunHeader run={run} />
 
       {!ok && (
         <Alert variant="destructive">
           <AlertTitle>{run.status === 'Infeasible' ? 'The constraints cannot all be satisfied' : 'Optimization did not produce an allocation'}</AlertTitle>
           <AlertDescription>
             <p>{run.message}</p>
-            {run.diagnostics.length > 0 && <ul className="mt-2 list-disc pl-4">{run.diagnostics.map((d) => <li key={d}>{d}</li>)}</ul>}
+            {/* The way back (D-75): the setup of this run, where the setup check names the smallest change that fits. */}
+            <p className="mt-2">Edit mandate opens this run&apos;s mandate again; Validate there names the smallest change that makes every limit fit.</p>
+            <Button size="sm" variant="outline" className="mt-2" render={<Link to={portfolioPath(run.portfolioId, `optimize?from=${run.id}&step=mandate`)} />}>Fix the mandate</Button>
           </AlertDescription>
         </Alert>
       )}
+      {/* Notes about the data stay below the message, folded – they rarely explain why a run failed. */}
+      {!ok && run.diagnostics.length > 0 && <Warnings items={run.diagnostics} title="Data notes" collapsible />}
 
       {ok && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-5">
@@ -760,24 +964,24 @@ function RunResults({ run }: { run: OptimizationRun }) {
         </div>
       )}
 
-      {/* Next step right under the key figures: turn the weights into orders. */}
-      {ok && (
-        <TradeProposalCard proposal={proposal} currency={ccy} pending={createProposal.isPending} onCreate={makeProposal}
-          description="Translate the target weights into whole-share orders at the latest stored prices, after costs." />
-      )}
+      {/* What would change against today's holdings, without a heading (owner, 2026-12-04, D-76); per stock under the allocation. */}
+      {ok && (changes ? <ChangeSummary changes={changes} /> : holdings.error ? <ErrorState error={holdings.error} /> : <LoadingBlock height="h-28" />)}
 
-      {/* Every result is visible at once (no tabs); the same section order as ML Optimization. */}
+      {/* Results are sections, never tabs; the same order as ML Optimization. The allocation is open, the analyses behind it are
+          folded with a one-line summary and listed in the jump bar (AMIR-68). */}
       {ok && (
         <ResultSection title="Allocation">
           <Card>
             <CardContent className="pt-2">
-              <AllocationDonut items={[...allocation.map((x) => ({ name: x.symbol, value: x.weight })), ...(cashWeight > 1e-6 ? [{ name: 'Cash', value: cashWeight }] : [])]} />
+              <AllocationDonut items={[...allocation.map((x) => ({ name: nameOf(x.symbol), value: x.weight })), ...(cashWeight > 1e-6 ? [{ name: 'Cash', value: cashWeight }] : [])]} />
             </CardContent>
           </Card>
           <AllocationTable rows={run.allocation} currency={run.currency} />
+          {changes && <ChangeChart changes={changes} />}
           <ChartCard title="Weight by sector" description="Sum of the optimized weights per sector (cash excluded)"
             table={{ columns: ['Sector', 'Weight'], rows: sectors.map((x) => [x.sector, pct(x.weight, 1)]) }}>
-            <GroupedBarChart categories={sectors.map((x) => x.sector)} series={[{ name: 'Weight', color: 'var(--series-1)', values: sectors.map((x) => x.weight) }]} format={(v) => pct(v, 0)} legend={false} />
+            {/* Horizontal bars, so long sector names stay readable (AMIR-68). */}
+            <SignedBarChart items={sectors.map((x) => ({ name: x.sector, value: x.weight }))} format={(v) => pct(v, 1)} signed={false} labelWidth={164} />
           </ChartCard>
           {run.currencyExposure && run.currencyExposure.length > 1 && (
             <Card>
@@ -794,7 +998,7 @@ function RunResults({ run }: { run: OptimizationRun }) {
       )}
 
       {a.frontier.length > 0 && (
-        <ResultSection title="Efficient frontier">
+        <ResultSection title="Efficient frontier" collapsible summary={`${a.frontier.length} portfolios · annualized`}>
           <ChartCard
             title="Efficient frontier"
             description={`Minimum-variance portfolios for ${a.frontier.length} target returns under the same constraints · annualized, ${date(run.periodStart)} – ${date(run.periodEnd)}`}
@@ -804,7 +1008,7 @@ function RunResults({ run }: { run: OptimizationRun }) {
           >
             <FrontierChart
               frontier={a.frontier}
-              assets={a.assetStatistics.map((s) => ({ symbol: s.symbol, volatility: s.volatility, expectedReturn: s.expectedReturn }))}
+              assets={a.assetStatistics.map((s) => ({ symbol: nameOf(s.symbol), volatility: s.volatility, expectedReturn: s.expectedReturn }))}
               selected={ok ? { volatility: run.volatility!, expectedReturn: run.expectedReturn!, sharpeRatio: run.sharpeRatio } : undefined}
               references={a.references}
             />
@@ -813,32 +1017,32 @@ function RunResults({ run }: { run: OptimizationRun }) {
       )}
 
       {a.correlationSymbols.length > 0 && (
-        <ResultSection title="Correlation">
+        <ResultSection title="Correlation" collapsible summary={`${a.correlationSymbols.length} × ${a.correlationSymbols.length} daily returns`}>
           <ChartCard title="Correlation of daily returns" description={`Estimation window ${date(run.periodStart)} – ${date(run.periodEnd)}`}
             table={{ columns: ['', ...a.correlationSymbols], rows: a.correlation.map((r, i) => [a.correlationSymbols[i], ...r.map((v) => v.toFixed(3))]) }}>
-            <CorrelationHeatmap symbols={a.correlationSymbols} matrix={a.correlation} />
+            <CorrelationHeatmap symbols={a.correlationSymbols.map(nameOf)} matrix={a.correlation} />
           </ChartCard>
         </ResultSection>
       )}
 
       {ok && (
-        <ResultSection title="Risk contribution">
+        <ResultSection title="Risk" collapsible summary={`${allocation.length} holding${allocation.length === 1 ? '' : 's'}`}>
           <ChartCard
             title="Weight vs. contribution to volatility"
             description="Share of portfolio variance attributable to each holding: wᵢ(Σw)ᵢ / wᵀΣw"
             legend={[{ name: 'Weight', color: 'var(--series-1)' }, { name: 'Risk contribution', color: 'var(--series-2)' }]}
-            table={{ columns: ['Symbol', 'Weight', 'Risk contribution'], rows: allocation.map((x) => [x.symbol, pct(x.weight), pct(x.riskContribution)]) }}
+            table={{ columns: ['Company', 'Symbol', 'Weight', 'Risk contribution'], rows: allocation.map((x) => [nameOf(x.symbol), x.symbol, pct(x.weight), pct(x.riskContribution)]) }}
           >
             {/* Fixed height, scrolls with many holdings so the chart never pushes the page down. */}
             <div className="max-h-[22rem] overflow-y-auto" tabIndex={0} role="region" aria-label="Weight vs. contribution to volatility, scrollable">
-              <RiskContributionChart items={allocation.map((x) => ({ symbol: x.symbol, weight: x.weight, risk: x.riskContribution }))} />
+              <RiskContributionChart labelWidth={150} items={allocation.map((x) => ({ symbol: nameOf(x.symbol), weight: x.weight, risk: x.riskContribution }))} />
             </div>
           </ChartCard>
         </ResultSection>
       )}
 
       {a.references.length > 0 && (
-        <ResultSection title="Comparison with reference portfolios">
+        <ResultSection title="Performance" collapsible summary="in-sample – not a backtest">
           {a.inSample && (
             <ChartCard
               title="In-sample cumulative return"
@@ -894,6 +1098,59 @@ function RunResults({ run }: { run: OptimizationRun }) {
         ) },
         { title: 'Data notes', content: dataNotes.length ? <DataNotesList items={dataNotes} /> : null },
       ]} />
+      {/* The way on (owner, 2026-12-04): Next opens Trade. */}
+      {ok && <NextBar to={portfolioPath(run.portfolioId, `optimize/${run.id}/backtest`)} text="Backtest this optimization on past prices." />}
+    </div>
+  )
+}
+
+/** The title row of a run, the same on Result, Backtesting, Arena and Trade: method, data badges, currency, date, reality check, Edit mandate. */
+function RunHeader({ run }: { run: OptimizationRun }) {
+  const ok = run.status === 'Succeeded'
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {/* Like ML Optimization: the status only when it is not a success; currency and date on the right. */}
+      <h2 className="text-lg font-semibold">{objectiveLabels[run.objective]}</h2>
+      {!ok && <Badge variant="destructive">{run.status}</Badge>}
+      {run.usesSimulatedData && <DataBadge kind="simulated" />}
+      <div className="ml-auto flex flex-wrap items-center gap-2">
+        <Badge variant="outline" title={run.fxSource ? `Prices in other currencies converted to ${run.currency} with the reference rate of each date` : `All prices in ${run.currency}`}>
+          In {run.currency}{run.fxSource ? ' · FX converted' : ''}
+        </Badge>
+        <span className="text-xs text-muted-foreground tabular">{dateTime(run.createdAtUtc)}</span>
+        {ok && (
+          <Button size="sm" variant="outline" render={<Link to={`/reality-check/${run.id}`} />}>
+            Portfolio reality check
+          </Button>
+        )}
+        {/* Back to step 1 with this run's settings (D-75). */}
+        <Button size="sm" variant="outline" render={<Link to={portfolioPath(run.portfolioId, `optimize?from=${run.id}&step=mandate`)} />}>Edit mandate</Button>
+      </div>
+    </div>
+  )
+}
+
+/** Trade (D-76, D-77): turn this run into a trade proposal (simulated; nothing is booked until it is confirmed). */
+function RunTrade({ run }: { run: OptimizationRun }) {
+  const createProposal = useCreateProposal()
+  // The proposal is tied to the run it was created for; another run hides it without an effect.
+  const [created, setCreated] = useState<{ runId: string; proposal: TradeProposal } | null>(null)
+  const proposal = created?.runId === run.id ? created.proposal : null
+  async function makeProposal() {
+    try {
+      setCreated({ runId: run.id, proposal: await createProposal.mutateAsync(run.id) })
+    } catch (e) {
+      toast.error('Could not create trade proposal', { description: errorMessage(e) })
+    }
+  }
+  if (run.status !== 'Succeeded') return <Navigate to={portfolioPath(run.portfolioId, `optimize/${run.id}`)} replace />
+  return (
+    <div className="space-y-4">
+      <RunHeader run={run} />
+      {/* Trade (D-77): the trade proposal only – backtest and comparison are their own steps now. */}
+      <TradeProposalCard proposal={proposal} currency={run.currency} pending={createProposal.isPending} onCreate={makeProposal}
+          description="Translate the target weights into whole-share orders at the latest stored prices, after costs." />
+
     </div>
   )
 }
@@ -909,11 +1166,12 @@ function AllocationTable({ rows, currency }: { rows: Allocation[]; currency: str
       rowKey={(r) => r.symbol}
       initialSort={{ key: 'w', dir: 'desc' }}
       dense pageSize={25} maxRows={12} fullScreen="Recommended allocation"
-      placeholder="Search symbol, name, sector or currency"
+      fullScreenColumns={[{ key: 'watch', header: 'Watchlist', cell: (r) => <WatchToggle symbol={r.symbol} size="icon-xs" /> }]}
+      placeholder="Search company name, symbol, sector or currency"
       matches={(r, q) => r.symbol.toLowerCase().includes(q) || (r.name ?? '').toLowerCase().includes(q) || (r.sector ?? '').toLowerCase().includes(q) || (r.currency ?? '').toLowerCase() === q}
       breakdown={`${rows.length.toLocaleString()} stocks in the universe · ${invested.toLocaleString()} with a weight · ${(rows.length - invested).toLocaleString()} at 0 %`}
       columns={[
-        { key: 's', header: 'Symbol', sortValue: (r) => r.symbol, cell: (r) => <div><div className="font-medium">{r.symbol}</div><div className="text-xs text-muted-foreground">{r.name}</div></div> },
+        { key: 's', header: 'Company', sortValue: (r) => r.name ?? r.symbol, cell: (r) => <div><div className="font-semibold">{r.name ?? r.symbol}</div><div className="text-xs text-muted-foreground">{r.symbol}</div></div> },
         { key: 'sec', header: 'Sector', sortValue: (r) => r.sector, cell: (r) => <span className="text-xs">{r.sector ?? '—'}</span> },
         {
           key: 'ccy', header: 'Trades in', sortValue: (r) => r.currency ?? '',

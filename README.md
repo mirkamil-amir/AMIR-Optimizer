@@ -96,12 +96,13 @@ Offline demo: start with `MarketData__DefaultProvider=Mock` on a new database, o
 
 ## Using the platform
 
-Navigation: the top bar holds **View · Wire · Radar · Atlas · Codex · Lexicon · Settings** (portfolio
+Navigation: the top bar holds **Core · Wire · Radar · Atlas · Codex · Lexicon · Settings** (portfolio
 workspace, financial news, watchlist, market data, strategy guide, glossary, settings); the left sidebar
-lists the Matrix's sections (**Lens** – your portfolios, **Forge** – new portfolio, **Solver** and **Pattern** – the Math
-and ML Optimization, **Pilot** – Matrix Pilot, **Trace** – history, **Rewind** – backtesting, **Arena** – comparison) and, for administrators,
-**Administration** with **Admin settings**. A portfolio's tabs are Core · Solver · Pattern · Pilot · Trace · Rewind · Arena ·
-Ledger. Every branded name shows its plain name on hover or focus.
+holds **Lens** (your portfolios; it also opens all runs, backtests and comparisons across them), **Forge** (new portfolio)
+and your portfolios – the place to switch between them – and, for administrators, **Administration** with **Admin
+settings**. A portfolio's tabs are View · Solver · Pattern · Pilot · Ledger (Solver and Pattern each have the sub-tabs Optimizations · Arena · Trade · Trace, with the steps Model Selection → Stock Review → Mandate → Solve/Learn → Result → Backtesting → Save under Optimizations, D-79; nothing is stored until Save, D-80) (Math and ML
+Optimization, Matrix Pilot, history, backtesting, comparison, transactions); long tabs list their sections in a bar that
+stays on screen, with secondary sections folded until opened. Every branded name shows its plain name on hover or focus.
 
 **Portfolios.** You can keep several independent portfolios. **Overview** (`/`) lists all of yours with value, cash,
 invested amount, P/L (against net contributions), last optimization and activity, plus an honest total. **Portfolio

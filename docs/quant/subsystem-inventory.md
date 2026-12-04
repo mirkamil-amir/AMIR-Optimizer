@@ -14,7 +14,7 @@ What exists, where it is implemented, its invariants and how to diagnose it – 
 | Persistence (PostgreSQL 17, EF Core/Npgsql, migrations) | yes | `src/PortfolioOptimizer.Infrastructure/Persistence` | platform-architecture |
 | Market-data providers (Yahoo, Alpha Vantage, Mock) | yes | `src/PortfolioOptimizer.Infrastructure/MarketData` | market-data-fx |
 | FX providers (ECB reference rates, MockFx) | yes | `src/PortfolioOptimizer.Infrastructure/Fx/FxProviders.cs` | market-data-fx |
-| Background jobs (in-process queue, one worker) | yes | `src/PortfolioOptimizer.Infrastructure/Jobs` | platform-architecture |
+| Background jobs (in-process queue, three lanes: data, training, analysis) | yes | `src/PortfolioOptimizer.Infrastructure/Jobs` | platform-architecture |
 | Scheduled refresh (prices, news) | yes | `Jobs/ScheduledMarketDataRefresh.cs`, `News/NewsRefreshWorker.cs` | market-data-fx |
 | Auth (cookies, approval, roles, antiforgery, rate limits) | yes | `src/PortfolioOptimizer.Api/Security`, `Infrastructure/Identity` | platform-architecture |
 | Paper portfolio ledger and trading | yes | `Domain/Portfolio.cs`, `Application/Portfolios`, `Application/Trading` | portfolio-accounting |

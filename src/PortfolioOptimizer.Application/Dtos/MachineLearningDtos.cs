@@ -19,6 +19,10 @@ public sealed record CreateMlExperimentRequest : IValidatableObject
 {
     [StringLength(100)] public string? Name { get; init; }
 
+    /// <summary>Keep the experiment unsaved (D-80): trained and held in memory only, until <c>POST ml/experiments/{id}/save</c>.
+    /// The app always sends true; without it the experiment is stored at once (API clients, tests).</summary>
+    public bool Draft { get; init; }
+
     /// <summary>Stock universe (e.g. the current stock selection).</summary>
     /// <example>["AAPL","MSFT","NVDA","JPM","XOM","JNJ","PG","AMZN","GOOGL","META"]</example>
     [Required, MinLength(5), MaxLength(MaxUniverse)] public List<string> Universe { get; init; } = [];
@@ -113,7 +117,9 @@ public sealed record MlExperimentSummaryDto(
     string Currency = "USD",
     // How predictions became weights, so a list can say "equal weights" plainly (D-65).
     int? TopK = null,
-    WeightingMethod? Weighting = null);
+    WeightingMethod? Weighting = null,
+    /// <summary>False while the experiment is unsaved (D-80): held in memory only until Save.</summary>
+    bool IsSaved = true);
 
 /// <summary>Links an experiment to one of the caller's portfolios (null unlinks). The currencies must match.</summary>
 public sealed record AssignMlExperimentPortfolioRequest(Guid? PortfolioId);

@@ -13,8 +13,10 @@ import { ThemeQuickToggle } from '@/components/theme-controls'
 import { SelectionOnMap, WorldMapBackdrop } from '@/components/world-map'
 import { useAuth } from '@/lib/auth'
 import {
-  adminSection, navPath, optimizerSections, primaryForPath, primaryNav, sidebarEntryForPath, type NavEntry, type NavSection,
+  adminSection, navPath, optimizerSections, portfolioIdOfPath, portfolioSectionOfPath, primaryForPath, primaryNav, sidebarEntryForPath,
+  sidebarName, sidebarPortfolios, type NavEntry, type NavSection,
 } from '@/lib/navigation'
+import { portfolioPath, usePortfolioContext } from '@/lib/portfolio-context'
 import { identityLabel } from '@/lib/identity'
 import { useMarketSummary } from '@/lib/queries'
 import { useSelection } from '@/lib/selection'
@@ -22,6 +24,7 @@ import { relativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { WorldMapProvider } from '@/lib/world-map'
 import { attachNavZoom } from '@/lib/nav-zoom'
+import { useScrollRow } from '@/lib/scroll-edges'
 import { NavHint } from '@/components/nav-hint'
 
 function SidebarLink({ entry, active, onNavigate }: { entry: NavEntry; active: boolean; onNavigate?: () => void }) {
@@ -53,12 +56,53 @@ function SidebarGroups({ sections, activeTo, onNavigate }: { sections: NavSectio
   ))
 }
 
-/** Left sidebar: the Matrix's sections and, for administrators, the administration area. */
+/**
+ * The user's portfolios below Lens and Forge (D-74): the place to switch portfolios. A link keeps the open section
+ * (Solver of one portfolio → Solver of the other); the list is short – the most recent ones and the current one – and
+ * Lens lists them all.
+ */
+function SidebarPortfolios({ onNavigate }: { onNavigate?: () => void }) {
+  const { portfolios, portfolioId: recent } = usePortfolioContext()
+  const { pathname } = useLocation()
+  const current = portfolioIdOfPath(pathname)
+  const section = current ? portfolioSectionOfPath(pathname) : ''
+  // A run, experiment, backtest or comparison page is about one record of that portfolio: the other portfolio opens the section.
+  const { shown, more } = sidebarPortfolios(portfolios, current, recent)
+  if (shown.length === 0) return null
+  return (
+    <nav className="flex flex-col gap-0.5" aria-label="Your portfolios">
+      {/* A heading-sized label with a rule above: the list of portfolios is its own section of the sidebar (owner, 2026-12-04). */}
+      <div className="heading-display mt-1 border-t border-border/60 px-2.5 pt-3 pb-1.5 text-base font-semibold text-foreground" aria-hidden>Portfolios</div>
+      {shown.map((p) => {
+        const active = p.id === current
+        return (
+          <Link key={p.id} to={portfolioPath(p.id, section || undefined)} onClick={onNavigate} aria-current={active ? 'page' : undefined}
+            data-zoom-active={active ? '' : undefined}
+            className={cn(
+              'nav-zoom font-nav flex min-w-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              active && 'bg-muted font-semibold text-foreground shadow-[inset_2px_0_0_var(--sidebar-primary)]',
+            )}>
+            <span className="truncate">{sidebarName(p.name)}</span>
+            {p.status === 'Archived' && <span className="shrink-0 text-[10px] text-muted-foreground">archived</span>}
+          </Link>
+        )
+      })}
+      {more > 0 && (
+        <Link to="/" onClick={onNavigate} className="px-2.5 py-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+          All portfolios ({more} more)
+        </Link>
+      )}
+    </nav>
+  )
+}
+
+/** Left sidebar: Lens, Forge, the user's portfolios and, for administrators, the administration area. */
 function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const { isAdministrator } = useAuth()
   const location = useLocation()
-  // A stock page highlights the area it was opened from (AMIR-55).
-  const activeTo = sidebarEntryForPath(navPath(location.pathname, location.state), isAdministrator)?.to
+  // A stock page highlights the area it was opened from (AMIR-55); inside a portfolio the portfolio itself is highlighted.
+  const path = navPath(location.pathname, location.state)
+  const activeTo = portfolioIdOfPath(path) ? undefined : sidebarEntryForPath(path, isAdministrator)?.to
   // Magnification follows the pointer anywhere over the sidebar, not only over the links.
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -67,9 +111,10 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   }, [])
   return (
     <div ref={ref} className="flex flex-col gap-4">
-      <nav className="flex flex-col gap-4" aria-label="View sections">
+      <nav className="flex flex-col gap-4" aria-label="Core sections">
         <SidebarGroups sections={optimizerSections} activeTo={activeTo} onNavigate={onNavigate} />
       </nav>
+      <SidebarPortfolios onNavigate={onNavigate} />
       {isAdministrator && (
         <nav className="flex flex-col gap-4 border-t pt-4" aria-label="Administration">
           <SidebarGroups sections={[adminSection]} activeTo={activeTo} onNavigate={onNavigate} />
@@ -84,11 +129,9 @@ export function PrimaryNav() {
   const location = useLocation()
   const { pathname } = location
   const current = primaryForPath(navPath(pathname, location.state))
-  const activeRef = useRef<HTMLAnchorElement>(null)
   const navRef = useRef<HTMLElement>(null)
-  useEffect(() => {
-    activeRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [current?.id])
+  // The selected area scrolls into view; a cut-off row fades at its edge.
+  useScrollRow(navRef, current?.id)
   // Magnification along the row, like the sidebar's.
   useEffect(() => (navRef.current ? attachNavZoom(navRef.current, 'x') : undefined), [])
   return (
@@ -100,7 +143,6 @@ export function PrimaryNav() {
             <li key={p.id} className="flex">
               <NavHint hint={p.hint} side="bottom">
                 <Link
-                  ref={active ? activeRef : undefined}
                   to={p.to}
                   aria-description={p.hint}
                   // "page" on the destination itself, "true" on a child route of that area (e.g. Optimizer › Backtest).

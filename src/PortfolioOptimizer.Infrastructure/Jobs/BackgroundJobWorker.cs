@@ -14,8 +14,11 @@ using PortfolioOptimizer.Application.Common;
 namespace PortfolioOptimizer.Infrastructure.Jobs;
 
 /// <summary>
-/// Processes queued market-data syncs, quote refreshes, backtests, ML experiments and comparisons one at a time (bounded CPU use, predictable ordering). On start-up, jobs left
-/// "Running" by a previous process are marked failed and "Queued" jobs are re-enqueued, so no work is silently lost.
+/// Processes queued market-data syncs, quote refreshes, backtests, ML experiments and comparisons in three lanes that run
+/// side by side (<see cref="JobLane"/>: data, training, analysis); within a lane one job at a time, in order (bounded CPU
+/// use, predictable ordering). A backtest therefore never waits for a price download – it uses the prices stored when it
+/// starts. On start-up, jobs left "Running" by a previous process are marked failed and "Queued" jobs are re-enqueued, so no
+/// work is silently lost.
 /// </summary>
 public sealed class BackgroundJobWorker(
     IBackgroundJobQueue queue,
@@ -25,8 +28,13 @@ public sealed class BackgroundJobWorker(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await RecoverAsync(stoppingToken);
+        // Task.Run: a job that computes synchronously for a while must not hold up the other lanes.
+        await Task.WhenAll(Enum.GetValues<JobLane>().Select(lane => Task.Run(() => RunLaneAsync(lane, stoppingToken), CancellationToken.None)));
+    }
 
-        await foreach (var job in queue.DequeueAllAsync(stoppingToken))
+    private async Task RunLaneAsync(JobLane lane, CancellationToken stoppingToken)
+    {
+        await foreach (var job in queue.DequeueAllAsync(lane, stoppingToken))
         {
             using var scope = scopes.CreateScope();
             // Jobs wait for missing exchange rates instead of excluding assets after the short web-request bound.
@@ -82,14 +90,18 @@ public sealed class BackgroundJobWorker(
             await db.StrategyComparisons.Where(c => c.Status == JobStatus.Running)
                 .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, JobStatus.Failed).SetProperty(c => c.Error, "Interrupted by application restart.").SetProperty(c => c.CompletedAtUtc, now), ct);
 
-            foreach (var id in await db.SyncJobs.Where(j => j.Status == JobStatus.Queued).OrderBy(j => j.RequestedAtUtc).Select(j => j.Id).ToListAsync(ct))
+            var syncs = await db.SyncJobs.Where(j => j.Status == JobStatus.Queued).OrderBy(j => j.RequestedAtUtc).Select(j => j.Id).ToListAsync(ct);
+            foreach (var id in syncs)
                 await queue.EnqueueAsync(new BackgroundJob(BackgroundJobKind.MarketDataSync, id), ct);
+            // Which download a queued analysis waited for is not stored: with downloads still queued, the recovered analyses
+            // run after them in the data lane (the order before the restart); otherwise each in its own lane (D-78).
+            JobLane? after = syncs.Count > 0 ? JobLane.Data : null;
             foreach (var id in await db.Backtests.Where(b => b.Status == JobStatus.Queued).OrderBy(b => b.CreatedAtUtc).Select(b => b.Id).ToListAsync(ct))
-                await queue.EnqueueAsync(new BackgroundJob(BackgroundJobKind.Backtest, id), ct);
+                await queue.EnqueueAsync(new BackgroundJob(BackgroundJobKind.Backtest, id, after), ct);
             foreach (var id in await db.MlExperiments.Where(e => e.Status == JobStatus.Queued).OrderBy(e => e.CreatedAtUtc).Select(e => e.Id).ToListAsync(ct))
-                await queue.EnqueueAsync(new BackgroundJob(BackgroundJobKind.MlExperiment, id), ct);
+                await queue.EnqueueAsync(new BackgroundJob(BackgroundJobKind.MlExperiment, id, after), ct);
             foreach (var id in await db.StrategyComparisons.Where(c => c.Status == JobStatus.Queued).OrderBy(c => c.CreatedAtUtc).Select(c => c.Id).ToListAsync(ct))
-                await queue.EnqueueAsync(new BackgroundJob(BackgroundJobKind.StrategyComparison, id), ct);
+                await queue.EnqueueAsync(new BackgroundJob(BackgroundJobKind.StrategyComparison, id, after), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

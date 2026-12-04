@@ -19,9 +19,9 @@ export const MATRIX = {
 } as const
 
 /** Side of one cell (without the gap) for `n` stocks in a box `width` pixels wide. */
-export function cellSize(n: number, width: number) {
+export function cellSize(n: number, width: number, labelWidth: number = MATRIX.labelWidth) {
   const w = width > 0 ? width : MATRIX.fallback.width
-  const fit = Math.floor((w - MATRIX.labelWidth - 8) / Math.max(1, n)) - MATRIX.gap
+  const fit = Math.floor((w - labelWidth - 8) / Math.max(1, n)) - MATRIX.gap
   return Math.max(MATRIX.minCell, Math.min(MATRIX.maxCell, fit))
 }
 

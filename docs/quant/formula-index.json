@@ -799,11 +799,13 @@
       "severity": null,
       "code": [
         "src/PortfolioOptimizer.Optimization/Backtesting/BacktestEngine.cs#BenchmarkSeries",
-        "src/PortfolioOptimizer.Optimization/Backtesting/StrategyMetrics.cs#BuyAndHold"
+        "src/PortfolioOptimizer.Optimization/Backtesting/StrategyMetrics.cs#BuyAndHold",
+        "src/PortfolioOptimizer.Optimization/Portfolio/OptimizationModels.cs#EqualWeightReference"
       ],
       "tests": [
         "BacktestTests.Backtest_ProducesConsistentSeriesAndMetrics",
-        "BacktestTests.BuyAndHold_HasSingleAllocation"
+        "BacktestTests.BuyAndHold_HasSingleAllocation",
+        "BacktestTests.EqualWeightBaseline_Invests_EvenWhenTheMandateRulesOut1OverN"
       ],
       "skills": [
         "optimization-backtesting"

@@ -11,10 +11,16 @@ test('missing prices and rates: the experiment asks, cancel starts nothing, down
     await page.getByRole('checkbox', { name: `Select ${symbol}` }).check()
   }
   // Client-side navigation keeps the in-memory selection.
-  await page.getByRole('navigation', { name: 'View sections' }).first().getByRole('link', { name: 'Pattern', exact: true }).click()
+  // The most recently opened portfolio heads the sidebar's list (D-74); its Pattern tab.
+  await page.getByRole('navigation', { name: 'Your portfolios' }).first().getByRole('link').first().click()
+  await page.getByRole('navigation', { name: 'Portfolio sections' }).getByRole('link', { name: 'Pattern', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'ML Optimization', exact: true })).toBeVisible()
+  // Three screens (D-79): Model Selection, Stock Review, Mandate – the form keeps its values between them.
+  const steps = page.getByRole('navigation', { name: 'Steps' })
+  await page.getByLabel('History (years)').fill('15')                      // Model Selection: older than anything stored
+  await steps.getByRole('link', { name: /Stock Review/ }).click()
   await page.getByRole('button', { name: /^Use stock selection/ }).click()  // like Math Optimization: the portfolio's universe unless replaced
-  await page.getByLabel('History (years)').fill('15')                      // older than anything stored
+  await steps.getByRole('link', { name: /Mandate/ }).click()
 
   const start = page.getByRole('button', { name: 'Learn patterns' })
   await start.click()
@@ -26,7 +32,7 @@ test('missing prices and rates: the experiment asks, cancel starts nothing, down
 
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toBeHidden()
-  await expect(page).toHaveURL(/\/portfolios\/[0-9a-f-]{36}\/ml-optimize$/)  // nothing was started
+  await expect(page).toHaveURL(/\/portfolios\/[0-9a-f-]{36}\/ml-optimize\?step=mandate$/)  // nothing was started
 
   await start.click()
   await expect(dialog).toBeVisible()

@@ -49,7 +49,9 @@
 - **Ownership.** `Portfolio`, `OptimizationRun`, `BacktestRun`, `MlExperiment` and `StrategyComparison` have an
   `OwnerId`; services filter by `ICurrentUser`. Catalogue, prices and settings are shared.
 - **Background jobs.** Price syncs, backtests, ML experiments and comparisons are persisted rows, queued on an
-  in-process `Channel` and processed sequentially by `BackgroundJobWorker`. HTTP returns `202` with a status URL; the
+  in-process `Channel` per lane and processed by `BackgroundJobWorker` – three lanes side by side (data: syncs and quote
+  refreshes; training: ML Optimizations; analysis: backtests and comparisons), each one job at a time, so an analysis never
+  waits for a download and uses the prices stored when it starts. HTTP returns `202` with a status URL; the
   UI polls. Queued jobs resume after a restart; interrupted ones are marked failed.
 - **One simulator.** `PortfolioSimulator` executes any decision rule (classical re-optimization, ML strategy, equal
   weight, hybrid) on a `PriceGrid`: signals at the close of day *t* see data ≤ *t*, fills at the next close,
@@ -124,7 +126,10 @@ limits, least-privilege database role, audit trail.
   both self-hosted (`@fontsource-variable`); map and surface tokens in `index.css` (content veil, translucent cards,
   `.map-surface` for dense text next to the map).
 * Navigation: `components/app-shell.tsx` renders the primary top bar and the sidebar from `lib/navigation.ts`
-  (primary areas, View sections, administration; branded labels with plain-name hints, D-47; route-to-area matching) – see D-31.
+  (primary areas, Core sections – Lens and Forge –, the user's portfolios, administration; branded labels with plain-name
+  hints, D-47; route-to-area matching) – see D-31 and D-74. Long portfolio tabs register their `ResultSection`s with
+  `components/section-index.tsx` (sticky jump bar, folded sections remembered per tab for the session); messages use
+  `Notice` (`components/common.tsx`); `lib/scroll-edges.ts` fades cut-off tab rows.
 * `lib/` – pure, unit-tested logic: `api.ts` (fetch + antiforgery), `auth.tsx`, `selection.tsx` (memory only),
   `queries.ts` (TanStack Query hooks), `identity.ts` (header labels), `quote-status.ts`, `interpretation.ts`
   (result explanations), `strategy-guide.ts` + `worked-examples.ts` (12-part strategy explanations, rendered by

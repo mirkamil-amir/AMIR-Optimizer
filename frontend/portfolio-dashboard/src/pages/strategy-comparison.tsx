@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useState, type ReactNode } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { Trash2 } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -84,14 +84,21 @@ export function StrategyComparisonPage() {
 }
 
 /** `fixedPortfolioId`: inside a portfolio – its optimizations only, no portfolio choice. */
-function NewComparisonCard({ fixedPortfolioId }: { fixedPortfolioId?: string }) {
+function NewComparisonCard({ fixedPortfolioId, fixedA, onCreated }: {
+  fixedPortfolioId?: string
+  /** Solver's and Pattern's Arena step (D-77): this optimization is strategy A; only B is chosen. */
+  fixedA?: string
+  onCreated?: (id: string) => void
+}) {
   const { portfolioId: defaultPortfolio, portfolios } = usePortfolioContext()
   const [portfolioId, setPortfolioId] = useState<string | undefined>(fixedPortfolioId ?? defaultPortfolio)
   const strategies = usePortfolioStrategies(portfolioId)
   const create = useCreateComparison()
   const missingData = useMissingDataGuard()
   const navigate = useNavigate()
-  const [a, setA] = useState<string | null>(null)
+  // Next steps of Solver and Pattern link here with the optimization preselected as the first (?optimization=<kind>:<id>, D-75).
+  const [searchParams] = useSearchParams()
+  const [a, setA] = useState<string | null>(() => fixedA ?? searchParams.get('optimization'))
   const [b, setB] = useState<string | null>(null)
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
@@ -126,7 +133,8 @@ function NewComparisonCard({ fixedPortfolioId }: { fixedPortfolioId?: string }) 
       try {
         const c = await create.mutateAsync(body)
         toast.success('Comparison queued')
-        navigate(`${comparisonBase(fixedPortfolioId)}/${c.summary.id}`)
+        if (onCreated) onCreated(c.summary.id)
+        else navigate(`${comparisonBase(fixedPortfolioId)}/${c.summary.id}`)
       } catch (e) {
         toast.error('Could not start the comparison', { description: errorMessage(e) })
       }
@@ -150,9 +158,11 @@ function NewComparisonCard({ fixedPortfolioId }: { fixedPortfolioId?: string }) 
           <NoStrategies portfolioId={portfolioId} />
         ) : (
           <>
-            <StrategySelect strategies={list} value={a} onChange={setA} label="Strategy A" disabledKey={b} />
+            {fixedA
+              ? <p className="text-sm"><span className="text-xs text-muted-foreground">Strategy A: </span><span className="font-medium">{strategyA ? `${strategyA.kind === 'Mathematical' ? 'Math' : 'ML'} · ${strategyA.label}` : 'this optimization'}</span></p>
+              : <StrategySelect strategies={list} value={a} onChange={setA} label="Strategy A" disabledKey={b} />}
             <StrategySelect strategies={list} value={b} onChange={setB} label="Strategy B" disabledKey={a} />
-            {list.length < 2 && <p className="text-xs text-muted-foreground">A comparison needs two optimizations of this portfolio.</p>}
+            {list.length < 2 && <p className="text-xs text-muted-foreground">A comparison needs two optimizations of this portfolio: run another Math or ML Optimization first.</p>}
           </>
         ))}
         <div className="grid grid-cols-2 gap-3">
@@ -237,7 +247,7 @@ function ComparisonHistory({ activeId, portfolioId }: { activeId?: string; portf
   )
 }
 
-function ComparisonDetail({ id, portfolioId }: { id: string; portfolioId?: string }) {
+function ComparisonDetail({ id, portfolioId, onDeleted }: { id: string; portfolioId?: string; onDeleted?: () => void }) {
   const comparison = useComparison(id)
   const remove = useDeleteComparison()
   const navigate = useNavigate()
@@ -262,7 +272,8 @@ function ComparisonDetail({ id, portfolioId }: { id: string; portfolioId?: strin
             <DataBadge kind="backtest" />
             {!active && <Button size="icon-sm" variant="ghost" aria-label="Delete comparison" onClick={async () => {
               await remove.mutateAsync(id)
-              navigate(comparisonBase(portfolioId))
+              if (onDeleted) onDeleted()
+              else navigate(comparisonBase(portfolioId))
             }}><Trash2 /></Button>}
           </div>
         </div>
@@ -395,4 +406,57 @@ function monthlySeries(strategies: ComparisonStrategy[], colorOf: (s: Comparison
     return { name: s.name, color: colorOf(s), values: dates.map((d) => byMonth.get(d) ?? null) }
   })
   return { dates, series }
+}
+
+/**
+ * Solver's and Pattern's Arena step (D-77): this optimization against another one of the portfolio, next to equal weight
+ * and the benchmark – the comparison form with this optimization as A, its earlier comparisons, the chosen (or latest)
+ * one's result. `?comparison=<id>` keeps the choice.
+ */
+export function ArenaStep({ portfolioId, strategy, after }: { portfolioId: string; strategy: string; after?: ReactNode }) {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const list = useComparisons(1, portfolioId)
+  const sourceId = strategy.slice(strategy.indexOf(':') + 1)
+  const mine = (list.data?.items ?? []).filter((c) => c.strategyIds?.includes(sourceId))
+  const chosen = searchParams.get('comparison')
+  const activeId = chosen ?? mine[0]?.id
+  const choose = (id: string | null) => setSearchParams((p) => {
+    const n = new URLSearchParams(p)
+    if (id) n.set('comparison', id)
+    else n.delete('comparison')
+    return n
+  }, { replace: true })
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-4">
+          <NewComparisonCard fixedPortfolioId={portfolioId} fixedA={strategy} onCreated={choose} />
+          {mine.length > 0 && (
+            <Card>
+              <CardHeader><CardTitle className="text-sm">Earlier comparisons of this optimization</CardTitle></CardHeader>
+              <CardContent>
+                <ul className="max-h-72 divide-y overflow-y-auto rounded-md border">
+                  {mine.map((c) => (
+                    <li key={c.id}>
+                      <button type="button" onClick={() => choose(c.id)} aria-current={c.id === activeId ? 'true' : undefined}
+                        className={cn('w-full px-3 py-2 text-left text-sm hover:bg-muted', c.id === activeId && 'bg-muted')}>
+                        <div className="truncate font-medium">{c.strategyLabels?.join(' vs ') ?? c.name}</div>
+                        <div className="text-xs text-muted-foreground tabular">{date(c.evaluationStart)} – {date(c.evaluationEnd)} · {relativeTime(c.createdAtUtc)}</div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+        <div className="min-w-0">
+          {activeId ? <ComparisonDetail id={activeId} portfolioId={portfolioId} onDeleted={() => choose(null)} /> : list.isLoading ? <LoadingBlock height="h-96" /> : (
+            <EmptyState title="No comparison yet" description="Choose the optimization to face on the left and press Face off: both are re-run walk-forward on the same simulator with the same dates, costs and capital." />
+          )}
+        </div>
+      </div>
+      {after}
+    </div>
+  )
 }

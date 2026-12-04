@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { admin, approve, register, requireAdminCredentials, signIn, signOut, strongPassword, uniqueEmail, acceptDownloadIfAsked } from './helpers'
+import { admin, approve, register, requireAdminCredentials, saveResult, signIn, signOut, strongPassword, uniqueEmail, validateAndSolve } from './helpers'
 
 // Several independent portfolios per user: New portfolio, the overview, a workspace per portfolio, recorded
 // transactions, isolation between portfolios and between users, deep links and narrow layouts.
@@ -73,10 +73,10 @@ test('two independent portfolios: create, optimize, record, switch, reload, isol
   await expect(page.getByRole('heading', { level: 1, name: 'Core A' })).toBeVisible()
   await page.getByRole('combobox', { name: 'Optimization method' }).click()
   await page.getByRole('option', { name: 'Minimum variance' }).click()
-  await page.getByRole('button', { name: 'Solve', exact: true }).click()
-  await acceptDownloadIfAsked(page)
+  await validateAndSolve(page)
   await expect(page.getByText('What your result means')).toBeVisible({ timeout: 30_000 })
   await expect(page).toHaveURL(new RegExp(`/portfolios/${a}/optimize/[0-9a-f-]{36}$`))
+  await saveResult(page)   // Trace lists saved runs only (D-80)
   const runUrl = page.url()
   const allocation = page.getByRole('table', { name: 'Recommended allocation' })
   await expect(allocation).not.toContainText('NVDA')
@@ -84,7 +84,7 @@ test('two independent portfolios: create, optimize, record, switch, reload, isol
   const held = async (id: string) => ((await (await page.request.get(`/api/v1/portfolios/${id}/holdings`)).json()) as { holdings: { symbol: string; quantity: number }[] })
     .holdings.filter((h) => h.quantity > 0).map((h) => h.symbol)
   expect(await held(a)).toEqual([])
-  await sections(page).getByRole('link', { name: 'Core' }).click()
+  await sections(page).getByRole('link', { name: 'View' }).click()
 
   // Record a deposit and a buy in A.
   await page.getByRole('button', { name: 'Record transaction' }).click()
@@ -106,7 +106,7 @@ test('two independent portfolios: create, optimize, record, switch, reload, isol
   expect(await held(a)).toEqual(['AAPL'])
 
   // News about the holdings, after them: each story states the holding's weight (simulated articles are 12 and 40 days old).
-  const holdingNews = page.getByRole('region', { name: 'News about your holdings', exact: true })
+  const holdingNews = page.getByRole('region', { name: 'News', exact: true })
   await expect(holdingNews).toBeVisible()
   await holdingNews.getByRole('button', { name: '90 days' }).click()
   await expect(holdingNews.getByRole('article', { name: /SIMULATED: Apple/ }).first()).toBeVisible({ timeout: 30_000 })
@@ -131,25 +131,29 @@ test('two independent portfolios: create, optimize, record, switch, reload, isol
   await expect(page.getByRole('tab')).toHaveText(['Transactions', 'Proposals', 'Cash'])
 
   // Switch to B: nothing of A appears (holdings, recorded transactions, runs).
-  await page.getByRole('combobox', { name: 'Switch portfolio' }).click()
-  await page.getByRole('option', { name: 'Tech B' }).click()
+  // Portfolios are switched in the sidebar (D-74); the open section is kept.
+  await page.getByRole('navigation', { name: 'Your portfolios' }).first().getByRole('link', { name: 'Tech B', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/portfolios/${b}/transactions$`))
   await expect(page.getByRole('heading', { level: 1, name: 'Tech B' })).toBeVisible()
   await expect(page.getByRole('table', { name: 'Transactions' }).getByRole('row')).toHaveCount(2) // header + its starting cash
   await expect(page.getByRole('table', { name: 'Transactions' })).not.toContainText('AAPL')
-  await sections(page).getByRole('link', { name: 'Core' }).click()
+  await sections(page).getByRole('link', { name: 'View' }).click()
   await expect(page.getByRole('region', { name: 'Holdings', exact: true })).toBeVisible()
   await expect(page.getByRole('row', { name: /AAPL/ })).toHaveCount(0)
   expect(await held(b)).toEqual([])
-  await expect(page.getByRole('region', { name: 'News about your holdings', exact: true })).toHaveCount(0) // nothing held, nothing shown
+  await expect(page.getByRole('region', { name: 'News', exact: true })).toHaveCount(0) // nothing held, nothing shown
   await sections(page).getByRole('link', { name: 'Solver', exact: true }).click()
-  await expect(page.getByText('No optimization yet')).toBeVisible()
+  // B has no run of its own: Model Selection in process, Result waiting and not reachable, no earlier mandates (D-79).
+  const steps = page.getByRole('navigation', { name: 'Steps' })
+  await expect(steps.locator('[aria-current="step"]')).toContainText('Model Selection')
+  await expect(steps.getByRole('link', { name: /Result/ })).toHaveCount(0)
+  await expect(page.getByRole('list', { name: 'Earlier mandates' })).toHaveCount(0)
 
-  // Back to A: its run and history are still there; its Optimization runs tab lists only its own runs and stays inside it.
+  // Back to A: its run and history are still there; Solver's Trace lists only its own runs and stays inside it.
   await page.goto(runUrl)
   await expect(page.getByText('What your result means')).toBeVisible({ timeout: 30_000 })
-  await sections(page).getByRole('link', { name: 'Trace', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/portfolios/${a}/runs$`))
+  await page.getByRole('navigation', { name: 'Solver sections' }).getByRole('link', { name: 'Trace', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/portfolios/${a}/optimize/trace$`))
   await expect(page.getByRole('heading', { level: 1, name: 'Core A' })).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Portfolio filter' })).toHaveCount(0)
   await expect(page.getByRole('table', { name: 'Math Optimizations of this portfolio' }).getByRole('row')).toHaveCount(2)
@@ -210,7 +214,7 @@ test('overview and workspace fit narrow screens', async ({ page }) => {
     }
     // Every section of the workspace is reachable (the tab bar scrolls when narrow).
     await page.goto(`/portfolios/${id}`)
-    for (const name of ['Core', 'Solver', 'Pattern', 'Pilot', 'Trace', 'Rewind', 'Arena', 'Ledger']) {
+    for (const name of ['View', 'Solver', 'Pattern', 'Pilot', 'Ledger']) {
       const link = sections(page).getByRole('link', { name, exact: true })
       await link.scrollIntoViewIfNeeded()
       await expect(link).toBeInViewport()
@@ -223,12 +227,14 @@ test('Math Optimization: choose its stocks on the stock list and come back', asy
   await newStudent(page, 'E2E Universe Chooser')
   const id = await createPortfolio(page, 'Chooser', ['AAPL', 'MSFT'])
   await sections(page).getByRole('link', { name: 'Solver', exact: true }).click()
+  // The universe is the Stock Review step (D-79).
+  await page.getByRole('navigation', { name: 'Steps' }).getByRole('link', { name: /Stock Review/ }).click()
   const universe = page.getByRole('table', { name: 'Stocks in the universe' })
   await expect(universe.getByRole('button', { name: /^Remove / })).toHaveCount(2)
   await expect(page.getByText('Configuration', { exact: true })).toHaveCount(0)
 
-  // Browse stocks: the New portfolio list without the creation form, starting with the two stocks.
-  await page.getByRole('link', { name: 'Browse stocks' }).click()
+  // Edit stocks: the New portfolio list without the creation form, starting with the two stocks.
+  await page.getByRole('link', { name: 'Edit stocks' }).click()
   await expect(page).toHaveURL(new RegExp(`/portfolios/${id}/optimize/stocks$`))
   await expect(page.getByRole('heading', { name: 'Choose stocks' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'New portfolio' })).toHaveCount(0)
@@ -237,12 +243,12 @@ test('Math Optimization: choose its stocks on the stock list and come back', asy
   await page.getByLabel('Search company name or ticker').fill('NVDA')
   await page.getByRole('checkbox', { name: 'Select NVDA' }).check()
   await page.getByRole('button', { name: 'Use 3 stocks' }).click()
-  await expect(page).toHaveURL(new RegExp(`/portfolios/${id}/optimize\\?from=selection$`))
+  await expect(page).toHaveURL(new RegExp(`/portfolios/${id}/optimize\\?from=selection&step=stocks$`))
   await expect(universe.getByRole('button', { name: /^Remove / })).toHaveCount(3)
   await expect(universe).toContainText('NVDA')
 
   // Back without using: the optimization is unchanged.
-  await page.getByRole('link', { name: 'Browse stocks' }).click()
+  await page.getByRole('link', { name: 'Edit stocks' }).click()
   await page.getByRole('link', { name: 'Back to Math Optimization' }).click()
-  await expect(page).toHaveURL(new RegExp(`/portfolios/${id}/optimize$`))
+  await expect(page).toHaveURL(new RegExp(`/portfolios/${id}/optimize\\?step=stocks$`))
 })

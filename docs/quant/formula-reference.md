@@ -692,13 +692,17 @@ missing for > 10 days count as "no longer trading" (sold at the last price). Val
 | Field | Value |
 |---|---|
 | Status | Verified correct |
-| Code | `src/PortfolioOptimizer.Optimization/Backtesting/BacktestEngine.cs#BenchmarkSeries`; `src/PortfolioOptimizer.Optimization/Backtesting/StrategyMetrics.cs#BuyAndHold` |
-| Tests | `BacktestTests.Backtest_ProducesConsistentSeriesAndMetrics`; `BacktestTests.BuyAndHold_HasSingleAllocation` |
+| Code | `src/PortfolioOptimizer.Optimization/Backtesting/BacktestEngine.cs#BenchmarkSeries`; `src/PortfolioOptimizer.Optimization/Backtesting/StrategyMetrics.cs#BuyAndHold`; `src/PortfolioOptimizer.Optimization/Portfolio/OptimizationModels.cs#EqualWeightReference` |
+| Tests | `BacktestTests.Backtest_ProducesConsistentSeriesAndMetrics`; `BacktestTests.BuyAndHold_HasSingleAllocation`; `BacktestTests.EqualWeightBaseline_Invests_EvenWhenTheMandateRulesOut1OverN` |
 | Skills | optimization-backtesting |
 | Verified | 2026-10-28 |
 
 $V_t = K\,P_{b,t}/P_{b,0}$ with the last price carried forward on dates without one; omitted with a warning when the
 benchmark has no price on the first date.
+Reference series "Buy & Hold" (the strategy's first allocation, never rebalanced) and "Equal Weight" (1/N of the stocks with
+a full lookback window on the first day, never rebalanced; same costs, cash reserve and exclusions, none of the mandate's
+weight, holdings, sector or group rules – with them 1/N is often infeasible and the reference stayed in cash until
+2026-12-04). The Result page's equal-weight reference portfolio uses the same constraints.
 
 ### F-BT-004 · One-way turnover and implementation cost estimate
 

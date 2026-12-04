@@ -360,6 +360,10 @@
 
 /* Primary navigation scrolls horizontally on narrow screens; a thin scrollbar shows that more items follow. */
 .nav-scroll { scrollbar-width: thin; }
+/* A row with hidden tabs fades at that edge (lib/scroll-edges.ts), so it says it scrolls. */
+.nav-scroll[data-more-right] { mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent); }
+.nav-scroll[data-more-left] { mask-image: linear-gradient(to right, transparent, #000 2.5rem); }
+.nav-scroll[data-more-left][data-more-right] { mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
 
 /* ------------------------------------------------------------------ background world map (components/world-map.tsx)
    A calm, cool-toned dotted map without country borders: ice-blue ocean with a faint lavender drift, land as a fine

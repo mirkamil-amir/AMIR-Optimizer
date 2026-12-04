@@ -228,8 +228,14 @@
   experiments slow. Dense covariance math suits tens to a few hundred assets.
 
 ## Engineering
-- One in-process background worker: jobs run sequentially; a crash marks running jobs failed (queued ones resume).
+- One in-process background worker with three lanes (data, training, analysis) side by side, each sequential: a
+  download can still wait behind the scheduled refresh, and an analysis started during a download uses the prices stored
+  so far (the latest day may be missing for some stocks until the download finishes); a crash marks running jobs failed
+  (queued ones resume).
   Multiple API instances would each run a worker; a shared queue is not implemented.
+- Unsaved optimization results (D-80) live in the API process's memory: they are lost on a restart or after 24 hours, at
+  most 40 per user are kept (the oldest goes), and with several API instances a request may reach one that does not hold
+  the result. An unsaved ML Optimization keeps its model files in memory until Save.
 - Model artifacts are stored on a local volume, not object storage.
 - No e-mail confirmation, self-service password reset by e-mail or multi-factor authentication; an administrator resets
   forgotten passwords (one-time password, D-57).

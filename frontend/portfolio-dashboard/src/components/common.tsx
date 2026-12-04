@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { errorMessage } from '@/lib/api'
 import type { Metric } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { useSectionEntry } from '@/components/section-index'
 
 /**
  * Page title. Inside a portfolio workspace (whose name is the page's h1) sections pass `level={2}`. What a page is for goes
@@ -201,6 +202,38 @@ export function Warnings({ items, title = 'Data notes', collapsible = false }: {
   )
 }
 
+/**
+ * A message with one of three weights (AMIR-68), so what needs the user stands out from what only informs:
+ * - `action`: something stopped and waits for the user (a paused pilot, a model change to confirm) – strong edge, its
+ *   action beside it, announced as an alert;
+ * - `warning`: a result or figure is limited (stale prices, excluded stocks) – amber edge, announced as a status;
+ * - `note`: background facts (methodology, data notes) – quiet. For long lists of notes use `Warnings collapsible`.
+ * Text only, never an icon.
+ */
+export function Notice({ level, title, children, action, className }: {
+  level: 'action' | 'warning' | 'note'; title: ReactNode; children?: ReactNode; action?: ReactNode; className?: string
+}) {
+  return (
+    <div role={level === 'action' ? 'alert' : 'status'} data-level={level}
+      className={cn(
+        'flex flex-wrap items-start justify-between gap-x-4 gap-y-2 rounded-lg border px-3 py-2.5 text-sm',
+        level === 'action' && 'border-warn/60 border-l-4 border-l-warn bg-warn/10',
+        level === 'warning' && 'border-warn/40 border-l-4 border-l-warn/60 bg-card',
+        level === 'note' && 'bg-card/70 text-muted-foreground',
+        className,
+      )}>
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className={cn('font-medium', level === 'note' ? 'text-foreground/80' : 'text-foreground')}>
+          {level === 'action' && <span className="mr-1.5 rounded border border-warn/60 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-warn uppercase">Action needed</span>}
+          {title}
+        </div>
+        {children && <div className="text-muted-foreground">{children}</div>}
+      </div>
+      {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
+    </div>
+  )
+}
+
 export function LoadingBlock({ height = 'h-64' }: { height?: string }) {
   return <Skeleton className={cn('w-full rounded-xl', height)} />
 }
@@ -237,25 +270,33 @@ export function Collapsible({ title, summary, icon, hint, actions, defaultOpen =
  * visible at once – results are never hidden behind tabs. `collapsible`: reference material (inputs, methodology) folded
  * until its heading is clicked.
  */
-/** A titled result block; `titleHidden` keeps the title for screen readers only (the region keeps its name). */
-export function ResultSection({ title, hint, collapsible = false, titleHidden = false, children }: { title: string; hint?: ReactNode; collapsible?: boolean; titleHidden?: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(false)
-  const id = useId()
+/**
+ * A titled result block; `titleHidden` keeps the title for screen readers only (the region keeps its name).
+ * `collapsible`: folded until its heading is clicked (`defaultOpen` opens it at first); `summary` is shown next to a
+ * folded heading. Inside a `SectionIndexProvider` the section is listed in the page's jump bar, which can open it, and
+ * its open state is remembered for the session (AMIR-68).
+ */
+export function ResultSection({ title, hint, collapsible = false, defaultOpen = false, summary, titleHidden = false, children }: {
+  title: string; hint?: ReactNode; collapsible?: boolean; defaultOpen?: boolean; summary?: ReactNode; titleHidden?: boolean; children: ReactNode
+}) {
+  const { id, open, setOpen, ref } = useSectionEntry(title, collapsible, defaultOpen)
+  const bodyId = useId()
   if (collapsible) {
     return (
-      <section className="space-y-3" aria-label={title}>
+      <section ref={ref} id={id} className="scroll-mt-40 space-y-3" aria-label={title}>
         <h3 className="heading-display flex items-center gap-1.5 border-b pb-1 text-[1.15rem]">
-          <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)} className="flex items-center gap-1.5 text-left">
+          <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)} className="flex items-center gap-1.5 text-left">
             <ChevronDown className={cn('size-4 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden />{title}
           </button>
           {hint && <InfoTip>{hint}</InfoTip>}
+          {!open && summary && <span className="ml-1 font-sans text-xs font-normal text-muted-foreground">{summary}</span>}
         </h3>
-        {open && <div id={id} className="space-y-3">{children}</div>}
+        {open && <div id={bodyId} className="space-y-3">{children}</div>}
       </section>
     )
   }
   return (
-    <section className="space-y-3" aria-label={title}>
+    <section ref={ref} id={id} className="scroll-mt-40 space-y-3" aria-label={title}>
       {titleHidden ? <h3 className="sr-only">{title}</h3> : <h3 className="heading-display flex items-center gap-1.5 border-b pb-1 text-[1.15rem]"><InfoTip of={title}>{hint}</InfoTip></h3>}
       {children}
     </section>
