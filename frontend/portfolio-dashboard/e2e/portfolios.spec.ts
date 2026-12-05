@@ -76,10 +76,10 @@ test('two independent portfolios: create, optimize, record, switch, reload, isol
   await validateAndSolve(page)
   await expect(page.getByText('What your result means')).toBeVisible({ timeout: 30_000 })
   await expect(page).toHaveURL(new RegExp(`/portfolios/${a}/optimize/[0-9a-f-]{36}$`))
-  await saveResult(page)   // Trace lists saved runs only (D-80)
   const runUrl = page.url()
   const allocation = page.getByRole('table', { name: 'Recommended allocation' })
   await expect(allocation).not.toContainText('NVDA')
+  await saveResult(page)   // Trace lists saved runs only (D-80); the saved run is then a record in Trace (D-81)
   // An optimization changes no holdings (the Overview's holdings may show target weights, but no position is held).
   const held = async (id: string) => ((await (await page.request.get(`/api/v1/portfolios/${id}/holdings`)).json()) as { holdings: { symbol: string; quantity: number }[] })
     .holdings.filter((h) => h.quantity > 0).map((h) => h.symbol)
@@ -110,8 +110,8 @@ test('two independent portfolios: create, optimize, record, switch, reload, isol
   await expect(holdingNews).toBeVisible()
   await holdingNews.getByRole('button', { name: '90 days' }).click()
   await expect(holdingNews.getByRole('article', { name: /SIMULATED: Apple/ }).first()).toBeVisible({ timeout: 30_000 })
-  // The holding's weight sits on its tag (condensed rows, AMIR-36): "AAPL 12.3%".
-  await expect(holdingNews.getByRole('link', { name: /^AAPL/ }).first()).toHaveText(/^AAPL\d+\.\d%$/)
+  // The holding's weight sits on its tag, named by the company (AMIR-36, D-81): "Apple Inc. 12.3%".
+  await expect(holdingNews.getByRole('link', { name: /^Apple/ }).first()).toHaveText(/^Apple.*\d+\.\d%$/)
 
   // Invalid bookings are explained and change nothing.
   await page.getByRole('button', { name: 'Record transaction' }).click()
@@ -126,7 +126,7 @@ test('two independent portfolios: create, optimize, record, switch, reload, isol
   // Ledger › Transactions: everything that went in or out, once each, with where it came from (D-66).
   const transactions = page.getByRole('table', { name: 'Transactions' })
   await expect(transactions.getByRole('row')).toHaveCount(4) // header + starting cash + deposit + buy
-  await expect(transactions.getByRole('row', { name: /Buy AAPL/ })).toContainText('By hand')
+  await expect(transactions.getByRole('row', { name: /Buy Apple.*AAPL/ })).toContainText('By hand')
   await expect(transactions.getByRole('row', { name: /Deposit/ }).filter({ hasText: 'Starting cash' })).toHaveCount(1)
   await expect(page.getByRole('tab')).toHaveText(['Transactions', 'Proposals', 'Cash'])
 

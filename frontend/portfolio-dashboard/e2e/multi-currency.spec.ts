@@ -59,12 +59,8 @@ test('mixed-currency portfolio: EUR base with US, German, Japanese and UK stocks
   await expect(page.getByRole('list', { name: 'Currency exposure' })).toBeVisible()
 
   // 4. Proposal: EUR prices with the rate used (1 EUR = x JPY) and the native price in its own column; execution is a simulated exchange of the EUR cash.
-  // Result → Backtesting → Save, then Save's "Create a trade proposal" opens Trade with it chosen (D-84).
-  await saveResult(page)
-  for (const step of ['backtest', 'save']) {
-    await page.getByRole('link', { name: 'Next', exact: true }).click()
-    await expect(page).toHaveURL(new RegExp(`/${step}$`))
-  }
+  // Save, then Save's "Create a trade proposal" opens Trade with it chosen (D-84).
+  await saveResult(page)   // ends on Save (D-81)
   await page.getByRole('link', { name: 'Create a trade proposal' }).click()
   await expect(page).toHaveURL(/\/trade$/)
   await page.getByRole('button', { name: 'Create trade proposal' }).click()

@@ -45,7 +45,7 @@ test('watchlist: add, inspect history and news, persist across sign-in, remove',
   const story = page.getByRole('article', { name: 'SIMULATED: Apple Inc. reports quarterly earnings' })
   await expect(story).toBeVisible()
   await expect(story.getByText(/also reported by Simulated Daily/)).toBeVisible()
-  await story.getByRole('button', { name: 'Compare AAPL price movement around this article' }).click()
+  await story.getByRole('button', { name: /^Compare Apple.* price movement around this article$/ }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByText(/Event and price-movement comparison · AAPL/)).toBeVisible()
   await expect(dialog.getByText(/Reference close \(before publication\)/)).toBeVisible()
