@@ -26,6 +26,7 @@ import { WorldMapProvider } from '@/lib/world-map'
 import { attachNavZoom } from '@/lib/nav-zoom'
 import { useScrollRow } from '@/lib/scroll-edges'
 import { NavHint } from '@/components/nav-hint'
+import { BackToTop } from '@/components/back-to-top'
 
 function SidebarLink({ entry, active, onNavigate }: { entry: NavEntry; active: boolean; onNavigate?: () => void }) {
   return (
@@ -308,11 +309,12 @@ export function AppShell() {
           </div>
           <PrimaryNav />
         </header>
-        <main id="main" className="mx-auto min-h-[calc(100svh-6.25rem)] max-w-7xl px-4 py-6 lg:px-8">
+        <main id="main" tabIndex={-1} className="mx-auto outline-none min-h-[calc(100svh-6.25rem)] max-w-7xl px-4 py-6 lg:px-8">
           <Suspense fallback={<LoadingBlock height="h-96" />}>
             <Outlet />
           </Suspense>
         </main>
+        <BackToTop />
       </div>
     </div>
     </WorldMapProvider>

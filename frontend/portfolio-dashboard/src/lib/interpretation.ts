@@ -32,12 +32,12 @@ export function interpretOptimization(run: OptimizationRun): Insight[] {
   out.push({
     kind: 'fact',
     text: `The portfolio holds ${held.length} of ${run.symbols.length} eligible stocks; ${share(invested)} is invested and ${share(1 - invested)} stays in cash. ` +
-      `Largest positions: ${top.map((a) => `${a.symbol} ${share(a.weight)}`).join(', ')}.`,
+      `Largest positions: ${top.map((a) => `${a.name ?? a.symbol} ${share(a.weight)}`).join(', ')}.`,
   })
 
   const atCap = held.filter((a) => Math.abs(a.weight - run.settings.maxWeight) < 5e-4)
   if (atCap.length > 0)
-    out.push({ kind: 'fact', text: `${atCap.map((a) => a.symbol).join(', ')} ${atCap.length === 1 ? 'sits' : 'sit'} at the ${share(run.settings.maxWeight)} maximum weight: the constraint, not only the objective, shaped these positions.` })
+    out.push({ kind: 'fact', text: `${atCap.map((a) => a.name ?? a.symbol).join(', ')} ${atCap.length === 1 ? 'sits' : 'sit'} at the ${share(run.settings.maxWeight)} maximum weight: the constraint, not only the objective, shaped these positions.` })
 
   // Sector concentration from the stored sector of each holding.
   const bySector = new Map<string, number>()
@@ -53,7 +53,7 @@ export function interpretOptimization(run: OptimizationRun): Insight[] {
   switch (run.objective) {
     case 'MinimumVariance': {
       const calm = [...held].sort((a, b) => a.volatility - b.volatility)[0]
-      out.push({ kind: 'interpretation', text: `Minimum variance only looks at risk (volatility and correlation), not at expected returns. Low-volatility, weakly correlated stocks get large weights – here the least volatile holding is ${calm.symbol} (${share(calm.volatility)} a year). A higher-return stock may get little or no weight.` })
+      out.push({ kind: 'interpretation', text: `Minimum variance only looks at risk (volatility and correlation), not at expected returns. Low-volatility, weakly correlated stocks get large weights – here the least volatile holding is ${calm.name ?? calm.symbol} (${share(calm.volatility)} a year). A higher-return stock may get little or no weight.` })
       break
     }
     case 'MaximumSharpe':
@@ -74,7 +74,7 @@ export function interpretOptimization(run: OptimizationRun): Insight[] {
     const weightShare = invested > 0 ? r.weight / invested : 0
     out.push({
       kind: 'fact',
-      text: `${r.symbol} contributes ${share(r.riskContribution ?? 0)} of the portfolio's estimated variance with ${share(weightShare)} of the invested capital` +
+      text: `${r.name ?? r.symbol} contributes ${share(r.riskContribution ?? 0)} of the portfolio's estimated variance with ${share(weightShare)} of the invested capital` +
         `${(r.riskContribution ?? 0) > weightShare * 1.2 ? ' – its risk share exceeds its capital share.' : '.'}`,
     })
   }
@@ -160,7 +160,7 @@ export function interpretMlExperiment(e: MlExperiment, backtest?: MlBacktest): I
     out.push({
       kind: 'fact',
       text: `Turning predictions into a portfolio: the ${selected.length} highest-ranked stocks are held (${weightingText(e.configuration.weighting)}), capped at ${share(e.configuration.maxWeight)} each, ${share(p.cashWeight)} in cash. ` +
-        `Selected: ${selected.slice(0, 6).map((x) => `${x.symbol} ${share(x.targetWeight)}`).join(', ')}${selected.length > 6 ? ', …' : ''}.`,
+        `Selected: ${selected.slice(0, 6).map((x) => `${x.name ?? x.symbol} ${share(x.targetWeight)}`).join(', ')}${selected.length > 6 ? ', …' : ''}.`,
     })
     if (selected.length >= e.symbols.length)
       out.push({

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { Trash2 } from 'lucide-react'
@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import { ChartCard, TimeSeriesChart, seriesColor, timeSeriesTable } from '@/components/charts'
+import { ChartCard, MonthlyReturnsCard, TimeSeriesChart, seriesColor, timeSeriesTable } from '@/components/charts'
 import { GroupedBarChart, RiskReturnScatter, SignedBarChart, groupedBarTable } from '@/components/analysis-charts'
 import { Collapsible, DataBadge, EmptyState, ErrorState, InfoTip, LoadingBlock, PageHeader, SectionTitle, Warnings } from '@/components/common'
 import { PilotInArena } from '@/pages/pilot'
@@ -27,6 +27,8 @@ import { useMissingDataGuard } from '@/components/missing-data-dialog'
 import type { ComparisonStrategy, StrategyComparison, StrategyComparisonRequest } from '@/lib/types'
 import { date, money, pct, relativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { notesWithNames, useCompanyNames } from '@/lib/company-names'
+import { OptimizationPicker } from '@/components/workflow'
 import { MatrixLoader, WorkingPanel } from '@/components/matrix-loader'
 
 /** Fixed colour per strategy kind (follows the entity, never its rank). */
@@ -84,10 +86,14 @@ export function StrategyComparisonPage() {
 }
 
 /** `fixedPortfolioId`: inside a portfolio – its optimizations only, no portfolio choice. */
-function NewComparisonCard({ fixedPortfolioId, fixedA, onCreated }: {
+function NewComparisonCard({ fixedPortfolioId, initialA, wide = false, onCreated, onCancel }: {
   fixedPortfolioId?: string
-  /** Solver's and Pattern's Arena step (D-77): this optimization is strategy A; only B is chosen. */
-  fixedA?: string
+  /** The Arena step (D-82): the form alone across the width, with Cancel back to the comparisons when there are any. */
+  onCancel?: () => void
+  /** Strategy A chosen beforehand (the optimization just saved, D-83); both stay changeable. */
+  initialA?: string
+  /** Solver's and Pattern's Arena (D-82): the form across the full width. */
+  wide?: boolean
   onCreated?: (id: string) => void
 }) {
   const { portfolioId: defaultPortfolio, portfolios } = usePortfolioContext()
@@ -98,7 +104,7 @@ function NewComparisonCard({ fixedPortfolioId, fixedA, onCreated }: {
   const navigate = useNavigate()
   // Next steps of Solver and Pattern link here with the optimization preselected as the first (?optimization=<kind>:<id>, D-75).
   const [searchParams] = useSearchParams()
-  const [a, setA] = useState<string | null>(() => fixedA ?? searchParams.get('optimization'))
+  const [a, setA] = useState<string | null>(() => initialA ?? searchParams.get('optimization'))
   const [b, setB] = useState<string | null>(null)
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
@@ -157,15 +163,13 @@ function NewComparisonCard({ fixedPortfolioId, fixedA, onCreated }: {
         {portfolioId && (strategies.error ? <ErrorState error={strategies.error} /> : !strategies.data ? <LoadingBlock height="h-16" /> : list.length === 0 ? (
           <NoStrategies portfolioId={portfolioId} />
         ) : (
-          <>
-            {fixedA
-              ? <p className="text-sm"><span className="text-xs text-muted-foreground">Strategy A: </span><span className="font-medium">{strategyA ? `${strategyA.kind === 'Mathematical' ? 'Math' : 'ML'} · ${strategyA.label}` : 'this optimization'}</span></p>
-              : <StrategySelect strategies={list} value={a} onChange={setA} label="Strategy A" disabledKey={b} />}
+          <div className={cn('space-y-4', wide && 'grid gap-x-6 gap-y-3 space-y-0 md:grid-cols-2')}>
+            <StrategySelect strategies={list} value={a} onChange={setA} label="Strategy A" disabledKey={b} />
             <StrategySelect strategies={list} value={b} onChange={setB} label="Strategy B" disabledKey={a} />
-            {list.length < 2 && <p className="text-xs text-muted-foreground">A comparison needs two optimizations of this portfolio: run another Math or ML Optimization first.</p>}
-          </>
+            {list.length < 2 && <p className="text-xs text-muted-foreground md:col-span-2">A comparison needs two optimizations of this portfolio: run another Math or ML Optimization first.</p>}
+          </div>
         ))}
-        <div className="grid grid-cols-2 gap-3">
+        <div className={cn('grid grid-cols-2 gap-3', wide && 'lg:grid-cols-3 2xl:grid-cols-6')}>
           <div className="space-y-1.5">
             <Label htmlFor="cmp-start" className="flex items-center gap-1 text-xs"><InfoTip of="Start">Default: the latest start of an ML strategy's test period, so no strategy's choices used the evaluation data (without ML: three years ago). Earlier starts are flagged as partly in-sample.</InfoTip></Label>
             <Input id="cmp-start" type="date" value={start} onChange={(e) => setStart(e.target.value)} />
@@ -202,9 +206,12 @@ function NewComparisonCard({ fixedPortfolioId, fixedA, onCreated }: {
           <Label htmlFor="hybrid" className="font-normal">Add hybrid (ML screen + mean-variance)</Label>
           <InfoTip>Only for one mathematical and one ML optimization: a separate, clearly labelled extra strategy. The two strategies themselves stay unchanged.</InfoTip>
         </div>
-        <Button className="w-full" onClick={submit} disabled={!strategyA || !strategyB || create.isPending || missingData.checking}>
-          {(create.isPending || missingData.checking) && <MatrixLoader />} {create.isPending ? 'Matching…' : 'Face off'}
-        </Button>
+        <div className={cn(wide && 'flex justify-end gap-2')}>
+          {onCancel && <Button variant="outline" onClick={onCancel}>Cancel</Button>}
+          <Button className={cn(!wide && 'w-full')} onClick={submit} disabled={!strategyA || !strategyB || create.isPending || missingData.checking}>
+            {(create.isPending || missingData.checking) && <MatrixLoader />} {create.isPending ? 'Matching…' : 'Face off'}
+          </Button>
+        </div>
         {missingData.dialog}
       </CardContent>
     </Card>
@@ -297,9 +304,11 @@ function ComparisonResultView({ c }: { c: StrategyComparison }) {
   const allSymbols = [...new Set(traders.flatMap((s) => Object.keys(s.averageWeights)))].sort((a, b) =>
     Math.max(...traders.map((s) => s.averageWeights[b] ?? 0)) - Math.max(...traders.map((s) => s.averageWeights[a] ?? 0))).slice(0, 15)
   const sectors = [...new Set(traders.flatMap((s) => Object.keys(s.averageSectorExposure)))].sort()
+  // Company names in the stock chart and the notes (owner, 2026-12-05, D-81).
+  const held = [...new Set(traders.flatMap((s) => Object.keys(s.averageWeights)))]
+  const nameOf = useCompanyNames(held)
   const allocationSeries = traders.map((s) => ({ name: s.name, color: colorOf(s), values: allSymbols.map((k) => s.averageWeights[k] ?? 0) }))
   const sectorSeries = traders.map((s) => ({ name: s.name, color: colorOf(s), values: sectors.map((k) => s.averageSectorExposure[k] ?? 0) }))
-  const monthly = monthlySeries(strategies, colorOf)
   return (
     <>
       {r.fairness.isFair ? (
@@ -341,8 +350,8 @@ function ComparisonResultView({ c }: { c: StrategyComparison }) {
 
       {/* Full width: one group of bars per stock / sector with a bar per strategy needs the room. */}
       <ChartCard title="Average allocation by stock" hint="Average target weight across rebalances (top 15 stocks)." legend={allocationSeries.map((x) => ({ name: x.name, color: x.color }))}
-        table={groupedBarTable(allSymbols, allocationSeries, (v) => pct(v, 1))}>
-        <GroupedBarChart categories={allSymbols} series={allocationSeries} format={(v) => pct(v, 0)} legend={false} />
+        table={groupedBarTable(allSymbols.map(nameOf), allocationSeries, (v) => pct(v, 1))}>
+        <GroupedBarChart categories={allSymbols.map(nameOf)} series={allocationSeries} format={(v) => pct(v, 0)} legend={false} />
       </ChartCard>
       <ChartCard title="Average sector exposure" hint="Average weight per sector across rebalances." legend={sectorSeries.map((x) => ({ name: x.name, color: x.color }))}
         table={groupedBarTable(sectors, sectorSeries, (v) => pct(v, 1))}>
@@ -376,10 +385,8 @@ function ComparisonResultView({ c }: { c: StrategyComparison }) {
         <SignedBarChart items={traders.map((s) => ({ name: s.name, value: s.performance.totalTurnover }))} signed={false} format={(v) => pct(v, 0)} />
       </ChartCard>
 
-      <ChartCard title="Monthly returns" hint="Return of each calendar month per strategy (first and last month may be partial). The table view lists every month."
-        legend={monthly.series.map((x) => ({ name: x.name, color: x.color }))} table={timeSeriesTable(monthly.dates, monthly.series, (v) => pct(v, 1))}>
-        <TimeSeriesChart dates={monthly.dates} series={monthly.series} format={(v) => pct(v, 0)} height={280} zeroLine />
-      </ChartCard>
+      <MonthlyReturnsCard description="Return of each calendar month per strategy (the first and last month may be partial)."
+        series={strategies.map((s) => ({ name: s.name, items: s.monthlyReturns.map((m) => ({ year: m.year, month: m.month, value: m.return })) }))} />
 
       <Collapsible title="Strategies and methodology" summary={`${strategies.length} strategies`}>
         <div className="space-y-2">
@@ -391,72 +398,52 @@ function ComparisonResultView({ c }: { c: StrategyComparison }) {
         {c.dataSnapshotHash && <p className="text-xs text-muted-foreground">Data snapshot {c.dataSnapshotHash}. Saved results are never recalculated.</p>}
         </div>
       </Collapsible>
-      <Warnings items={[...r.universeNotes, ...r.warnings]} title="Universe and data notes" collapsible />
+      <Warnings items={notesWithNames([...r.universeNotes, ...r.warnings], held, nameOf)} title="Universe and data notes" collapsible />
       <StrategyInsights insights={interpretComparison(c)} guideId="strategy-comparison" title="What the comparison shows" />
     </>
   )
 }
 
-/** Monthly returns of every strategy on one month axis (first day of each month); a missing month stays empty. */
-function monthlySeries(strategies: ComparisonStrategy[], colorOf: (s: ComparisonStrategy) => string) {
-  const key = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}-01`
-  const dates = [...new Set(strategies.flatMap((s) => s.monthlyReturns.map((m) => key(m.year, m.month))))].sort()
-  const series = strategies.map((s) => {
-    const byMonth = new Map(s.monthlyReturns.map((m) => [key(m.year, m.month), m.return]))
-    return { name: s.name, color: colorOf(s), values: dates.map((d) => byMonth.get(d) ?? null) }
-  })
-  return { dates, series }
-}
-
 /**
- * Solver's and Pattern's Arena step (D-77): this optimization against another one of the portfolio, next to equal weight
- * and the benchmark – the comparison form with this optimization as A, its earlier comparisons, the chosen (or latest)
- * one's result. `?comparison=<id>` keeps the choice.
+ * Solver's and Pattern's Arena (D-77, D-82, D-83): two optimizations of the portfolio against each other, next to equal
+ * weight and the benchmark. It opens on the form – Strategy A and B are chosen first (`preselectA`: the optimization just
+ * saved) – and shows a comparison only once one is started or picked from the earlier ones (`?comparison=<id>`), across
+ * the full width with New comparison back to the form.
  */
-export function ArenaStep({ portfolioId, strategy, after }: { portfolioId: string; strategy: string; after?: ReactNode }) {
+export function ArenaStep({ portfolioId, preselectA }: { portfolioId: string; preselectA?: string }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const list = useComparisons(1, portfolioId)
-  const sourceId = strategy.slice(strategy.indexOf(':') + 1)
-  const mine = (list.data?.items ?? []).filter((c) => c.strategyIds?.includes(sourceId))
-  const chosen = searchParams.get('comparison')
-  const activeId = chosen ?? mine[0]?.id
+  const earlier = list.data?.items ?? []
+  const activeId = searchParams.get('comparison')
   const choose = (id: string | null) => setSearchParams((p) => {
     const n = new URLSearchParams(p)
     if (id) n.set('comparison', id)
     else n.delete('comparison')
     return n
-  }, { replace: true })
+  })
+  const label = (c: (typeof earlier)[number]) =>
+    `${c.strategyLabels?.join(' vs ') ?? c.name} · ${date(c.evaluationStart)} – ${date(c.evaluationEnd)} · ${relativeTime(c.createdAtUtc)}`
+
+  if (!activeId)
+    return (
+      <div className="space-y-4">
+        <NewComparisonCard wide fixedPortfolioId={portfolioId} initialA={preselectA} onCreated={choose} />
+        {earlier.length > 0 && (
+          <OptimizationPicker label="Or open an earlier comparison" value={null} placeholder="Choose a comparison" onChange={choose}
+            items={earlier.map((c) => ({ id: c.id, label: label(c) }))} />
+        )}
+      </div>
+    )
+  // A comparison just started is shown before the list knows it.
+  const items = [...(earlier.some((c) => c.id === activeId) ? [] : [{ id: activeId, label: 'The comparison just started' }]),
+    ...earlier.map((c) => ({ id: c.id, label: label(c) }))]
   return (
     <div className="space-y-4">
-      <div className="grid gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-4">
-          <NewComparisonCard fixedPortfolioId={portfolioId} fixedA={strategy} onCreated={choose} />
-          {mine.length > 0 && (
-            <Card>
-              <CardHeader><CardTitle className="text-sm">Earlier comparisons of this optimization</CardTitle></CardHeader>
-              <CardContent>
-                <ul className="max-h-72 divide-y overflow-y-auto rounded-md border">
-                  {mine.map((c) => (
-                    <li key={c.id}>
-                      <button type="button" onClick={() => choose(c.id)} aria-current={c.id === activeId ? 'true' : undefined}
-                        className={cn('w-full px-3 py-2 text-left text-sm hover:bg-muted', c.id === activeId && 'bg-muted')}>
-                        <div className="truncate font-medium">{c.strategyLabels?.join(' vs ') ?? c.name}</div>
-                        <div className="text-xs text-muted-foreground tabular">{date(c.evaluationStart)} – {date(c.evaluationEnd)} · {relativeTime(c.createdAtUtc)}</div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
-          )}
-        </div>
-        <div className="min-w-0">
-          {activeId ? <ComparisonDetail id={activeId} portfolioId={portfolioId} onDeleted={() => choose(null)} /> : list.isLoading ? <LoadingBlock height="h-96" /> : (
-            <EmptyState title="No comparison yet" description="Choose the optimization to face on the left and press Face off: both are re-run walk-forward on the same simulator with the same dates, costs and capital." />
-          )}
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <OptimizationPicker label="Comparison" items={items} value={activeId} onChange={choose} />
+        <Button variant="outline" size="sm" onClick={() => choose(null)}>New comparison</Button>
       </div>
-      {after}
+      <ComparisonDetail id={activeId} portfolioId={portfolioId} onDeleted={() => choose(null)} />
     </div>
   )
 }

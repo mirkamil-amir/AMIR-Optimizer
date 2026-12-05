@@ -2,6 +2,59 @@
 
 Short records of decisions that are not obvious from the code. Newest first. Format: context → decision → consequences.
 
+## D-85 One name per chart, each chart once (2026-12-05)
+**Context:** the same chart had different names per page ("Portfolio vs benchmark", "Equity curve", "Cumulative return"),
+"Monthly returns" was a grid on View and a line chart elsewhere, and two charts repeated another page's.
+**Decision:** names – Growth of capital (recorded / backtest / normalized / test period), Risk contribution by holding,
+Correlation of daily returns, Weights over time (actual, ledger) vs Target weights at each rebalance, Allocation; a card
+title that repeats its section heading is screen-reader only (`ChartCard titleHidden`). Monthly returns are the View grid
+everywhere (`MonthlyReturnsCard`, one grid per strategy). Removed duplicates: Solver's in-sample cumulative return and
+drawdown charts (a table "In-sample figures", labelled not a backtest, stays); Pattern's walk-forward moved from Result to
+Backtesting ("Test-period walk-forward"); the reality check links to the Result's risk contribution instead of redrawing it.
+**Consequences:** View, Solver and Pattern results describe different objects and keep their own risk charts.
+
+## D-84 Trade opens on its card (2026-12-05)
+**Context:** Trade showed an optimization picker above a "Trade proposal" card of the latest optimization, so the choice
+and the action were in two places.
+**Decision:** Trade (`…/optimize/trade`, `…/ml-optimize/trade`) opens on one card, "Create a trade proposal for an
+optimization": choose a saved optimization, then Create trade proposal. The proposal then fills the width under "Trade
+proposal for <optimization>" with Recalculate and New trade proposal, which returns to the card. Save offers "Create a
+trade proposal" (`…/:id/trade`, that optimization preselected). Nothing is booked until the proposal is confirmed.
+**Consequences:** supersedes the Trade part of D-77/D-79 (latest optimization by default, picker above the card).
+
+## D-83 The Arena opens on its form (2026-12-05)
+**Context:** opening Arena showed the latest optimization's latest comparison with all its charts before anything was
+chosen.
+**Decision:** Arena (`…/optimize/arena`, `…/ml-optimize/arena`) opens on the comparison form across the full width: Strategy A
+and B – any two saved optimizations of the portfolio – then Face off, which opens that comparison. Nothing is preselected
+from the tab; from Save (`…/:id/arena`) the optimization just saved is Strategy A, still changeable. Earlier comparisons of
+the portfolio open only when picked ("Or open an earlier comparison"); a shown comparison has New comparison back to the
+form. Arena no longer has an optimization picker or a run header.
+**Consequences:** supersedes the Arena part of D-82 (latest comparison by default) and D-77 (this optimization fixed as A).
+
+## D-82 The Arena step shows one thing at a time, full width (2026-12-05)
+**Context:** the Arena step of Solver and Pattern kept the comparison form and the list of earlier comparisons in a column
+beside the result, so the charts had two thirds of the width and the form stayed in view after Face off.
+**Decision:** the step shows either the form (`?comparison=new`, or when the optimization has no comparison yet; Cancel
+returns) or one comparison across the full width – the chosen one, else the latest – with a "Comparison" picker of the
+earlier comparisons and a "New comparison" button above it. Face off opens the new comparison while it runs. In a portfolio's
+news only that portfolio's holdings get the dark frame (watchlist and other portfolios count on the Wire pages only).
+**Consequences:** the Arena across portfolios (`/strategy-comparison`, Lens) keeps its form and list beside the result.
+
+## D-81 A saved optimization is a read-only record in Trace; company names everywhere (2026-12-05)
+**Context:** after saving, Optimizations reopened the last run's Result as if it were still in progress, and charts,
+tables, news tags and notes still showed tickers.
+**Decision:** Optimizations always starts a new optimization; its Result, Backtesting and Save screens are for the unsaved
+result in progress. A saved Math or ML Optimization opens from Trace at `…/optimize/trace/:runId`
+(`…/ml-optimize/trace/:experimentId`) as a read-only record – Model Selection, Stock Review, Mandate, Result and its saved
+backtests – with no Solve/Learn, Validate, Edit mandate or Rewind; the old `…/optimize/:runId` URLs of saved runs redirect
+there. Company names replace tickers in charts, legends, explanations and notes and come first in tables
+(`lib/company-names.ts`: names from the data, else the stock catalogue; known tickers in server notes are replaced, a
+one-letter ticker only where it stands like a ticker). A portfolio's news shows every stock tag with its weight: 0 % for a
+stock the portfolio does not hold.
+**Consequences:** a new optimization from an old one's settings starts under Optimizations (`?from=` still works from Arena
+and Trade); a note's ticker is left as is when the catalogue has no name for it.
+
 ## D-80 Nothing is stored until Save; Model holds only the model (2026-12-04)
 **Context:** the owner asked for a seventh step, "Save": without it no optimization result or data may be stored anywhere.
 Earlier optimizations, ML Optimizations, backtests and comparisons were deleted from the development database (backup first).

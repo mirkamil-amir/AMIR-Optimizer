@@ -146,7 +146,7 @@ function MathHistory({ withMl }: { withMl: boolean }) {
                 columns={columns}
                 rowKey={(r) => r.id}
                 maxRows={VISIBLE_ROWS}
-                onRowClick={(r) => navigate(`/portfolios/${r.portfolioId}/optimize/${r.id}`)}
+                onRowClick={(r) => navigate(`/portfolios/${r.portfolioId}/optimize/trace/${r.id}`)}
                 caption={scoped ? 'Math Optimizations of this portfolio' : 'Optimization runs'}
                 empty={all?.length
                   ? <EmptyState title="No matching runs" description="Change the search or the filters." />
@@ -225,7 +225,7 @@ function MlRuns({ portfolioId, archived }: { portfolioId: string; archived: bool
                 columns={columns}
                 rowKey={(e) => e.id}
                 maxRows={VISIBLE_ROWS}
-                onRowClick={(e) => navigate(portfolioPath(portfolioId, `ml-optimize/${e.id}`))}
+                onRowClick={(e) => navigate(portfolioPath(portfolioId, `ml-optimize/trace/${e.id}`))}
                 caption="ML Optimizations of this portfolio"
                 empty={all?.length
                   ? <EmptyState title="No matching ML Optimizations" description="Change the search or the filters." />

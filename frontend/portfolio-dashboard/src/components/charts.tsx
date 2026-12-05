@@ -34,11 +34,13 @@ export interface TableView {
 /**
  * A titled card with an optional data-table view. `bare`: the panel of a card that already has its own frame and tab bar
  * (the stock card, AMIR-59) – no frame, the title for screen readers only (the tab names it and carries the hint).
+ * `titleHidden`: the section heading right above already says the same (D-85) – the title for screen readers only.
  */
 export function ChartCard({
-  title, description, hint, legend, table, children, actions, className, bare = false,
+  title, description, hint, legend, table, children, actions, className, bare = false, titleHidden = false,
 }: {
   title: string
+  titleHidden?: boolean
   description?: ReactNode
   hint?: ReactNode
   legend?: { name: string; color: string; dashed?: boolean }[]
@@ -54,7 +56,7 @@ export function ChartCard({
     <Frame className={cn(bare ? 'flex flex-col gap-3' : 'gap-3', className)}>
       <CardHeader className="flex flex-row items-start justify-between gap-2">
         <div>
-          {bare ? <h3 className="sr-only">{title}</h3> : (
+          {bare || titleHidden ? <h3 className="sr-only">{title}</h3> : (
             <CardTitle className="flex items-center gap-1.5 text-sm">
               <InfoTip of={title}>{hint}</InfoTip>
             </CardTitle>
@@ -505,7 +507,11 @@ export function RiskContributionChart({ items, height, labelWidth = 56 }: { item
 
 // ------------------------------------------------------------------ allocation through time (stacked area)
 
-export function WeightsOverTimeChart({ points, height = 260 }: { points: { date: string; weights: Record<string, number> }[]; height?: number }) {
+export function WeightsOverTimeChart({ points, height = 260, nameOf = (k) => k }: {
+  points: { date: string; weights: Record<string, number> }[]; height?: number
+  /** Company name of a ticker for the legend and tooltip (D-77); the weights stay keyed by ticker. */
+  nameOf?: (symbol: string) => string
+}) {
   // Coloured by peak weight, not summed weight: a holding that was large in one period keeps its own colour instead of
   // disappearing into "Other" because it was not held for long (AMIR-68).
   const peaks = new Map<string, number>()
@@ -521,7 +527,7 @@ export function WeightsOverTimeChart({ points, height = 260 }: { points: { date:
   })
   return (
     <>
-      <Legend items={keysAll.map((k, i) => ({ name: k, color: k === 'Other' ? OTHER_COLOR : seriesColor(i) }))} />
+      <Legend items={keysAll.map((k, i) => ({ name: k === 'Other' ? k : nameOf(k), color: k === 'Other' ? OTHER_COLOR : seriesColor(i) }))} />
       <div style={{ height }} role="img" aria-label="Target weights at each rebalance">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
@@ -530,7 +536,7 @@ export function WeightsOverTimeChart({ points, height = 260 }: { points: { date:
             <YAxis {...axisProps} tickFormatter={(v) => pct(v, 0)} width={48} domain={[0, 1]} />
             <Tooltip content={({ active, payload, label }) => active && payload?.length ? (
               <TooltipBox title={fmtDate(String(label))} rows={[...payload].reverse().filter((p) => Number(p.value) > 0.0005).map((p) => ({
-                name: String(p.dataKey), color: String(p.color), value: pct(Number(p.value), 1),
+                name: p.dataKey === 'Other' ? 'Other' : nameOf(String(p.dataKey)), color: String(p.color), value: pct(Number(p.value), 1),
               }))} />
             ) : null} />
             {keysAll.map((k, i) => (
@@ -586,5 +592,32 @@ export function MonthlyReturnsGrid({ items, label = 'Portfolio' }: { items: { ye
       </table>
       <p className="mt-2 text-[11px] text-muted-foreground">Cell shading: blue = gain, red = loss, saturating at ±10%.</p>
     </div>
+  )
+}
+
+/**
+ * Monthly returns as the same grid everywhere (D-85): one grid per series – the portfolio, a backtested strategy, its
+ * benchmark, or each strategy of a comparison – so a month reads the same way on every page.
+ */
+export function MonthlyReturnsCard({ series, description = 'Return of each calendar month (the first and last month may be partial).' }: {
+  series: { name: string; items: { year: number; month: number; value: number | null }[] }[]
+  description?: string
+}) {
+  const shown = series.filter((s) => s.items.some((i) => i.value !== null))
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-sm">Monthly returns</CardTitle>
+        <CardDescription className="text-xs">{description}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        {shown.length === 0 ? <p className="text-sm text-muted-foreground">No monthly returns yet.</p> : shown.map((s) => (
+          <div key={s.name} className="min-w-0 space-y-1">
+            {shown.length > 1 && <p className="text-xs font-medium">{s.name}</p>}
+            <MonthlyReturnsGrid items={s.items} label={s.name} />
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   )
 }

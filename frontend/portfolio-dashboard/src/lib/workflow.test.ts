@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { STEP_STATE_TEXT, companyNames, modelCheck, stepProgress, weightChanges, workflowSteps } from './workflow'
+import { STEP_STATE_TEXT, modelCheck, stepProgress, weightChanges, workflowSteps } from './workflow'
 import type { MlBacktest, MlExperiment } from './types'
 
 const states = (s: ReturnType<typeof workflowSteps>) => s.map((x) => `${x.label}:${x.state}`)
@@ -66,13 +66,6 @@ describe('workflow steps (D-79, D-80)', () => {
   it('the bar fills from left to right: done steps whole, the one in process half', () => {
     expect(stepProgress(workflowSteps({ kind: 'math', screen: 'model', setupTo }))).toBeCloseTo(0.5 / 7)
     expect(stepProgress(workflowSteps({ kind: 'math', screen: 'backtest', status: 'Succeeded', setupTo, runTo: '/r' }))).toBeCloseTo(5.5 / 7)
-  })
-
-  it('company names come first in charts, the ticker when the name is unknown', () => {
-    const nameOf = companyNames([{ symbol: 'AAPL', name: 'Apple Inc.' }, { symbol: 'XYZ', name: null }])
-    expect(nameOf('AAPL')).toBe('Apple Inc.')
-    expect(nameOf('XYZ')).toBe('XYZ')
-    expect(nameOf('MSFT')).toBe('MSFT')
   })
 })
 

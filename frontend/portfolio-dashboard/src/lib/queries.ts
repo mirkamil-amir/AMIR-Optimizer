@@ -1,5 +1,6 @@
 import { keepPreviousData, useQueries, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './api'
+import { wordCase } from './format'
 import type {
   OptimizationTrial, OptimizationCheck,
   AppSettings, Asset, AuditEvent, Backtest, BacktestRequest, BacktestSummary, CashEntry, CatalogueImportResult, HoldingsResponse,
@@ -52,10 +53,13 @@ export const keys = {
 
 // ---------------------------------------------------------------- portfolios
 
-export const usePortfolios = () => useQuery({ queryKey: keys.portfolios, queryFn: () => api.get<PortfolioSummary[]>(`${V1}/portfolios`) })
+/** Names and descriptions in word case wherever a portfolio is shown (owner, 2026-12-05) – display only, see `wordCase`. */
+const cased = <T extends { name: string; description?: string | null }>(p: T): T => ({ ...p, name: wordCase(p.name), description: wordCase(p.description) })
+
+export const usePortfolios = () => useQuery({ queryKey: keys.portfolios, queryFn: async () => (await api.get<PortfolioSummary[]>(`${V1}/portfolios`)).map(cased) })
 
 export const usePortfolio = (id?: string) =>
-  useQuery({ queryKey: keys.portfolio(id ?? ''), queryFn: () => api.get<Portfolio>(`${V1}/portfolios/${id}`), enabled: !!id })
+  useQuery({ queryKey: keys.portfolio(id ?? ''), queryFn: async () => cased(await api.get<Portfolio>(`${V1}/portfolios/${id}`)), enabled: !!id })
 
 /** Holdings valued in the portfolio currency, or in `currency` (a reporting conversion that changes nothing). */
 export const useHoldings = (id?: string, currency?: string) =>
@@ -126,7 +130,10 @@ export const useRisk = (id?: string) =>
 export const usePortfolioOverview = (currency?: string) =>
   useQuery({
     queryKey: keys.overview(currency),
-    queryFn: () => api.get<PortfolioOverview>(`${V1}/portfolios/overview${currency ? `?currency=${currency}` : ''}`),
+    queryFn: async () => {
+      const o = await api.get<PortfolioOverview>(`${V1}/portfolios/overview${currency ? `?currency=${currency}` : ''}`)
+      return { ...o, portfolios: o.portfolios.map(cased) }
+    },
     placeholderData: keepPreviousData,
   })
 
@@ -1143,12 +1150,18 @@ const pilotKey = (portfolioId: string) => ['pilot', portfolioId] as const
 /** Refreshes while a cycle runs (the journal fills step by step), otherwise on demand. */
 const whileRunning = (running: boolean | undefined) => (running ? 4000 : false)
 
-export const usePilotHome = () => useQuery({ queryKey: ['pilots'] as const, queryFn: () => api.get<PilotHome>(`${V1}/pilots`) })
+export const usePilotHome = () => useQuery({ queryKey: ['pilots'] as const, queryFn: async () => {
+  const h = await api.get<PilotHome>(`${V1}/pilots`)
+  return { ...h, portfolios: h.portfolios.map((p) => ({ ...p, name: wordCase(p.name) })) }
+} })
 
 export const usePilot = (portfolioId: string | undefined) =>
   useQuery({
     queryKey: pilotKey(portfolioId ?? ''),
-    queryFn: () => api.get<PilotOverview>(`${V1}/portfolios/${portfolioId}/pilot`),
+    queryFn: async () => {
+      const o = await api.get<PilotOverview>(`${V1}/portfolios/${portfolioId}/pilot`)
+      return { ...o, portfolioName: wordCase(o.portfolioName), pilot: o.pilot && { ...o.pilot, portfolioName: wordCase(o.pilot.portfolioName) } }
+    },
     enabled: !!portfolioId,
     refetchInterval: (q) => whileRunning(q.state.data?.pilot?.displayStatus === 'RUNNING'),
   })

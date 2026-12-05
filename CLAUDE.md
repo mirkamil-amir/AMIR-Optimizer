@@ -28,10 +28,13 @@
   (`…/optimize/:runId`: change figures, allocation, change bars, Next; Pattern: model check first; Learn is in process while
   the experiment runs), Backtesting (`…/:runId/backtest`: this optimization only) and Save (`…/:runId/save`). **Nothing is
   stored until Save (owner, 2026-12-04, D-80):** Solve/Learn send `draft: true`, the result and its backtests are held in
-  memory (`UnsavedResults`, 24 h, lost on restart); Save stores them. Arena (`…/:runId/arena`) and Trade (`…/:runId/trade`:
-  trade proposal) work on one saved optimization chosen in a picker (without an id: the latest); Trace (`…/optimize/trace`,
-  `…/ml-optimize/trace`) lists that tab's own saved runs. No earlier-mandates
-  list (removed 2026-12-04). Company names before tickers; results in `ResultSection`s, never tabs – secondary ones folded with a summary, D-74; "What your result means" last. Keep both pages alike when changing
+  memory (`UnsavedResults`, 24 h, lost on restart); Save stores them. Arena (`…/optimize/arena`) opens on its form – Strategy A and B, any two saved optimizations, then Face off; an
+  earlier comparison only when picked (D-83) – and Trade (`…/optimize/trade`) opens on one card –
+  choose a saved optimization, Create trade proposal, then the proposal with New trade proposal back to the card (D-84); Trace (`…/optimize/trace`,
+  `…/ml-optimize/trace`) lists that tab's own saved runs; a saved run opens there as a read-only record
+  (`…/trace/:id`: Model Selection, Stock Review, Mandate, Result, backtests – nothing runs from it) and Optimizations always
+  starts a new one (D-81). No earlier-mandates
+  list (removed 2026-12-04). Company names before tickers everywhere (`lib/company-names.ts`, D-81); results in `ResultSection`s, never tabs – secondary ones folded with a summary, D-74; "What your result means" last. Keep both pages alike when changing
   one. Backtesting and Comparison work on any optimization of one portfolio. Use these names in explanatory UI text, docs and
   tests; navigation uses the branded labels below (owner's choice, 2026-10-27, D-47).
 - Navigation labels (`SECTION_NAMES` in `lib/navigation.ts`, shared by sidebar and tabs): top bar Core · Wire · Radar · Atlas · Codex · Lexicon · Settings; sidebar

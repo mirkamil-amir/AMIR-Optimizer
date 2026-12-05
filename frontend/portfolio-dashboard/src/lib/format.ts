@@ -117,3 +117,15 @@ export const targetLabels: Record<PredictionTarget, string> = {
 export function weightingText(w: WeightingMethod): string {
   return { EqualWeight: 'equal weights', RankWeighted: 'rank-weighted weights', InverseVolatility: 'inverse-volatility weights', ScoreProportional: 'score-proportional weights' }[w]
 }
+
+/**
+ * Portfolio names and descriptions are shown with a capital first letter on every word (owner, 2026-12-05): "global test
+ * portfolio" → "Global Test Portfolio". Display only – what was typed is stored unchanged – and only the first letter of each
+ * word changes, so "EUR", "ETF" or "iShares"-style capitals inside a word stay as written.
+ */
+export function wordCase(text: string): string
+export function wordCase(text: string | null | undefined): string | null | undefined
+export function wordCase(text: string | null | undefined): string | null | undefined {
+  if (!text) return text
+  return text.replace(/(^|[\s(“"'])(\p{Ll})/gu, (_, before: string, letter: string) => before + letter.toLocaleUpperCase())
+}

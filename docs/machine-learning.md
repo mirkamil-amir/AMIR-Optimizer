@@ -26,7 +26,7 @@ optimizer** (enforced by an architecture test). The classical optimizer is uncha
 8. **Explainability** on the test period.
 9. **Deployment model**: refit on every realized label for current predictions. Its out-of-sample record is the
    evaluation model's test result; it has no test result of its own.
-10. **ML portfolio** from the deployment model's latest predictions, and a **walk-forward backtest** over the test
+10. **ML portfolio** from the deployment model's latest predictions, and a **walk-forward backtest** (shown under Backtesting as "Test-period walk-forward", D-85) over the test
     period through the shared simulator.
 
 Minimums: 200 training samples, 50 evaluation samples and 3 evaluation dates; otherwise the experiment fails with an

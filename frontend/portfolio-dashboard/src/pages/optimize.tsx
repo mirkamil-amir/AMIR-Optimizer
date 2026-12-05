@@ -14,14 +14,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import {
-  AllocationDonut, ChartCard, CorrelationHeatmap, FrontierChart, RiskContributionChart, TimeSeriesChart, timeSeriesTable,
+  AllocationDonut, ChartCard, CorrelationHeatmap, FrontierChart, RiskContributionChart,
 } from '@/components/charts'
 import { SearchableTable } from '@/components/data-table'
 import { UniverseField } from '@/components/universe-field'
 import { SignedBarChart } from '@/components/analysis-charts'
 import { drawdownFromCumulative, weightsBySector } from '@/lib/run-charts'
-import { DataBadge, EmptyState, ErrorState, InfoTip, LoadingBlock, MetricCard, Notice, PageHeader, ResultSection, Warnings } from '@/components/common'
-import { TradeProposalCard } from '@/components/proposal'
+import { DataBadge, ErrorState, InfoTip, LoadingBlock, MetricCard, Notice, PageHeader, ResultSection, SectionIf, Warnings } from '@/components/common'
+import { TradeForOptimization } from '@/components/proposal'
 import { DataNotesList, StrategyInsights } from '@/components/strategy-insights'
 import { interpretOptimization } from '@/lib/interpretation'
 import { guideForObjective } from '@/lib/strategy-guide'
@@ -35,12 +35,13 @@ import { useMissingDataGuard } from '@/components/missing-data-dialog'
 import { lookbackStart } from '@/lib/data-check'
 import { useSelection } from '@/lib/selection'
 import { CurrencyExposureList } from '@/components/currency'
-import type { Allocation, Asset, ObjectiveKind, OptimizationCheck, OptimizationRun, OptimizationTrial, Portfolio, SetupFix, PortfolioSettings, StockListItem, TradeProposal } from '@/lib/types'
-import { date, dateTime, num, objectiveLabels, pct } from '@/lib/format'
-import { ChangeChart, ChangeSummary, NextBar, OptimizationPicker, OptimizerTabs, SaveFirst, SaveStep, SolveProgress, WorkflowSteps, type OptimizerTab } from '@/components/workflow'
+import type { Allocation, Asset, ObjectiveKind, OptimizationCheck, OptimizationRun, OptimizationTrial, Portfolio, SetupFix, PortfolioSettings, StockListItem, OptimizationRunSummary } from '@/lib/types'
+import { date, dateTime, money, num, objectiveLabels, pct } from '@/lib/format'
+import { ChangeChart, ChangeSummary, NextBar, OptimizerTabs, SaveStep, SolveProgress, WorkflowSteps, type OptimizerTab } from '@/components/workflow'
 import { WatchToggle } from '@/components/watchlist'
 import { SectionJumpBar } from '@/components/section-index'
-import { companyNames, weightChanges, workflowSteps, type WorkflowScreen } from '@/lib/workflow'
+import { weightChanges, workflowSteps, type WorkflowScreen } from '@/lib/workflow'
+import { notesWithNames, useCompanyNames } from '@/lib/company-names'
 import { InvestableValueCard, NoPortfolio } from './shared'
 import { HistoryPage } from './history'
 import { BacktestStep } from './backtest'
@@ -201,12 +202,11 @@ const query = (values: Record<string, string | undefined>) => {
 const setupScreen = (step: string | null): 'model' | 'stocks' | 'mandate' | 'solve' =>
   step === 'stocks' || step === 'mandate' || step === 'solve' ? step : 'model'
 
-export function OptimizePage({ stage }: { stage?: 'backtest' | 'save' | 'arena' | 'trade' | 'trace' }) {
+export function OptimizePage({ stage }: { stage?: 'backtest' | 'save' | 'arena' | 'trade' | 'trace' | 'record' }) {
   const { runId } = useParams()
   const { portfolioId, isLoading } = usePortfolioContext()
   const runs = useRuns(portfolioId)
   const run = useRun(runId)
-  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const [flow, setFlow] = useState<FlowState>({ check: null, validated: false, solving: false, solved: null })
 
@@ -220,14 +220,17 @@ export function OptimizePage({ stage }: { stage?: 'backtest' | 'save' | 'arena' 
   // successful optimization (…/:runId/arena|trade) and Trace (…/optimize/trace).
   const path = (rest: string) => (portfolioId ? portfolioPath(portfolioId, rest) : '#')
   const from = searchParams.get('from') ?? undefined
-  const tab: OptimizerTab = stage === 'arena' || stage === 'trade' || stage === 'trace' ? stage : 'optimizations'
+  // A saved optimization is a record (owner, 2026-12-05, D-81): it opens from Trace (…/optimize/trace/:runId), read-only –
+  // Optimizations always starts a new one, and its Result and Backtesting steps are only for the unsaved result in progress.
+  const tab: OptimizerTab = stage === 'arena' || stage === 'trade' || stage === 'trace' ? stage : stage === 'record' ? 'trace' : 'optimizations'
+  const savedRun = !!runId && !!run.data && run.data.isSaved !== false
   const succeeded = (runs.data?.items ?? []).filter((r) => r.status === 'Succeeded')
-  // Arena and Trade: saved optimizations only (D-80).
-  const picked = runId && run.data?.status === 'Succeeded' && run.data.isSaved !== false ? runId : succeeded[0]?.id
   const links: Record<OptimizerTab, string> = {
-    optimizations: path(runId && tab !== 'optimizations' ? `optimize/${runId}` : 'optimize'),
-    arena: path(picked ? `optimize/${picked}/arena` : 'optimize/arena'),
-    trade: path(picked ? `optimize/${picked}/trade` : 'optimize/trade'),
+    optimizations: path(runId && run.data?.isSaved === false ? `optimize/${runId}` : 'optimize'),
+    // The Arena opens on its form (D-83): nothing is preselected from the tab.
+    arena: path('optimize/arena'),
+    // Trade opens on its card (D-84): the optimization is chosen there.
+    trade: path('optimize/trade'),
     trace: path('optimize/trace'),
   }
   const screen: WorkflowScreen = runId ? (stage === 'backtest' || stage === 'save' ? stage : 'result') : setupScreen(searchParams.get('step'))
@@ -239,24 +242,24 @@ export function OptimizePage({ stage }: { stage?: 'backtest' | 'save' | 'arena' 
     status: runId ? run.data?.status : flow.solved?.status, saved: runId ? run.data?.isSaved !== false : false,
     setupTo: stepTo, solveTo: stepTo('solve'), runTo: shownRun ? path(`optimize/${shownRun}`) : undefined,
   })
-  const pickerItems = [
-    ...(runId && run.data?.status === 'Succeeded' && run.data.isSaved !== false && !succeeded.some((r) => r.id === runId) ? [run.data] : []), ...succeeded,
-  ].map((r) => ({ id: r.id, label: `${objectiveLabels[r.objective]} · ${dateTime(r.createdAtUtc)}` }))
 
   let body: ReactNode
-  if (tab === 'trace') body = <HistoryPage kind="math" />
-  else if (tab !== 'optimizations' && !runId) {
-    // Arena or Trade without a chosen optimization: the latest successful one, or the way to solve one.
-    body = runs.isLoading ? <LoadingBlock height="h-96" /> : succeeded[0] ? <Navigate to={path(`optimize/${succeeded[0].id}/${tab}`)} replace /> : (
-      <EmptyState title="No solved optimization yet" description={`${tab === 'arena' ? 'The Arena' : 'Trade'} works on a successful Math Optimization of this portfolio.`}
-        action={<Button render={<Link to={path('optimize')} />}>Open Optimizations</Button>} />
-    )
-  } else if (runId) {
+  if (stage === 'record') {
     body = run.isLoading ? <LoadingBlock height="h-96" /> : run.error ? <ErrorState error={run.error} /> : run.data && (
-      <RunScreen run={run.data} stage={tab === 'optimizations' ? screen : tab}
-        picker={tab !== 'optimizations' && pickerItems.length > 0
-          ? <OptimizationPicker items={pickerItems} value={runId} onChange={(id) => navigate(path(`optimize/${id}/${tab}`))} /> : undefined} />
+      run.data.isSaved === false ? <Navigate to={path(`optimize/${run.data.id}`)} replace /> : <RunRecord run={run.data} />
     )
+  } else if (tab === 'trace') body = <HistoryPage kind="math" />
+  else if (savedRun && tab === 'optimizations' && stage !== 'save') body = <Navigate to={path(`optimize/trace/${runId}`)} replace />
+  else if (tab === 'arena' && portfolioId)
+    // From Save (…/:runId/arena) the optimization just saved is Strategy A; both stay changeable.
+    body = <ArenaStep portfolioId={portfolioId} preselectA={savedRun && run.data?.status === 'Succeeded' ? `Mathematical:${runId}` : undefined} />
+  else if (tab === 'trade' && portfolioId)
+    // Saved, successful optimizations only (D-80); from a run's link (…/:runId/trade) it is preselected.
+    body = runs.isLoading ? <LoadingBlock height="h-96" /> : (
+      <MathTrade runs={succeeded} preselect={savedRun && run.data?.status === 'Succeeded' ? runId : undefined} />
+    )
+  else if (runId) {
+    body = run.isLoading ? <LoadingBlock height="h-96" /> : run.error ? <ErrorState error={run.error} /> : run.data && <RunScreen run={run.data} stage={screen} />
   } else if (portfolioId) {
     body = <ConfigForm portfolioId={portfolioId} fromRunId={from} screen={screen as 'model' | 'stocks' | 'mandate' | 'solve'}
       onState={setFlow} stepTo={stepTo} />
@@ -284,7 +287,7 @@ export function OptimizePage({ stage }: { stage?: 'backtest' | 'save' | 'arena' 
  * The screens of a run (D-79, D-80): Result, Backtesting and Save under Optimizations, then Arena and Trade (saved runs
  * only – an unsaved one is held in memory until Save).
  */
-function RunScreen({ run, stage, picker }: { run: OptimizationRun; stage: WorkflowScreen | 'arena' | 'trade'; picker?: ReactNode }) {
+function RunScreen({ run, stage }: { run: OptimizationRun; stage: WorkflowScreen }) {
   const base = portfolioPath(run.portfolioId, `optimize/${run.id}`)
   const strategy = `Mathematical:${run.id}`
   const save = useSaveOptimization(run.portfolioId)
@@ -295,12 +298,9 @@ function RunScreen({ run, stage, picker }: { run: OptimizationRun; stage: Workfl
       after={<NextBar to={`${base}/save`} text="Save this optimization with its backtests." />} /></div>
   if (stage === 'save')
     return <div className="space-y-4"><RunHeader run={run} /><SaveStep kind="math" saved={run.isSaved !== false} pending={save.isPending}
-      error={save.error} onSave={() => save.mutate(run.id)} arenaTo={`${base}/arena`} /></div>
-  if (run.isSaved === false) return <div className="space-y-4">{picker}<SaveFirst saveTo={`${base}/save`} /></div>
-  if (stage === 'arena')
-    return <div className="space-y-4">{picker}<RunHeader run={run} /><ArenaStep portfolioId={run.portfolioId} strategy={strategy}
-      after={<NextBar to={`${base}/trade`} text="Prepare the trade proposal." />} /></div>
-  return <div className="space-y-4">{picker}<RunTrade run={run} /></div>
+      error={save.error} onSave={() => save.mutate(run.id)} arenaTo={`${base}/arena`} tradeTo={`${base}/trade`}
+      recordTo={portfolioPath(run.portfolioId, `optimize/trace/${run.id}`)} /></div>
+  return <Navigate to={base} replace />
 }
 
 type SetupState = 'ready' | 'blocked' | 'checking' | 'data' | null
@@ -922,7 +922,7 @@ function FieldError({ msg, id }: { msg?: string; id?: string }) {
 // ------------------------------------------------------------------ results
 
 /** Result (D-76, D-79): what would change, the allocation and its change by stock, the analyses; Next opens Backtesting. */
-function RunResults({ run }: { run: OptimizationRun }) {
+function RunResults({ run, readOnly = false }: { run: OptimizationRun; readOnly?: boolean }) {
   const holdings = useHoldings(run.portfolioId)
   const changes = holdings.data ? weightChanges(holdings.data.holdings, run.allocation) : null
   const ok = run.status === 'Succeeded'
@@ -932,28 +932,44 @@ function RunResults({ run }: { run: OptimizationRun }) {
   // More views of the same stored run (reshaped, no new estimates).
   const sectors = weightsBySector(run.allocation)
   // Company names first everywhere (owner, 2026-12-04, D-77); the ticker stays in the tables and tooltips.
-  const nameOf = companyNames(run.allocation)
-  const dataNotes = [...(a.excludedForData.length ? [`Excluded for missing or too short price history: ${a.excludedForData.join(', ')}.`] : []), ...run.diagnostics]
-  const inSampleDrawdowns = Object.entries(a.inSample?.cumulativeReturns ?? {}).map(([name, values]) => ({ name, values: drawdownFromCumulative(values) }))
+  const nameOf = useCompanyNames([...run.symbols, ...a.excludedForData], run.allocation)
+  const dataNotes = [
+    ...(a.excludedForData.length ? [`Excluded for missing or too short price history: ${a.excludedForData.map(nameOf).join(', ')}.`] : []),
+    ...notesWithNames(run.diagnostics, [...run.symbols, ...a.excludedForData], nameOf),
+  ]
+  // In-sample figures only, no charts (D-85): the curves would repeat Backtesting with numbers the optimizer already saw.
+  const inSample = Object.entries(a.inSample?.cumulativeReturns ?? {}).map(([name, values]) => {
+    const last = [...values].reverse().find((v) => v != null)
+    const dd = drawdownFromCumulative(values).filter((v): v is number => v != null)
+    return { name, total: last ?? null, maxDrawdown: dd.length ? Math.min(...dd) : null }
+  })
 
   return (
     <div className="space-y-4">
-      <RunHeader run={run} />
+      {!readOnly && <RunHeader run={run} />}
 
       {!ok && (
         <Alert variant="destructive">
           <AlertTitle>{run.status === 'Infeasible' ? 'The constraints cannot all be satisfied' : 'Optimization did not produce an allocation'}</AlertTitle>
           <AlertDescription>
             <p>{run.message}</p>
-            {/* The way back (D-75): the setup of this run, where the setup check names the smallest change that fits. */}
-            <p className="mt-2">Edit mandate opens this run&apos;s mandate again; Validate there names the smallest change that makes every limit fit.</p>
-            <Button size="sm" variant="outline" className="mt-2" render={<Link to={portfolioPath(run.portfolioId, `optimize?from=${run.id}&step=mandate`)} />}>Fix the mandate</Button>
+            {/* The way back (D-75): the setup of this run, where the setup check names the smallest change that fits. Not
+                from a saved record in Trace (D-81). */}
+            {!readOnly && (
+              <>
+                <p className="mt-2">Edit mandate opens this run&apos;s mandate again; Validate there names the smallest change that makes every limit fit.</p>
+                <Button size="sm" variant="outline" className="mt-2" render={<Link to={portfolioPath(run.portfolioId, `optimize?from=${run.id}&step=mandate`)} />}>Fix the mandate</Button>
+              </>
+            )}
           </AlertDescription>
         </Alert>
       )}
       {/* Notes about the data stay below the message, folded – they rarely explain why a run failed. */}
-      {!ok && run.diagnostics.length > 0 && <Warnings items={run.diagnostics} title="Data notes" collapsible />}
+      {!ok && run.diagnostics.length > 0 && <Warnings items={notesWithNames(run.diagnostics, run.symbols, nameOf)} title="Data notes" collapsible />}
 
+      {/* In a saved record (D-81) the key figures and the change sit under a "Result" heading after Model Selection,
+          Stock Review and Mandate. */}
+      {ok && <SectionIf on={readOnly} title="Result">
       {ok && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-5">
           <InvestableValueCard portfolioId={run.portfolioId} />
@@ -966,6 +982,7 @@ function RunResults({ run }: { run: OptimizationRun }) {
 
       {/* What would change against today's holdings, without a heading (owner, 2026-12-04, D-76); per stock under the allocation. */}
       {ok && (changes ? <ChangeSummary changes={changes} /> : holdings.error ? <ErrorState error={holdings.error} /> : <LoadingBlock height="h-28" />)}
+      </SectionIf>}
 
       {/* Results are sections, never tabs; the same order as ML Optimization. The allocation is open, the analyses behind it are
           folded with a one-line summary and listed in the jump bar (AMIR-68). */}
@@ -998,11 +1015,11 @@ function RunResults({ run }: { run: OptimizationRun }) {
       )}
 
       {a.frontier.length > 0 && (
-        <ResultSection title="Efficient frontier" collapsible summary={`${a.frontier.length} portfolios · annualized`}>
+        <ResultSection title="Efficient frontier" collapsible summary={`${a.frontier.length} portfolios · annualized`}
+          hint="Each point is the lowest-volatility portfolio for a given expected return. Grey dots are the individual assets; squares are reference portfolios.">
           <ChartCard
-            title="Efficient frontier"
+            title="Efficient frontier" titleHidden
             description={`Minimum-variance portfolios for ${a.frontier.length} target returns under the same constraints · annualized, ${date(run.periodStart)} – ${date(run.periodEnd)}`}
-            hint="Each point is the lowest-volatility portfolio for a given expected return. Grey dots are the individual assets; squares are reference portfolios."
             legend={[{ name: 'Efficient frontier', color: 'var(--series-1)' }, { name: 'Selected portfolio', color: 'var(--series-2)' }, { name: 'Reference portfolios', color: 'var(--series-3)' }, { name: 'Individual assets', color: 'var(--chart-axis)' }]}
             table={{ columns: ['Expected return', 'Volatility', 'Sharpe'], rows: a.frontier.map((p) => [pct(p.expectedReturn), pct(p.volatility), num(p.sharpeRatio)]) }}
           >
@@ -1018,8 +1035,8 @@ function RunResults({ run }: { run: OptimizationRun }) {
 
       {a.correlationSymbols.length > 0 && (
         <ResultSection title="Correlation" collapsible summary={`${a.correlationSymbols.length} × ${a.correlationSymbols.length} daily returns`}>
-          <ChartCard title="Correlation of daily returns" description={`Estimation window ${date(run.periodStart)} – ${date(run.periodEnd)}`}
-            table={{ columns: ['', ...a.correlationSymbols], rows: a.correlation.map((r, i) => [a.correlationSymbols[i], ...r.map((v) => v.toFixed(3))]) }}>
+          <ChartCard title="Correlation of daily returns" description={`Optimization universe, estimation window ${date(run.periodStart)} – ${date(run.periodEnd)}`}
+            table={{ columns: ['', ...a.correlationSymbols.map(nameOf)], rows: a.correlation.map((r, i) => [nameOf(a.correlationSymbols[i]), ...r.map((v) => v.toFixed(3))]) }}>
             <CorrelationHeatmap symbols={a.correlationSymbols.map(nameOf)} matrix={a.correlation} />
           </ChartCard>
         </ResultSection>
@@ -1028,13 +1045,13 @@ function RunResults({ run }: { run: OptimizationRun }) {
       {ok && (
         <ResultSection title="Risk" collapsible summary={`${allocation.length} holding${allocation.length === 1 ? '' : 's'}`}>
           <ChartCard
-            title="Weight vs. contribution to volatility"
-            description="Share of portfolio variance attributable to each holding: wᵢ(Σw)ᵢ / wᵀΣw"
+            title="Risk contribution by holding"
+            description="Weight vs share of portfolio variance: wᵢ(Σw)ᵢ / wᵀΣw"
             legend={[{ name: 'Weight', color: 'var(--series-1)' }, { name: 'Risk contribution', color: 'var(--series-2)' }]}
             table={{ columns: ['Company', 'Symbol', 'Weight', 'Risk contribution'], rows: allocation.map((x) => [nameOf(x.symbol), x.symbol, pct(x.weight), pct(x.riskContribution)]) }}
           >
             {/* Fixed height, scrolls with many holdings so the chart never pushes the page down. */}
-            <div className="max-h-[22rem] overflow-y-auto" tabIndex={0} role="region" aria-label="Weight vs. contribution to volatility, scrollable">
+            <div className="max-h-[22rem] overflow-y-auto" tabIndex={0} role="region" aria-label="Risk contribution by holding, scrollable">
               <RiskContributionChart labelWidth={150} items={allocation.map((x) => ({ symbol: nameOf(x.symbol), weight: x.weight, risk: x.riskContribution }))} />
             </div>
           </ChartCard>
@@ -1042,31 +1059,22 @@ function RunResults({ run }: { run: OptimizationRun }) {
       )}
 
       {a.references.length > 0 && (
-        <ResultSection title="Performance" collapsible summary="in-sample – not a backtest">
+        <ResultSection title="In-sample figures" collapsible summary="in-sample – not a backtest">
           {a.inSample && (
-            <ChartCard
-              title="In-sample cumulative return"
-              description="Constant weights applied to the estimation window. In-sample results are optimistic by construction – this is not a backtest or forecast."
-              legend={Object.keys(a.inSample.cumulativeReturns).map((k, i) => ({ name: k, color: `var(--series-${i + 1})` }))}
-              table={timeSeriesTable(a.inSample.dates, Object.entries(a.inSample.cumulativeReturns).map(([name, values]) => ({ name, values })), (v) => pct(v))}
-            >
-              <TimeSeriesChart
-                dates={a.inSample.dates}
-                series={Object.entries(a.inSample.cumulativeReturns).map(([name, values]) => ({ name, values }))}
-                format={(v) => pct(v, 0)}
-                zeroLine
-              />
-            </ChartCard>
-          )}
-          {a.inSample && (
-            <ChartCard
-              title="In-sample drawdown"
-              description="Decline from the running peak of each curve above, same window and same caveat: in-sample, not a backtest."
-              legend={Object.keys(a.inSample.cumulativeReturns).map((k, i) => ({ name: k, color: `var(--series-${i + 1})` }))}
-              table={timeSeriesTable(a.inSample.dates, inSampleDrawdowns, (v) => pct(v))}
-            >
-              <TimeSeriesChart dates={a.inSample.dates} series={inSampleDrawdowns} format={(v) => pct(v, 0)} yDomain={['dataMin', 0]} height={220} />
-            </ChartCard>
+            <Card>
+              <CardContent className="space-y-2 pt-2">
+                <p className="text-xs text-muted-foreground">
+                  Constant weights applied to the estimation window {date(a.inSample.dates[0])} – {date(a.inSample.dates[a.inSample.dates.length - 1])}.
+                  In-sample results are optimistic by construction – not a backtest or forecast. The out-of-sample curves are under Backtesting.
+                </p>
+                <table className="w-full text-sm tabular" aria-label="In-sample figures">
+                  <thead><tr className="text-xs text-muted-foreground"><th className="py-1 text-left font-medium">Portfolio</th><th className="py-1 text-right font-medium">Total return</th><th className="py-1 text-right font-medium">Max drawdown</th></tr></thead>
+                  <tbody>{inSample.map((s) => (
+                    <tr key={s.name} className="border-t"><td className="py-1">{s.name}</td><td className="py-1 text-right">{s.total == null ? '–' : pct(s.total)}</td><td className="py-1 text-right">{s.maxDrawdown == null ? '–' : pct(s.maxDrawdown)}</td></tr>
+                  ))}</tbody>
+                </table>
+              </CardContent>
+            </Card>
           )}
         </ResultSection>
       )}
@@ -1082,7 +1090,7 @@ function RunResults({ run }: { run: OptimizationRun }) {
               <Def k="Analysis currency" v={run.fxSource ? `${run.currency} – other currencies converted with the reference rate of each date` : `${run.currency} (no conversion needed)`} />
               <Def k="Estimation window" v={`${date(run.periodStart)} – ${date(run.periodEnd)} (${run.observations} daily returns)`} />
               <Def k="Data snapshot hash" v={<code className="text-xs">{run.dataSnapshotHash || '—'}</code>} />
-              <Def k="Universe" v={run.symbols.join(', ') || '—'} />
+              <Def k="Universe" v={run.symbols.map(nameOf).join(', ') || '—'} />
               <Def k="Covariance" v={`${run.settings.covarianceMethod}${run.settings.covarianceMethod === 'LedoitWolf' ? ` (shrinkage ${pct(a.covarianceShrinkage, 1)})` : ''}`} />
               <Def k="Weights" v={`min ${pct(run.settings.minWeight, 0)} · max ${pct(run.settings.maxWeight, 0)} · cash ${pct(run.settings.cashReserve, 1)}`} />
               <Def k="Holdings / min position" v={`${run.settings.maxHoldings ?? 'no limit'} / ${run.settings.minPositionWeight !== null ? pct(run.settings.minPositionWeight) : 'none'}`} />
@@ -1099,7 +1107,107 @@ function RunResults({ run }: { run: OptimizationRun }) {
         { title: 'Data notes', content: dataNotes.length ? <DataNotesList items={dataNotes} /> : null },
       ]} />
       {/* The way on (owner, 2026-12-04): Next opens Trade. */}
-      {ok && <NextBar to={portfolioPath(run.portfolioId, `optimize/${run.id}/backtest`)} text="Backtest this optimization on past prices." />}
+      {ok && !readOnly && <NextBar to={portfolioPath(run.portfolioId, `optimize/${run.id}/backtest`)} text="Backtest this optimization on past prices." />}
+    </div>
+  )
+}
+
+/**
+ * A saved Math Optimization in Trace (owner, 2026-12-05, D-81): a read-only record of every step – Model Selection, Stock
+ * Review, Mandate, Result and the backtests saved with it. Nothing is solved, validated, edited or backtested from here; a
+ * new optimization starts under Optimizations.
+ */
+function RunRecord({ run }: { run: OptimizationRun }) {
+  const s = run.settings
+  const a = run.analytics
+  const ok = run.status === 'Succeeded'
+  const nameOf = useCompanyNames([...run.symbols, ...a.excludedForData, ...s.excludedSymbols, s.benchmarkSymbol], run.allocation)
+  const bySymbol = new Map(run.allocation.map((x) => [x.symbol, x]))
+  const excluded = new Set(a.excludedForData)
+  const stocks = [...new Set([...run.symbols, ...a.excludedForData])].map((symbol) => ({
+    symbol, name: nameOf(symbol), sector: bySymbol.get(symbol)?.sector ?? null, currency: bySymbol.get(symbol)?.currency ?? null,
+    used: !excluded.has(symbol),
+  }))
+  const percent = (v: number | null) => (v === null ? 'none' : pct(v))
+  return (
+    <div className="space-y-6">
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-lg font-semibold">{objectiveLabels[run.objective]}</h2>
+          <Badge variant="secondary">Saved</Badge>
+          {!ok && <Badge variant="destructive">{run.status}</Badge>}
+          {run.usesSimulatedData && <DataBadge kind="simulated" />}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <Badge variant="outline">In {run.currency}{run.fxSource ? ' · FX converted' : ''}</Badge>
+            <span className="text-xs text-muted-foreground tabular">{dateTime(run.createdAtUtc)}</span>
+            <Button size="sm" variant="outline" render={<Link to={portfolioPath(run.portfolioId, 'optimize/trace')} />}>Back to Trace</Button>
+          </div>
+        </div>
+        <Notice level="note" title="Saved record – read only">
+          What was chosen in each step, the result and the backtests saved with it. To optimize again, start a new optimization under Optimizations.
+        </Notice>
+      </div>
+
+      <ResultSection title="Model Selection">
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+          <Def k="Method" v={objectiveLabels[s.objective]} />
+          {s.targetReturn !== null && <Def k="Target expected return" v={pct(s.targetReturn)} />}
+          {s.maxVolatility !== null && <Def k="Volatility limit" v={pct(s.maxVolatility)} />}
+          <Def k="Covariance" v={`${s.covarianceMethod === 'LedoitWolf' ? 'Ledoit–Wolf' : 'Sample'}${s.covarianceMethod === 'LedoitWolf' ? ` (shrinkage ${pct(a.covarianceShrinkage, 1)})` : ''}`} />
+          <Def k="Lookback period" v={lookbacks.find((l) => l.value === s.lookbackDays)?.label ?? `${s.lookbackDays} days`} />
+          <Def k="Risk-free rate" v={pct(s.riskFreeRate)} />
+          <Def k="Estimation window" v={`${date(run.periodStart)} – ${date(run.periodEnd)} (${run.observations} daily returns)`} />
+        </dl>
+      </ResultSection>
+
+      <ResultSection title="Stock Review" collapsible
+        summary={`${stocks.length} stocks${excluded.size ? ` · ${excluded.size} excluded for missing data` : ''}${s.excludedSymbols.length ? ` · ${s.excludedSymbols.length} left out by you` : ''}`}>
+        <SearchableTable
+          label="stocks of this optimization"
+          caption="Stocks reviewed"
+          rows={stocks}
+          rowKey={(r) => r.symbol}
+          initialSort={{ key: 'n', dir: 'asc' }}
+          dense pageSize={25} maxRows={12}
+          placeholder="Search company name, symbol or sector"
+          matches={(r, q) => r.symbol.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || (r.sector ?? '').toLowerCase().includes(q)}
+          columns={[
+            { key: 'n', header: 'Company', sortValue: (r) => r.name, cell: (r) => <div><div className="font-semibold">{r.name}</div>{r.name !== r.symbol && <div className="text-xs text-muted-foreground">{r.symbol}</div>}</div> },
+            { key: 'sec', header: 'Sector', sortValue: (r) => r.sector ?? '', cell: (r) => <span className="text-xs">{r.sector ?? '—'}</span> },
+            { key: 'ccy', header: 'Trades in', sortValue: (r) => r.currency ?? '', cell: (r) => <span className="text-xs">{r.currency ?? '—'}</span> },
+            { key: 'u', header: 'Used', sortValue: (r) => (r.used ? 1 : 0), cell: (r) => (r.used ? <span className="text-xs">Yes</span> : <span className="text-xs text-warn">Excluded – missing or too short price history</span>) },
+          ]}
+        />
+        {s.excludedSymbols.length > 0 && (
+          <p className="text-xs text-muted-foreground">Left out by you in Stock Review: {s.excludedSymbols.map(nameOf).join(', ')}.</p>
+        )}
+      </ResultSection>
+
+      <ResultSection title="Mandate">
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+          <Def k="Benchmark" v={nameOf(s.benchmarkSymbol)} />
+          <Def k="Transaction cost · minimum fee" v={`${num(s.transactionCostBps, 0)} bps · ${money(s.minimumFee, run.currency)}`} />
+          <Def k="Rebalancing" v={`${s.rebalanceFrequency}${s.rebalanceDriftThreshold > 0 ? ` · drift threshold ${pct(s.rebalanceDriftThreshold, 1)}` : ''}`} />
+          <Def k="Weight per asset" v={`min ${pct(s.minWeight, 0)} · max ${pct(s.maxWeight, 0)}`} />
+          <Def k="Max number of holdings" v={s.maxHoldings ?? 'no limit'} />
+          <Def k="Min position size" v={percent(s.minPositionWeight)} />
+          <Def k="Cash reserve" v={pct(s.cashReserve, 1)} />
+          <Def k="Max turnover" v={percent(s.maxTurnover)} />
+          <Def k="Fractional shares" v={s.allowFractionalShares ? 'Allowed' : 'Whole shares only'} />
+          <Def k="Sector ranges" v={rangeText(s.sectorLimits, s.sectorMinimums)} />
+          <Def k="Market ranges" v={rangeText(s.countryLimits, s.countryMinimums, (k) => countryNames[k] ?? k)} />
+          <Def k="Currency ranges" v={rangeText(s.currencyLimits, s.currencyMinimums)} />
+          <Def k="Label ranges" v={rangeText(s.labelLimits, s.labelMinimums)} />
+        </dl>
+      </ResultSection>
+
+      <RunResults run={run} readOnly />
+
+      {ok && (
+        <ResultSection title="Backtesting">
+          <BacktestStep portfolioId={run.portfolioId} strategy={`Mathematical:${run.id}`} readOnly />
+        </ResultSection>
+      )}
     </div>
   )
 }
@@ -1130,28 +1238,19 @@ function RunHeader({ run }: { run: OptimizationRun }) {
   )
 }
 
-/** Trade (D-76, D-77): turn this run into a trade proposal (simulated; nothing is booked until it is confirmed). */
-function RunTrade({ run }: { run: OptimizationRun }) {
+/** Trade (D-84): choose a saved Math Optimization, then create its trade proposal (simulated; nothing is booked until confirmed). */
+function MathTrade({ runs, preselect }: { runs: OptimizationRunSummary[]; preselect?: string }) {
+  const { portfolio } = usePortfolioContext()
   const createProposal = useCreateProposal()
-  // The proposal is tied to the run it was created for; another run hides it without an effect.
-  const [created, setCreated] = useState<{ runId: string; proposal: TradeProposal } | null>(null)
-  const proposal = created?.runId === run.id ? created.proposal : null
-  async function makeProposal() {
-    try {
-      setCreated({ runId: run.id, proposal: await createProposal.mutateAsync(run.id) })
-    } catch (e) {
-      toast.error('Could not create trade proposal', { description: errorMessage(e) })
-    }
-  }
-  if (run.status !== 'Succeeded') return <Navigate to={portfolioPath(run.portfolioId, `optimize/${run.id}`)} replace />
+  // The user's choice, else the run the link came from.
+  const [choice, setChoice] = useState<string | null>(null)
   return (
-    <div className="space-y-4">
-      <RunHeader run={run} />
-      {/* Trade (D-77): the trade proposal only – backtest and comparison are their own steps now. */}
-      <TradeProposalCard proposal={proposal} currency={run.currency} pending={createProposal.isPending} onCreate={makeProposal}
-          description="Translate the target weights into whole-share orders at the latest stored prices, after costs." />
-
-    </div>
+    <TradeForOptimization
+      items={runs.map((r) => ({ id: r.id, label: `${objectiveLabels[r.objective]} · ${dateTime(r.createdAtUtc)}` }))}
+      value={choice ?? preselect ?? null} onChange={setChoice}
+      currency={portfolio?.baseCurrency ?? 'USD'}
+      description="Translate the optimization's target weights into whole-share orders at the latest stored prices, after costs. Nothing is executed until you confirm."
+      onCreate={(id) => createProposal.mutateAsync(id)} />
   )
 }
 

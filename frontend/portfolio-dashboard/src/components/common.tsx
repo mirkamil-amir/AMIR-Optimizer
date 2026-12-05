@@ -303,6 +303,11 @@ export function ResultSection({ title, hint, collapsible = false, defaultOpen = 
   )
 }
 
+/** Its children under a section heading when `on`, else as they are (the Result block of a saved record in Trace, D-81). */
+export function SectionIf({ on, title, children }: { on: boolean; title: string; children: ReactNode }) {
+  return on ? <ResultSection title={title}>{children}</ResultSection> : <>{children}</>
+}
+
 export function SectionTitle({ children, hint, right }: { children: ReactNode; hint?: ReactNode; right?: ReactNode }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-2">

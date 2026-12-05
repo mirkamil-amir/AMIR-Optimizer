@@ -34,7 +34,9 @@ export function GroupedBarChart({
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: 0 }} barGap={2} barCategoryGap="22%">
             <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
-            <XAxis dataKey="category" {...axisProps} interval={0} tick={{ ...axisProps.tick, fontSize: 10 }} />
+            {/* Company names (D-81) are long: shortened on the axis, whole in the tooltip and the table. */}
+            <XAxis dataKey="category" {...axisProps} interval={0} tick={{ ...axisProps.tick, fontSize: 10 }}
+              tickFormatter={(v: string) => (categories.length > 6 && v.length > 12 ? `${v.slice(0, 11)}…` : v)} />
             <YAxis {...axisProps} tickFormatter={format} width={56} />
             {zeroLine && <ReferenceLine y={0} stroke="var(--chart-baseline)" />}
             <Tooltip
