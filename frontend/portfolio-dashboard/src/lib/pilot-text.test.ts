@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { inline, pilotBlocks, prettyToolResult } from './pilot-text'
+import { appPaths, inline, pilotBlocks, prettyToolResult } from './pilot-text'
 
 describe('pilot text', () => {
   it('splits paragraphs, bullet and numbered lists and headings', () => {
@@ -15,6 +15,29 @@ describe('pilot text', () => {
       { text: 'Apple (', bold: false }, { text: 'AAPL', bold: true }, { text: ') rose', bold: false },
     ])
     expect(inline('2 ** 3')).toEqual([{ text: '2 ** 3', bold: false }])
+  })
+
+  it('links pages of the app only, never other sites', () => {
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    const path = `/portfolios/${id}/optimize/${id}`
+    expect(inline(`Open the [**result**](${path}) to save it.`)).toEqual([
+      { text: 'Open the ', bold: false }, { text: 'result', bold: false, href: path }, { text: ' to save it.', bold: false },
+    ])
+    expect(inline(`Draft: ${path}.`)).toEqual([
+      { text: 'Draft: ', bold: false }, { text: 'Open in Matrix', bold: false, href: path }, { text: '.', bold: false },
+    ])
+    // A bold path (as a real model wrote it) becomes a link without stray markers.
+    expect(inline(`Open it here: **${path}**`)).toEqual([
+      { text: 'Open it here: ', bold: false }, { text: 'Open in Matrix', bold: false, href: path },
+    ])
+    // Only paths that occur in a tool result are linked; a garbled id (seen in a live answer) stays text.
+    const known = appPaths([JSON.stringify({ openInApp: path }), null])
+    const garbled = `/portfolios/${id.slice(0, 19)}8fc1-d48bee6d4c9b/optimize/${id}`
+    expect(inline(`[Open it](${path})`, known)).toEqual([{ text: 'Open it', bold: false, href: path }])
+    expect(inline(`[Open it](${garbled})`, known)).toEqual([{ text: 'Open it', bold: false, unverified: true }])
+    expect(pilotBlocks(`- ${garbled}`, known)[0]).toMatchObject({ kind: 'list', items: [[{ text: 'Open in Matrix', unverified: true }]] })
+    for (const outside of ['[click](https://evil.example/portfolios/x)', '[x](//evil.example)', 'https://evil.example' + path, '[x](javascript:alert(1))'])
+      expect(inline(outside).some((p) => p.href)).toBe(false)
   })
 
   it('treats a whole bold line as a heading', () => {

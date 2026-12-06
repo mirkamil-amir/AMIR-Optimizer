@@ -1,5 +1,22 @@
 # Implementation status
 
+## 2026-12-06 (3): Matrix Pilot runs optimizations, ML and backtests (AMIR-74, D-88)
+
+* Seven analysis tools (`Application/Pilot/PilotAnalysisTools.cs`): check and run a Math Optimization (from a portfolio's
+  settings or an earlier run, with the changes named), run and read an ML Optimization, backtest a draft, read a backtest,
+  compare 2–6 backtests. Everything is an unsaved draft (D-80) – nothing is stored, the portfolio's settings never change;
+  results carry an `openInApp` path shown as an "Open in Matrix" link so the owner can open and save them.
+* Tools are `Read` or `Analyze` (`PilotToolKind`; status reports `kind` instead of `readOnly`). Background work is awaited
+  within the answer's budget; allocations list the 40 largest positions; results state in-sample, out-of-sample with
+  baselines, or hypothetical walk-forward. Domain and forbidden errors now reach the model as messages.
+* Tests: `PilotChatTests` (11), `StrategyComparisonTests.Pilot_RunsAnMlOptimization_AndBacktestsIt_AsUnsavedDrafts`,
+  `pilot-text.test.ts` (links only to app paths that occur in a tool result).
+* Live (2026-12-06, development stack, `gpt-5.4-mini`, drafts only): "minimum-variance optimization + three-year backtest"
+  (4 tool calls, 10 s) and "ML Optimization vs Math, backtest both, compare" (7 tool calls, 15 s); every figure matched its
+  tool result and the caveats (in-sample, partly in-sample ML walk-forward, survivorship bias) were stated. Found and fixed:
+  the model chose 0 bps costs unasked (now the portfolio's cost by default) and garbled one portfolio id in a link
+  (the panel now links only paths that occur in a tool result; checked in the browser).
+
 ## 2026-12-06 (2): Matrix Pilot chat with read-only tools (AMIR-73, D-88)
 
 * Header button "Pilot" (administrators) opens a docked chat panel that stays open across pages (`components/pilot-panel.tsx`):

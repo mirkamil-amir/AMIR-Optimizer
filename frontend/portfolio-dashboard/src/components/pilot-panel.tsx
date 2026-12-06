@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Notice } from '@/components/common'
@@ -6,7 +7,7 @@ import { WorkingPanel } from '@/components/matrix-loader'
 import { useAuth } from '@/lib/auth'
 import { errorMessage } from '@/lib/api'
 import { relativeTime } from '@/lib/format'
-import { pilotBlocks, prettyToolResult, type Inline } from '@/lib/pilot-text'
+import { appPaths, pilotBlocks, prettyToolResult, type Inline } from '@/lib/pilot-text'
 import {
   useDeletePilotConversation, usePilotConversation, usePilotConversations, usePilotStatus, useSendPilotMessage,
 } from '@/lib/queries'
@@ -78,6 +79,7 @@ const EXAMPLES = [
   'Find large European technology stocks with stored prices',
   'How did Apple’s price develop over the last year?',
   'What are the latest news about my watchlist?',
+  'Run a minimum-variance optimization of my first portfolio and backtest it over three years',
 ]
 
 export function PilotPanel() {
@@ -103,7 +105,7 @@ export function PilotPanel() {
           <h2 className="heading-display text-lg">Matrix Pilot</h2>
           <p className="text-xs text-muted-foreground">
             {!s ? 'Checking the model…' : s.isTestScript ? 'Test script – not an AI' : s.available ? `AI copilot · ${s.model}` : 'Not configured'}
-            {' · reads only, never trades'}
+            {' · saves nothing, never trades'}
           </p>
         </div>
         <Button size="sm" variant="ghost" onClick={() => { setConversationId(null); setShowChats(false) }}>New chat</Button>
@@ -175,10 +177,11 @@ function Chat({ available, reason }: { available: boolean; reason: string | null
         {!available && reason && <Notice level="warning" title="Pilot is not available">{reason}</Notice>}
         {!conversationId && !pending && (
           <div className="space-y-3 text-sm">
-            <p>Ask about your portfolios, saved optimizations, stocks, ETFs, indexes, prices and news. Pilot looks the figures up in Matrix and
+            <p>Ask about your portfolios, saved optimizations, stocks, ETFs, indexes, prices and news, or let Pilot run, backtest and compare
+              optimizations. Pilot looks the figures up in Matrix and
               shows which tools it used.</p>
             <p className="text-xs text-muted-foreground">Answers are written by an AI and can be wrong – check the figures in the app. Not investment advice.
-              Pilot cannot run optimizations, create portfolios or trade yet.</p>
+              What Pilot runs is an unsaved draft: open it from the answer to save it. Pilot cannot save, create portfolios or trade yet.</p>
             <div className="flex flex-col items-start gap-1.5">
               {EXAMPLES.map((q) => (
                 <Button key={q} size="sm" variant="outline" className="h-auto whitespace-normal py-1.5 text-left" disabled={!available || send.isPending}
@@ -208,6 +211,8 @@ function Chat({ available, reason }: { available: boolean; reason: string | null
 
 function Messages({ messages }: { messages: PilotMessage[] }) {
   const results = new Map(messages.filter((m) => m.role === 'tool').map((m) => [m.toolCallId, m]))
+  // Links only to results Pilot really got: a path the model wrote differently stays text.
+  const known = appPaths(messages.filter((m) => m.role === 'tool' && !m.failed).map((m) => m.content))
   return (
     <>
       {messages.map((m) => {
@@ -218,7 +223,7 @@ function Messages({ messages }: { messages: PilotMessage[] }) {
           <div key={m.id} className="space-y-1.5">
             {m.content && (
               <div className="rounded-lg border bg-card px-3 py-2 text-sm">
-                <PilotText text={m.content} />
+                <PilotText text={m.content} known={known} />
                 <p className="mt-1.5 text-[11px] text-muted-foreground">
                   {m.model?.startsWith('Mock/') ? 'Test script – not an AI' : `AI-written${m.model ? ` · ${m.model.split('/').pop()}` : ''} – check the figures`}
                 </p>
@@ -263,14 +268,30 @@ function UserBubble({ text }: { text: string }) {
 }
 
 function Line({ parts }: { parts: Inline[] }) {
-  return <>{parts.map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>
+  return (
+    <>
+      {parts.map((p, i) =>
+        p.href ? (
+          <Link key={i} to={p.href} className="font-medium text-primary underline underline-offset-2">{p.text}</Link>
+        ) : p.unverified ? (
+          <span key={i}>
+            {p.text} <span className="text-xs text-muted-foreground">(link left out: it does not match a result Pilot got)</span>
+          </span>
+        ) : p.bold ? (
+          <strong key={i}>{p.text}</strong>
+        ) : (
+          <span key={i}>{p.text}</span>
+        ),
+      )}
+    </>
+  )
 }
 
 /** Pilot's text as React elements (never HTML). */
-export function PilotText({ text }: { text: string }) {
+export function PilotText({ text, known }: { text: string; known?: Set<string> }) {
   return (
     <div className="space-y-2">
-      {pilotBlocks(text).map((b, i) => {
+      {pilotBlocks(text, known).map((b, i) => {
         if (b.kind === 'heading') return <p key={i} className="font-semibold"><Line parts={b.text} /></p>
         if (b.kind === 'list') {
           const List = b.ordered ? 'ol' : 'ul'

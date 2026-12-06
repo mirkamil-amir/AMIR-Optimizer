@@ -1,6 +1,7 @@
 using System.Text.Json;
 using PortfolioOptimizer.Application.Abstractions;
 using PortfolioOptimizer.Application.Analytics;
+using PortfolioOptimizer.Application.Backtesting;
 using PortfolioOptimizer.Application.Common;
 using PortfolioOptimizer.Application.MachineLearning;
 using PortfolioOptimizer.Application.MarketData;
@@ -12,23 +13,27 @@ using PortfolioOptimizer.Domain;
 
 namespace PortfolioOptimizer.Application.Pilot;
 
+/// <summary>Read: looks data up. Analyze: computes an unsaved draft (optimization, backtest) – nothing is stored until the owner saves it (D-80).</summary>
+public enum PilotToolKind { Read, Analyze }
+
 /// <summary>
 /// One tool of Matrix Pilot: its name for the model, a plain label for the chat ("Read your portfolios"), what it does,
-/// a JSON schema of its arguments, and whether it only reads. Tools call the platform's own services as the signed-in
+/// a JSON schema of its arguments, and its kind. Tools call the platform's own services as the signed-in
 /// user – the same owner scoping and validation as the app – and never compute figures themselves.
 /// </summary>
-public sealed record PilotTool(string Name, string Label, string Description, JsonElement Parameters, bool ReadOnly,
+public sealed record PilotTool(string Name, string Label, string Description, JsonElement Parameters, PilotToolKind Kind,
     Func<JsonElement, CancellationToken, Task<object>> Run)
 {
     public ChatToolDefinition Definition => new(Name, Description, Parameters);
 }
 
 /// <summary>
-/// The tools of Matrix Pilot (D-88). Phase AMIR-73: read only – portfolios and their holdings, saved optimizations, the
-/// catalogue (stocks, ETFs, indexes, markets, benchmarks), prices, the watchlist and news. No tool takes a user id;
-/// another user's portfolio or optimization id answers "not found" like the API.
+/// The tools of Matrix Pilot (D-88). Read (AMIR-73): portfolios and their holdings, saved optimizations, the catalogue
+/// (stocks, ETFs, indexes, markets, benchmarks), prices, the watchlist and news. Analyze (AMIR-74, PilotAnalysisTools.cs):
+/// check and run Math Optimizations, run ML Optimizations, backtest and compare them – always as unsaved drafts. No tool
+/// takes a user id; another user's portfolio or optimization id answers "not found" like the API.
 /// </summary>
-public sealed class PilotToolbox(
+public sealed partial class PilotToolbox(
     PortfolioService portfolios,
     PortfolioAnalyticsService analytics,
     StockDiscoveryService stocks,
@@ -37,8 +42,16 @@ public sealed class PilotToolbox(
     MlExperimentService experiments,
     WatchlistService watchlist,
     NewsService news,
+    BacktestService backtests,
     TimeProvider clock)
 {
+    // The services, for the analysis tools in PilotAnalysisTools.cs (primary-constructor parameters are only in scope here).
+    private readonly PortfolioService _portfolios = portfolios;
+    private readonly OptimizationService _optimizations = optimizations;
+    private readonly MlExperimentService _experiments = experiments;
+    private readonly BacktestService _backtests = backtests;
+    private readonly TimeProvider _clock = clock;
+
     private static readonly string[] Ranges = ["1M", "3M", "6M", "1Y", "5Y"];
 
     public IReadOnlyList<PilotTool> Tools => _tools ??= Build();
@@ -46,18 +59,20 @@ public sealed class PilotToolbox(
 
     public PilotTool? Find(string name) => Tools.FirstOrDefault(t => t.Name == name);
 
-    private List<PilotTool> Build() =>
+    private List<PilotTool> Build() => [.. ReadTools(), .. AnalysisTools()];
+
+    private List<PilotTool> ReadTools() =>
     [
         new("list_portfolios", "Read your portfolios",
             "Lists the user's portfolios with id, name, base currency, status, value, cash, number of holdings and profit or loss. Call it first when the user refers to a portfolio by name.",
-            Schema(new { type = "object", properties = new { }, additionalProperties = false }), true, ListPortfoliosAsync),
+            Schema(new { type = "object", properties = new { }, additionalProperties = false }), PilotToolKind.Read, ListPortfoliosAsync),
         new("get_portfolio", "Read a portfolio",
             "One portfolio: its settings (benchmark, limits, universe size), valuation summary and every holding with quantity, weight, value, unrealized return and price date.",
             Schema(new
             {
                 type = "object", required = new[] { "portfolioId" }, additionalProperties = false,
                 properties = new { portfolioId = new { type = "string", description = "Portfolio id from list_portfolios." } },
-            }), true, GetPortfolioAsync),
+            }), PilotToolKind.Read, GetPortfolioAsync),
         new("search_instruments", "Search the catalogue",
             "Searches the catalogue of stocks, ETFs and indexes by name or ticker and/or filters by market (country code such as US, DE), index code and sector. Returns at most 25 matches with latest stored price and price coverage.",
             Schema(new
@@ -72,7 +87,7 @@ public sealed class PilotToolbox(
                     kind = new { type = "string", @enum = new[] { "stock", "etf", "index" }, description = "Only this kind of instrument." },
                     limit = new { type = "integer", minimum = 1, maximum = 25 },
                 },
-            }), true, SearchAsync),
+            }), PilotToolKind.Read, SearchAsync),
         new("get_instrument", "Read an instrument and its prices",
             "One stock, ETF or index by its exact symbol: metadata, latest stored price with date and kind, and the price change over a range with a few points of its history.",
             Schema(new
@@ -83,30 +98,30 @@ public sealed class PilotToolbox(
                     symbol = new { type = "string", description = "Exact symbol incl. venue suffix, e.g. AAPL, SAP.DE, ^GDAXI." },
                     range = new { type = "string", @enum = Ranges, description = "History range, default 1Y." },
                 },
-            }), true, GetInstrumentAsync),
+            }), PilotToolKind.Read, GetInstrumentAsync),
         new("list_markets", "Read the markets",
             "The markets (country codes) of the catalogue with their indexes and number of instruments.",
-            Schema(new { type = "object", properties = new { }, additionalProperties = false }), true, async (_, c) => await stocks.GetMarketsAsync(c)),
+            Schema(new { type = "object", properties = new { }, additionalProperties = false }), PilotToolKind.Read, async (_, c) => await stocks.GetMarketsAsync(c)),
         new("list_benchmarks", "Read the benchmarks",
             "Indexes and ETFs that can serve as a portfolio's benchmark, with what they track and whether prices are stored.",
-            Schema(new { type = "object", properties = new { }, additionalProperties = false }), true, ListBenchmarksAsync),
+            Schema(new { type = "object", properties = new { }, additionalProperties = false }), PilotToolKind.Read, ListBenchmarksAsync),
         new("list_optimizations", "Read saved optimizations",
             "The saved Math Optimizations (Solver) and ML Optimizations (Pattern) of one portfolio, newest first, with their headline figures.",
             Schema(new
             {
                 type = "object", required = new[] { "portfolioId" }, additionalProperties = false,
                 properties = new { portfolioId = new { type = "string", description = "Portfolio id from list_portfolios." } },
-            }), true, ListOptimizationsAsync),
+            }), PilotToolKind.Read, ListOptimizationsAsync),
         new("get_optimization", "Read a Math Optimization",
             "One saved Math Optimization by id: objective, period, settings, expected return, volatility and Sharpe ratio (in-sample estimates) and its allocation.",
             Schema(new
             {
                 type = "object", required = new[] { "optimizationId" }, additionalProperties = false,
                 properties = new { optimizationId = new { type = "string", description = "Id from list_optimizations (kind 'math')." } },
-            }), true, GetOptimizationAsync),
+            }), PilotToolKind.Read, GetOptimizationAsync),
         new("get_watchlist", "Read your watchlist",
             "The user's watchlist: each instrument with its latest stored price and the change over one month.",
-            Schema(new { type = "object", properties = new { }, additionalProperties = false }), true, GetWatchlistAsync),
+            Schema(new { type = "object", properties = new { }, additionalProperties = false }), PilotToolKind.Read, GetWatchlistAsync),
         new("get_news", "Read the news",
             "Recent financial news stored by Matrix: headline, publisher, date, the provider's short summary and link. Optionally for one symbol or matching a text. News is information, not a prediction.",
             Schema(new
@@ -119,14 +134,14 @@ public sealed class PilotToolbox(
                     days = new { type = "integer", minimum = 1, maximum = 90, description = "How many days back, default 14." },
                     limit = new { type = "integer", minimum = 1, maximum = 20 },
                 },
-            }), true, GetNewsAsync),
+            }), PilotToolKind.Read, GetNewsAsync),
     ];
 
     // ------------------------------------------------------------------ tools
 
     private async Task<object> ListPortfoliosAsync(JsonElement _, CancellationToken ct)
     {
-        var list = await portfolios.ListAsync(ct);
+        var list = await _portfolios.ListAsync(ct);
         return list.Select(p => new
         {
             p.Id, p.Name, p.BaseCurrency, p.Status, p.TotalValue, p.MarketValue, cash = p.CashBalance, p.Holdings, p.NetContributions,
@@ -138,7 +153,7 @@ public sealed class PilotToolbox(
     private async Task<object> GetPortfolioAsync(JsonElement args, CancellationToken ct)
     {
         var id = RequireGuid(args, "portfolioId");
-        var p = await portfolios.GetAsync(id, ct);
+        var p = await _portfolios.GetAsync(id, ct);
         var h = await analytics.GetHoldingsAsync(id, ct);
         var s = p.Settings;
         return new
@@ -217,9 +232,9 @@ public sealed class PilotToolbox(
     private async Task<object> ListOptimizationsAsync(JsonElement args, CancellationToken ct)
     {
         var id = RequireGuid(args, "portfolioId");
-        await portfolios.GetAsync(id, ct); // owner check first: another user's id → not found
-        var math = await optimizations.ListAsync(id, 1, 20, ct);
-        var ml = await experiments.ListAsync(1, 20, ct, portfolioId: id);
+        await _portfolios.GetAsync(id, ct); // owner check first: another user's id → not found
+        var math = await _optimizations.ListAsync(id, 1, 20, ct);
+        var ml = await _experiments.ListAsync(1, 20, ct, portfolioId: id);
         return new
         {
             note = "Expected return, volatility and Sharpe ratio of a Math Optimization are in-sample estimates from past prices, not forecasts. ML test figures are out-of-sample.",
@@ -238,7 +253,7 @@ public sealed class PilotToolbox(
 
     private async Task<object> GetOptimizationAsync(JsonElement args, CancellationToken ct)
     {
-        var r = await optimizations.GetAsync(RequireGuid(args, "optimizationId"), ct);
+        var r = await _optimizations.GetAsync(RequireGuid(args, "optimizationId"), ct);
         return new
         {
             r.Id, r.PortfolioId, r.CreatedAtUtc, r.Objective, r.Status, r.Message, r.IsSaved, r.Currency, r.PeriodStart, r.PeriodEnd, r.Observations,
@@ -264,7 +279,7 @@ public sealed class PilotToolbox(
     {
         var days = Math.Clamp(Int(args, "days") ?? 14, 1, 90);
         var limit = Math.Clamp(Int(args, "limit") ?? 10, 1, 20);
-        var from = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).AddDays(-days);
+        var from = DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime).AddDays(-days);
         var feed = await news.GetFeedAsync(new NewsQuery(Symbol: Str(args, "symbol"), Search: Str(args, "query"), From: from, PageSize: limit), ct);
         return new
         {
