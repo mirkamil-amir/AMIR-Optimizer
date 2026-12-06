@@ -42,12 +42,13 @@ public sealed class StocksController(StockDiscoveryService stocks, MarketDataSer
     /// <param name="ct">Cancellation token.</param>
     /// <param name="page">1-based page.</param>
     /// <param name="pageSize">Rows per page (max 200).</param>
+    /// <param name="includeIndexes">Also return indexes (the watchlist search; AMIR-71). Without it indexes are left out.</param>
     [HttpGet("stocks")]
     public Task<PagedResult<StockListItemDto>> Search([FromQuery] string? country, [FromQuery] string? index, [FromQuery] string[]? sector,
         [FromQuery] string? search, [FromQuery] bool? tracked, [FromQuery] bool? withPrices, [FromQuery] string? symbols, [FromQuery] string? sort,
-        CancellationToken ct, [FromQuery] int page = 1, [FromQuery] int pageSize = 50, [FromQuery] string[]? label = null) =>
+        CancellationToken ct, [FromQuery] int page = 1, [FromQuery] int pageSize = 50, [FromQuery] string[]? label = null, [FromQuery] bool includeIndexes = false) =>
         stocks.SearchAsync(new StockQuery(country, index, sector, search, tracked, withPrices, sort, page, pageSize,
-            symbols?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), label), ct);
+            symbols?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), label, includeIndexes), ct);
 
     /// <summary>
     /// Counts of the filter panel for the same filters as <c>GET /stocks</c>, cross-filtered: each group (markets and

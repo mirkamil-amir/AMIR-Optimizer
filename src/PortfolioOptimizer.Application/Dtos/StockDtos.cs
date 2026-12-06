@@ -139,7 +139,9 @@ public sealed record StockListItemDto(
     DateOnly? LastDate,
     StockQuoteDto Quote,
     // The stock's labels (AMIR-65: Value, Large cap, Defensive, …) in dimension order; empty for ETFs, indices and before the first computation.
-    IReadOnlyList<string>? Labels = null);
+    IReadOnlyList<string>? Labels = null,
+    // What an ETF or index tracks ("S&P 500 Communication Services sector"; D-86); null for stocks and when not stated.
+    string? Tracks = null);
 
 /// <summary>Stock metadata; the company description has its own endpoint (<c>/stocks/{symbol}/profile</c>).</summary>
 public sealed record StockDetailDto(

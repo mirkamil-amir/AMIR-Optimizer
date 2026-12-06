@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
+import { useStockLink } from '@/lib/stock-link'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -60,6 +61,7 @@ export function MarketDataPage() {
   const indexes = useMemo(() => (data?.coverage ?? []).filter((c) => c.assetType === 'Index'), [data])
   // What each ETF or index tracks (D-86).
   const benchmarks = useBenchmarks()
+  const stockLink = useStockLink()
   const benchmarkOf = useMemo(() => new Map((benchmarks.data ?? []).map((b) => [b.symbol, b])), [benchmarks.data])
   const rowsOf = (path: string) => path === 'etfs' ? etfs : path === 'indexes' ? indexes : stocks
   const currencies = data?.currencies ?? []
@@ -72,7 +74,8 @@ export function MarketDataPage() {
     key: 'symbol', header: 'Name', sortValue: (c) => (c.name ?? c.symbol).toLowerCase(),
     cell: (c) => (
       <div className="min-w-40">
-        <div className="font-medium">{c.name ?? c.symbol}</div>
+        {/* The name opens the instrument's page with its price history (AMIR-71); "Back to Atlas" returns to this tab. */}
+        <Link {...stockLink(c.symbol)} className="block w-fit font-medium hover:underline" aria-label={c.name ? `${c.name} (${c.symbol})` : c.symbol}>{c.name ?? c.symbol}</Link>
         <div className="text-xs text-muted-foreground">{c.symbol}</div>
       </div>
     ),

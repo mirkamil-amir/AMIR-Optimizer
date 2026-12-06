@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { ErrorState, LoadingBlock, PageHeader } from '@/components/common'
@@ -18,10 +18,13 @@ import { countryOfSymbol } from '@/lib/markets'
 import { useMapSignal } from '@/lib/world-map'
 import { useChartHeight } from '@/lib/use-chart-height'
 import { useStockLink } from '@/lib/stock-link'
+import { isCompany, isInvestable, kindName } from '@/lib/instrument-kind'
+import type { NavOriginState } from '@/lib/navigation'
 
 /**
- * Security page (opened from Radar): latest price with provenance, one card with price history, accounting and analyst
- * data on tabs (AMIR-59, as in the stock-detail panel), company overview and company news.
+ * Security page (opened from Radar or Atlas) of a stock, an ETF or an index: latest price with provenance, one card with price history, accounting and analyst
+ * data on tabs (AMIR-59, as in the stock-detail panel), company overview and company news – ETFs and indexes show what they
+ * track and their price history only, and an index cannot be selected (AMIR-71).
  */
 export function StockPage() {
   const { symbol = '' } = useParams()
@@ -32,41 +35,59 @@ export function StockPage() {
   const [dataTab, setDataTab] = useState<StockDataTab>('price')
   const chartHeight = useChartHeight()
   const s = detail.data?.stock
+  // Opened from Atlas, the page leads back there (AMIR-71); otherwise to Radar as before.
+  const navFrom = (useLocation().state as NavOriginState | null)?.navFrom
   const signal = useMapSignal()
   useEffect(() => { if (symbol) signal(countryOfSymbol(symbol), 'blink') }, [symbol, signal])
 
   if (detail.error) return <ErrorState error={detail.error} onRetry={() => detail.refetch()} />
   if (!s || !detail.data) return <LoadingBlock />
+  // Stocks, ETFs and indexes share this page (AMIR-71): company parts only for stocks, selection never for an index.
+  const company = isCompany(s.assetType)
+  const investable = isInvestable(s.assetType)
+  const fromAtlas = navFrom?.startsWith('/market-data') ?? false
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button variant="ghost" size="sm" render={<Link to="/watchlist" />} className="-ml-2">Back to Radar</Button>
+        {fromAtlas
+          ? <Button variant="ghost" size="sm" render={<Link to={navFrom!} />} className="-ml-2">Back to Atlas</Button>
+          : <Button variant="ghost" size="sm" render={<Link to="/watchlist" />} className="-ml-2">Back to Radar</Button>}
         <WatchlistStepper symbol={s.symbol} />
       </div>
       <PageHeader
-        title={`${s.symbol} · ${s.name ?? ''}`}
-        description={[s.sector ?? 'Unclassified', s.industry, s.exchange, s.currency].filter(Boolean).join(' · ')}
+        title={`${s.name ?? s.symbol} · ${s.symbol}`}
+        description={company
+          ? [s.sector ?? 'Unclassified', s.industry, s.exchange, s.currency].filter(Boolean).join(' · ')
+          : [kindName(s.assetType), s.tracks ? `tracks ${s.tracks}` : null, s.assetType === 'Index' ? null : s.exchange, s.currency].filter(Boolean).join(' · ')}
         actions={
           <>
             <RefreshQuoteButton symbol={s.symbol} size="sm" />
             <WatchToggle symbol={s.symbol} />
-            <Button size="sm" variant={selection.has(s.symbol) ? 'outline' : 'default'}
-              onClick={() => selection.toggle({ symbol: s.symbol, name: s.name, sector: s.sector, currency: s.currency })}>
-              {selection.has(s.symbol) ? 'Remove from selection' : 'Add to selection'}
-            </Button>
+            {investable && (
+              <Button size="sm" variant={selection.has(s.symbol) ? 'outline' : 'default'}
+                onClick={() => selection.toggle({ symbol: s.symbol, name: s.name, sector: s.sector, currency: s.currency })}>
+                {selection.has(s.symbol) ? 'Remove from selection' : 'Add to selection'}
+              </Button>
+            )}
           </>
         }
       />
+      {s.assetType === 'Index' && (
+        <p className="map-surface rounded-lg px-3 py-2 text-sm text-muted-foreground">
+          An index measures a market; its values are index points in {s.currency}, not a price you can pay. It can be watched
+          and used as a benchmark, but not bought or added to a portfolio.
+        </p>
+      )}
 
       <Card className="py-4">
         <CardContent className="flex flex-wrap items-end justify-between gap-4 px-4">
           <div>
-            <div className="text-3xl font-semibold tabular">{s.quote.price !== null ? money(s.quote.price, s.quote.currency) : 'No price available'}</div>
+            <div className="text-3xl font-semibold tabular">{s.quote.price === null ? 'No price available' : investable ? money(s.quote.price, s.quote.currency) : `${num(s.quote.price, 2)} points`}</div>
             {s.quote.changePercent !== null && (
               <div className="text-sm">
                 <ChangeText value={s.quote.changePercent} /> <span className="text-muted-foreground">vs previous close
-                  {s.quote.previousClose !== null && ` ${money(s.quote.previousClose, s.quote.currency)}`}
+                  {s.quote.previousClose !== null && ` ${investable ? money(s.quote.previousClose, s.quote.currency) : num(s.quote.previousClose, 2)}`}
                   {s.quote.previousCloseDate && ` (${date(s.quote.previousCloseDate)})`}</span>
               </div>
             )}
@@ -76,20 +97,26 @@ export function StockPage() {
             <Item label="Price applies to" value={s.quote.asOfUtc ? dateTime(s.quote.asOfUtc) : date(s.quote.priceDate)} />
             <Item label="Retrieved" value={s.quote.retrievedAtUtc ? dateTime(s.quote.retrievedAtUtc) : '—'} />
             <Item label="Currency" value={s.currency} />
-            <Item label="Listing (MIC)" value={[s.exchange, detail.data.mic].filter(Boolean).join(' · ') || '—'} />
-            <Item label="ISIN" value={detail.data.isin ?? 'Not provided by the source'} />
+            {investable && <Item label="Listing (MIC)" value={[s.exchange, detail.data.mic].filter(Boolean).join(' · ') || '—'} />}
+            {investable && <Item label="ISIN" value={detail.data.isin ?? 'Not provided by the source'} />}
+            {!company && <Item label="Tracks" value={s.tracks ?? 'Not stated'} />}
             <Item label="Stored history" value={s.observations > 0 ? `${num(s.observations, 0)} days from ${date(s.firstDate)}` : 'None yet'} />
           </dl>
-          <ValuationFacts symbol={s.symbol} className="basis-full" />
+          {company && <ValuationFacts symbol={s.symbol} className="basis-full" />}
         </CardContent>
       </Card>
 
-      <StockDataCard symbol={s.symbol} tab={dataTab} onTabChange={setDataTab}
-        priceHistory={<PriceHistoryCard symbol={s.symbol} range={range} onRangeChange={setRange} height={chartHeight} bare />} />
+      {/* ETFs and indexes have no company accounts, analyst data, description or stock labels: their price history alone. */}
+      {company ? (
+        <StockDataCard symbol={s.symbol} tab={dataTab} onTabChange={setDataTab}
+          priceHistory={<PriceHistoryCard symbol={s.symbol} range={range} onRangeChange={setRange} height={chartHeight} bare />} />
+      ) : (
+        <PriceHistoryCard symbol={s.symbol} range={range} onRangeChange={setRange} height={chartHeight} />
+      )}
 
-      <StockLabelsCard symbol={s.symbol} />
+      {company && <StockLabelsCard symbol={s.symbol} />}
 
-      <CompanyOverview symbol={s.symbol} />
+      {company && <CompanyOverview symbol={s.symbol} />}
 
       <CompanyNews symbol={s.symbol} />
 

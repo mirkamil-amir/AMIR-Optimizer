@@ -24,7 +24,9 @@ public sealed record StockQuery(
     int Page = 1,
     int PageSize = 50,
     IReadOnlyCollection<string>? Symbols = null,
-    IReadOnlyCollection<string>? Labels = null);
+    IReadOnlyCollection<string>? Labels = null,
+    // Radar's search also finds indexes (AMIR-71); every other list (New portfolio, filters) leaves them out.
+    bool IncludeIndexes = false);
 
 /// <summary>
 /// Read-only stock browser over the shared catalogue: markets → indices → sectors → stocks, search, metadata and the latest
@@ -70,7 +72,7 @@ public sealed class StockDiscoveryService(
         var source = settings.ActiveProvider;
 
         var q = Filter(db.Assets.AsNoTracking(), query);
-        if (query.Symbols is not { Count: > 0 }) q = q.Where(a => a.AssetType != AssetType.Index);
+        if (query.Symbols is not { Count: > 0 } && !query.IncludeIndexes) q = q.Where(a => a.AssetType != AssetType.Index);
         if (query.WithPrices is { } w)
         {
             var withPrices = (await prices.AssetIdsWithPricesAsync(source, ct)).ToList();
@@ -238,7 +240,7 @@ public sealed class StockDiscoveryService(
         var sectors = query.Sectors?.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).ToHashSet(StringComparer.Ordinal) ?? [];
 
         var q = Filter(db.Assets.AsNoTracking(), query with { Country = null, Index = null, Sectors = null, Labels = null });
-        if (query.Symbols is not { Count: > 0 }) q = q.Where(a => a.AssetType != AssetType.Index);
+        if (query.Symbols is not { Count: > 0 } && !query.IncludeIndexes) q = q.Where(a => a.AssetType != AssetType.Index);
         if (query.WithPrices is { } w)
         {
             var withPrices = (await prices.AssetIdsWithPricesAsync((await prices.SettingsAsync(ct)).ActiveProvider, ct)).ToList();
@@ -372,7 +374,8 @@ public sealed class StockDiscoveryService(
             coverage.TryGetValue(a.Id, out var c);
             return new StockListItemDto(a.Id, a.Symbol, a.Name, a.Sector, a.Industry, a.Exchange, a.Country,
                 memberships.TryGetValue(a.Id, out var m) ? m : [], a.Currency, a.AssetType, a.IsEnabled,
-                c?.Count ?? 0, c?.First, c?.Last, quotes[a.Id], labels.TryGetValue(a.Id, out var l) ? l : []);
+                c?.Count ?? 0, c?.First, c?.Last, quotes[a.Id], labels.TryGetValue(a.Id, out var l) ? l : [],
+                a.AssetType == AssetType.Equity ? null : BenchmarkRule.TracksOf(a.Industry));
         }).ToList();
     }
 

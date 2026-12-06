@@ -63,6 +63,33 @@ public sealed class WatchlistTests(WatchlistTests.Shared shared) : IClassFixture
     }
 
     [Fact]
+    public async Task IndexesAndEtfs_CanBeFoundAndWatched_WithWhatTheyTrack()
+    {
+        // Radar's search finds indexes only when it asks for them; every other list (New portfolio) leaves them out.
+        var plain = await (await _user.GetAsync("/api/v1/stocks?search=GDAXI")).ReadAsync<PagedResult<StockListItemDto>>();
+        Assert.DoesNotContain(plain.Items, s => s.AssetType == Domain.AssetType.Index);
+        var withIndexes = await (await _user.GetAsync("/api/v1/stocks?search=GDAXI&includeIndexes=true")).ReadAsync<PagedResult<StockListItemDto>>();
+        var dax = Assert.Single(withIndexes.Items, s => s.Symbol == "^GDAXI");
+        Assert.StartsWith("DAX – ", dax.Tracks);
+
+        // Both can be watched; the rows say what they track, a stock's row does not.
+        (await Add(_user, "^GDAXI")).EnsureStatus(HttpStatusCode.Created);
+        (await Add(_user, "SPY")).EnsureStatus(HttpStatusCode.Created);
+        (await Add(_user, "AAPL")).EnsureStatus(HttpStatusCode.Created);
+        var list = await (await _user.GetAsync("/api/v1/watchlist")).ReadAsync<WatchlistDto>();
+        Assert.Equal(Domain.AssetType.Index, list.Items.Single(i => i.Stock.Symbol == "^GDAXI").Stock.AssetType);
+        Assert.Equal("S&P 500 – 500 large US companies", list.Items.Single(i => i.Stock.Symbol == "SPY").Stock.Tracks);
+        Assert.Null(list.Items.Single(i => i.Stock.Symbol == "AAPL").Stock.Tracks);
+        Assert.Contains("ETFs and indexes", list.Note);
+
+        // The instrument page's details carry it too; another user still sees an empty watchlist.
+        var detail = await (await _user.GetAsync($"/api/v1/stocks/{Uri.EscapeDataString("^GDAXI")}")).ReadAsync<StockDetailDto>();
+        Assert.StartsWith("DAX – ", detail.Stock.Tracks);
+        var (other, _) = await _factory.CreateApprovedUserAsync(_admin);
+        Assert.Empty((await (await other.GetAsync("/api/v1/watchlist")).ReadAsync<WatchlistDto>()).Items);
+    }
+
+    [Fact]
     public async Task Entries_PersistAcrossSignOut_AndAreInvisibleToOtherUsers()
     {
         (await Add(_user, "MSFT")).EnsureStatus(HttpStatusCode.Created);

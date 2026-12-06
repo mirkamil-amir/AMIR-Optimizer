@@ -20,7 +20,7 @@ test('watchlist: add, inspect history and news, persist across sign-in, remove',
 
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Radar' }).click()
   await expect(page.getByText('Your watchlist is empty')).toBeVisible()
-  await page.getByLabel('Search stocks to add').fill('Apple')
+  await page.getByLabel('Search stocks, ETFs and indexes to add').fill('Apple')
   await page.getByRole('listitem').filter({ hasText: 'AAPL' }).getByRole('button', { name: 'Add' }).click()
   await expect(page.getByText('AAPL added to your watchlist')).toBeVisible()
   const row = page.getByRole('link', { name: /\(AAPL\)$/ })
@@ -62,12 +62,41 @@ test('watchlist: add, inspect history and news, persist across sign-in, remove',
   await expect(page.getByText('Your watchlist is empty')).toBeVisible()
 })
 
+test('watchlist and Atlas: an index can be watched and opens its own page, not selectable (AMIR-71)', async ({ page }) => {
+  test.setTimeout(120_000)
+  await newStudent(page)
+
+  // Radar finds the index by its ticker and says what it is.
+  await page.goto('/watchlist')
+  await page.getByLabel('Search stocks, ETFs and indexes to add').fill('GDAXI')
+  const result = page.getByRole('listitem').filter({ hasText: '^GDAXI' })
+  await expect(result.getByText(/^Index · /)).toBeVisible()
+  await result.getByRole('button', { name: 'Add' }).click()
+  await expect(page.getByText('^GDAXI added to your watchlist')).toBeVisible()
+
+  // Its page: what it tracks, the price history, watchable, but never "Add to selection".
+  await page.getByRole('link', { name: /\(\^GDAXI\)$/ }).click()
+  await expect(page).toHaveURL(/\/stocks\/%5EGDAXI$/)
+  await expect(page.getByText(/tracks DAX – /)).toBeVisible()
+  await expect(page.getByText(/An index measures a market/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add to selection' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Back to Radar' })).toBeVisible()
+
+  // From Atlas the name opens the same page and leads back to the tab it came from.
+  await page.goto('/market-data/indexes')
+  await page.getByRole('link', { name: /\(\^GDAXI\)$/ }).click()
+  await expect(page).toHaveURL(/\/stocks\/%5EGDAXI$/)
+  await page.getByRole('link', { name: 'Back to Atlas' }).click()
+  await expect(page).toHaveURL(/\/market-data\/indexes$/)
+})
+
+
 test('watchlist: a row opens the stock; previous/next step through the watchlist', async ({ page }) => {
   test.setTimeout(120_000)
   await newStudent(page)
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Radar' }).click()
   for (const [term, symbol] of [['Apple', 'AAPL'], ['Microsoft', 'MSFT']]) {
-    await page.getByLabel('Search stocks to add').fill(term)
+    await page.getByLabel('Search stocks, ETFs and indexes to add').fill(term)
     await page.getByRole('listitem').filter({ hasText: symbol }).getByRole('button', { name: 'Add' }).click()
     await expect(page.getByText(`${symbol} added to your watchlist`)).toBeVisible()
   }
@@ -106,7 +135,8 @@ test('watchlist: a row opens the stock; previous/next step through the watchlist
 
   await nav.getByRole('link', { name: `Next stock: ${second}` }).click()
   await expect(page).toHaveURL(new RegExp(`/stocks/${second}$`))
-  await expect(page.getByRole('heading', { name: new RegExp(`^${second} ·`) })).toBeVisible()
+  // Name before ticker, as in the stock-detail panel (D-81): "Microsoft · MSFT".
+  await expect(page.getByRole('heading', { name: new RegExp(`· ${second}$`) })).toBeVisible()
   await expect(nav.getByText('2 of 2')).toBeVisible()
   await onlyRadar() // stepping keeps the area
   await expect(page.getByRole('table', { name: new RegExp(`^Income statement of ${second}, fiscal years`) })).toBeVisible({ timeout: 30_000 })

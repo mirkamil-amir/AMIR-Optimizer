@@ -18,6 +18,7 @@ import { RangePager } from '@/components/data-table'
 import { SortableList } from '@/components/sortable-list'
 import { moveItem } from '@/lib/reorder'
 import { indexName, sectorAndIndices } from '@/lib/markets'
+import { kindAndTracks, kindName } from '@/lib/instrument-kind'
 import { fitColumns } from '@/lib/column-fit'
 import { useElementWidth } from '@/lib/use-element-width'
 import { cn } from '@/lib/utils'
@@ -49,7 +50,7 @@ export function WatchlistPage() {
     <div>
       <PageHeader
         title="Watchlist"
-        info="Stocks you follow – latest available price, change over a period, price history and company news. Watching a stock is not a purchase and never changes a portfolio or run."
+        info="Stocks, ETFs and indexes you follow – latest available price, change over a period, price history and news. Watching is not a purchase and never changes a portfolio or run; an index is a measure of a market and cannot be bought."
         actions={
           <>
             <RangePicker value={range} onChange={setRange} ranges={listRanges} label="Change period" />
@@ -65,7 +66,7 @@ export function WatchlistPage() {
       {list.error ? <ErrorState error={list.error} onRetry={() => list.refetch()} /> : list.isLoading ? <LoadingBlock /> : items.length === 0 ? (
         <EmptyState
           title="Your watchlist is empty"
-          description="Search above by company name or ticker (e.g. “Siemens”, “AAPL”, “7203.T”) and add stocks to follow their prices and news."
+          description="Search above by name or ticker (e.g. “Siemens”, “AAPL”, “XLK”, “DAX”) and add stocks, ETFs or indexes to follow their prices and news."
         />
       ) : (
         <WatchList items={items} range={range} note={`${list.data!.note} ${items.length} of ${list.data!.maxEntries} slots used.`} />
@@ -138,7 +139,9 @@ function WatchRow({ item, range, handle, layout }: { item: WatchlistItem; range:
   const navigate = useNavigate()
   const p = item.period
   const markets = useMarkets()
-  const membership = sectorAndIndices(s.sector, s.indices, markets.data)
+  // ETFs and indexes say what they are and what they track instead of a sector (AMIR-71).
+  const fund = kindAndTracks(s)
+  const membership = fund ?? sectorAndIndices(s.sector, s.indices, markets.data)
   const removeNow = async () => {
     try {
       await remove.mutateAsync(s.symbol)
@@ -205,11 +208,21 @@ function WatchRow({ item, range, handle, layout }: { item: WatchlistItem; range:
 
         {(stacked || layout.change) && change}
 
-        {/* Sector and index membership, e.g. "Industrials" over "DAX 40" (index names from the catalogue). */}
+        {/* Sector and index membership, e.g. "Industrials" over "DAX 40" (index names from the catalogue); for an ETF or an
+            index its kind over what it tracks. */}
         {!stacked && layout.membership && (
           <div className="min-w-0 text-xs leading-snug">
-            <div className="text-foreground">{s.sector ?? 'Unclassified'}</div>
-            <div className="text-muted-foreground">{s.indices.length ? s.indices.map((i) => indexName(markets.data, i)).join(', ') : 'No tracked index'}</div>
+            {fund ? (
+              <>
+                <div className="text-foreground">{kindName(s.assetType)}</div>
+                <div className="line-clamp-2 text-muted-foreground" title={s.tracks ?? undefined}>{s.tracks ?? '—'}</div>
+              </>
+            ) : (
+              <>
+                <div className="text-foreground">{s.sector ?? 'Unclassified'}</div>
+                <div className="text-muted-foreground">{s.indices.length ? s.indices.map((i) => indexName(markets.data, i)).join(', ') : 'No tracked index'}</div>
+              </>
+            )}
           </div>
         )}
 
@@ -247,7 +260,7 @@ const CORE_WIDTH = WATCH_COLUMNS.filter((c) => c.priority === 1).reduce((sum, c)
 function AddStock() {
   const [term, setTerm] = useState('')
   const search = useDeferredValue(term.trim())
-  const results = useStocks({ search, pageSize: 8, sort: 'name' }, search.length >= 1)
+  const results = useStocks({ search, pageSize: 8, sort: 'name', includeIndexes: true }, search.length >= 1)
   const watch = useWatchlist('1M')
   const add = useAddToWatchlist()
   const watched = new Set(watch.data?.items.map((i) => i.stock.symbol) ?? [])
@@ -266,19 +279,19 @@ function AddStock() {
 
   return (
     <div className="relative mb-5">
-      <label htmlFor="watch-search" className="sr-only">Search stocks to add</label>
-      <Input id="watch-search" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Add a stock: company name or ticker…" autoComplete="off" />
+      <label htmlFor="watch-search" className="sr-only">Search stocks, ETFs and indexes to add</label>
+      <Input id="watch-search" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Add a stock, ETF or index: name or ticker…" autoComplete="off" />
       {search && (
         <Card className="absolute z-20 mt-1 w-full gap-0 py-1 shadow-lg">
           {results.isLoading ? <div className="p-3 text-sm text-muted-foreground">Searching…</div> :
-            results.data?.items.length === 0 ? <div className="p-3 text-sm text-muted-foreground">No stock in the supported markets matches “{search}”.</div> : (
+            results.data?.items.length === 0 ? <div className="p-3 text-sm text-muted-foreground">No stock, ETF or index in the supported markets matches “{search}”.</div> : (
               <ul>
                 {results.data?.items.map((s) => (
                   <li key={s.id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-sm">
                     <div className="min-w-0">
-                      <span className="font-medium">{s.symbol}</span>
-                      <span className="ml-2 text-muted-foreground">{s.name}</span>
-                      <span className="ml-2 text-xs text-muted-foreground">{[s.exchange, s.currency].filter(Boolean).join(' · ')}</span>
+                      <span className="font-medium">{s.name ?? s.symbol}</span>
+                      {s.name && <span className="ml-2 text-muted-foreground">{s.symbol}</span>}
+                      <span className="ml-2 text-xs text-muted-foreground">{[kindAndTracks(s) ? kindName(s.assetType) : null, s.assetType === 'Index' ? null : s.exchange, s.currency].filter(Boolean).join(' · ')}</span>
                     </div>
                     {watched.has(s.symbol) ? (
                       <Badge variant="outline">Watching</Badge>
