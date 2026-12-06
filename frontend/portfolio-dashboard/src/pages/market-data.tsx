@@ -18,7 +18,7 @@ import { DataBadge, ErrorState, LoadingBlock, PageHeader } from '@/components/co
 import { errorMessage } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { cn } from '@/lib/utils'
-import { useCreateAsset, useFxSync, useMarketStatus, useSync, useSyncJob, useUpdateAsset } from '@/lib/queries'
+import { useBenchmarks, useCreateAsset, useFxSync, useMarketStatus, useSync, useSyncJob, useUpdateAsset } from '@/lib/queries'
 import type { AssetCoverage, DataFreshness, FxCoverage, SyncJob, SyncLog } from '@/lib/types'
 import { date, dateTime, money, num, relativeTime } from '@/lib/format'
 import { currencyName } from '@/lib/currency'
@@ -55,14 +55,42 @@ export function MarketDataPage() {
   const queued = active.filter((j) => j !== running).length
   // Symbols still waiting for their download (not yet logged by their job, listed by the server): their row shows the loader.
   const downloading = new Set(active.flatMap((j) => j.pendingSymbols ?? []))
-  const stocks = useMemo(() => (data?.coverage ?? []).filter((c) => c.assetType !== 'Index'), [data])
+  const stocks = useMemo(() => (data?.coverage ?? []).filter((c) => c.assetType === 'Equity'), [data])
+  const etfs = useMemo(() => (data?.coverage ?? []).filter((c) => c.assetType === 'Etf'), [data])
   const indexes = useMemo(() => (data?.coverage ?? []).filter((c) => c.assetType === 'Index'), [data])
+  // What each ETF or index tracks (D-86).
+  const benchmarks = useBenchmarks()
+  const benchmarkOf = useMemo(() => new Map((benchmarks.data ?? []).map((b) => [b.symbol, b])), [benchmarks.data])
+  const rowsOf = (path: string) => path === 'etfs' ? etfs : path === 'indexes' ? indexes : stocks
   const currencies = data?.currencies ?? []
   const current = SECTIONS.find((x) => x.path === section) ?? SECTIONS[0]
 
-  // One set of columns for stocks, ETFs and indexes.
+  // One set of columns for stocks, ETFs and indexes; the name first, the ticker under it (D-81). Names
+  // stay on one line and the column is as wide as the longest of them ("Communication Services Select Sector SPDR ETF";
+  // owner, 2026-12-06) – the table scrolls sideways when the page is narrower.
+  const nameColumn: Column<AssetCoverage> = {
+    key: 'symbol', header: 'Name', sortValue: (c) => (c.name ?? c.symbol).toLowerCase(),
+    cell: (c) => (
+      <div className="min-w-40">
+        <div className="font-medium">{c.name ?? c.symbol}</div>
+        <div className="text-xs text-muted-foreground">{c.symbol}</div>
+      </div>
+    ),
+  }
+  // What it tracks wraps onto at most two lines (the rest behind "…", whole text on hover); every cell is two lines high,
+  // so all rows have the same height whether the text is short or long.
+  const tracksColumn: Column<AssetCoverage> = {
+    key: 'tracks', header: 'Tracks', sortValue: (c) => benchmarkOf.get(c.symbol)?.tracks ?? '',
+    cell: (c) => {
+      const tracks = benchmarkOf.get(c.symbol)?.tracks
+      return (
+        <span className="line-clamp-2 h-8 w-72 whitespace-normal text-xs leading-4" title={tracks ?? undefined}>
+          {tracks ?? '—'}
+        </span>
+      )
+    },
+  }
   const columns: Column<AssetCoverage>[] = [
-    { key: 'symbol', header: 'Symbol', sortValue: (c) => c.symbol, cell: (c) => <div><div className="font-medium">{c.symbol}</div><div className="max-w-44 truncate text-xs text-muted-foreground">{c.name}</div></div> },
     {
       key: 'status', header: 'Status', sortValue: (c) => c.freshness,
       cell: (c) => c.observations === 0 && !c.isEnabled ? <DataBadge kind="missing" label="Not tracked" /> : freshnessBadge(c.freshness, c.isSimulated),
@@ -100,6 +128,9 @@ export function MarketDataPage() {
         : <Button size="xs" variant="ghost" disabled={!!running} onClick={(e) => { e.stopPropagation(); runSync([c.symbol], true) }}>{c.observations === 0 ? 'Download' : 'Refresh'}</Button>,
     },
   ]
+  const stockColumns = [nameColumn, ...columns]
+  const etfColumns = [nameColumn, tracksColumn, ...columns]
+  const indexColumns = [nameColumn, tracksColumn, ...columns]
 
   function historyStart() {
     if (years === 'max') return ALL_HISTORY_START
@@ -108,9 +139,9 @@ export function MarketDataPage() {
     return start.toISOString().slice(0, 10)
   }
 
-  async function runSync(symbols?: string[], force = false, assetTypes?: ('Equity' | 'Etf' | 'Index')[]) {
+  async function runSync(symbols?: string[], force = false, assetTypes?: ('Equity' | 'Etf' | 'Index')[], includeNotTracked = false) {
     try {
-      const job = await sync.mutateAsync({ symbols, assetTypes, startDate: historyStart(), forceFullRefresh: force })
+      const job = await sync.mutateAsync({ symbols, assetTypes, includeNotTracked, startDate: historyStart(), forceFullRefresh: force })
       const what = describeSymbols(job.symbols, data?.coverage ?? [])
       toast.success('Download queued', { description: isAdministrator ? `${what} from ${job.source}` : what })
     } catch (e) {
@@ -129,9 +160,13 @@ export function MarketDataPage() {
         toast.error('Could not start the exchange-rate download', { description: errorMessage(e) })
       }
     } else {
-      await runSync(undefined, false, current.path === 'indexes' ? ['Index'] : ['Equity', 'Etf'])
+      // Download all (owner, 2026-12-06): every instrument of the tab up to the latest price – tracked ones refreshed,
+      // never-downloaded ones fetched for the chosen history; one instrument alone is its row's button.
+      await runSync(undefined, false, current.path === 'indexes' ? ['Index'] : current.path === 'etfs' ? ['Etf'] : ['Equity'], true)
     }
   }
+  // What Download all covers: everything except instruments an administrator switched off.
+  const downloadAllCount = current.path === 'currencies' ? currencies.length : rowsOf(current.path).filter((r) => notTrackedReason(r) !== 'switched-off').length
   const sectionBusy = current.path === 'currencies' ? !!data?.fxDownloadRunning || fxSync.isPending : !!running || sync.isPending
 
   if (isLoading) return <LoadingBlock height="h-96" />
@@ -148,8 +183,15 @@ export function MarketDataPage() {
               <SelectTrigger className="w-32" aria-label="History length"><SelectValue /></SelectTrigger>
               <SelectContent>{historyOptions.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
             </Select>
-            {/* Each page syncs its own data: tracked stocks & ETFs, tracked indexes, or all exchange rates (administrators). */}
-            {isAdministrator && <Button onClick={syncSection} disabled={sectionBusy}>Sync {current.syncLabel}</Button>}
+            {/* Each page downloads all of its own data (administrators): every stock, ETF or index up to the latest price, or
+                every exchange rate. One instrument alone: the Download/Refresh button in its row. */}
+            {isAdministrator && (
+              <Button onClick={syncSection} disabled={sectionBusy}
+                title={current.path === 'currencies' ? 'Every exchange rate up to the latest published day'
+                  : `Every ${current.syncLabel === 'ETFs' ? 'ETF' : current.syncLabel.replace(/s$/, '')} of this list up to the latest price – not tracked ones included (switched-off ones excluded). One alone: its row's button.`}>
+                Download all {current.syncLabel} ({downloadAllCount.toLocaleString()})
+              </Button>
+            )}
             <Button variant="outline" onClick={() => setAddOpen(true)}>Add asset</Button>
           </>
         }
@@ -188,7 +230,7 @@ export function MarketDataPage() {
                   'inline-flex border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors focus-visible:rounded-t-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset',
                   x.path === current.path ? 'border-primary font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
                 )}>
-                {x.label}<span className="ml-1.5 text-xs text-muted-foreground tabular">{x.path === 'currencies' ? currencies.length.toLocaleString() : trackingLabel(x.path === 'indexes' ? indexes : stocks)}</span>
+                {x.label}<span className="ml-1.5 text-xs text-muted-foreground tabular">{x.path === 'currencies' ? currencies.length.toLocaleString() : trackingLabel(rowsOf(x.path))}</span>
               </Link>
             </li>
           ))}
@@ -196,19 +238,23 @@ export function MarketDataPage() {
       </nav>
 
       {current.path !== 'currencies' && (
-        <NotTrackedNote rows={current.path === 'indexes' ? indexes : stocks} historyLabel={historyOptions.find((o) => o.value === years)?.label ?? ''}
-          onDownload={isAdministrator && !running ? (symbols) => runSync(symbols) : undefined} />
+        <NotTrackedNote rows={rowsOf(current.path)} />
       )}
 
       {current.path === '' && (
-        <SearchableTable key="stocks" label="stocks & ETFs" hint={current.hint} rows={stocks} columns={columns} rowKey={(c) => c.symbol} initialSort={{ key: 'symbol', dir: 'asc' }}
+        <SearchableTable key="stocks" label="stocks" hint={current.hint} rows={stocks} columns={stockColumns} rowKey={(c) => c.symbol} initialSort={{ key: 'symbol', dir: 'asc' }}
           matches={(c, q) => c.symbol.toLowerCase().includes(q) || (c.name ?? '').toLowerCase().includes(q) || c.currency.toLowerCase() === q}
-          placeholder="Search symbol, name or currency" breakdown={catalogueLine(stocks)} />
+          placeholder="Search name, ticker or currency" breakdown={catalogueLine(stocks)} />
+      )}
+      {current.path === 'etfs' && (
+        <SearchableTable key="etfs" label="ETFs" hint={current.hint} rows={etfs} columns={etfColumns} rowKey={(c) => c.symbol} initialSort={{ key: 'symbol', dir: 'asc' }}
+          matches={(c, q) => c.symbol.toLowerCase().includes(q) || (c.name ?? '').toLowerCase().includes(q) || c.currency.toLowerCase() === q || (benchmarkOf.get(c.symbol)?.tracks ?? '').toLowerCase().includes(q)}
+          placeholder="Search name, ticker, currency or what it tracks" breakdown={catalogueLine(etfs)} />
       )}
       {current.path === 'indexes' && (
-        <SearchableTable key="indexes" label="indexes" hint={current.hint} rows={indexes} columns={columns} rowKey={(c) => c.symbol} initialSort={{ key: 'symbol', dir: 'asc' }}
-          matches={(c, q) => c.symbol.toLowerCase().includes(q) || (c.name ?? '').toLowerCase().includes(q) || c.currency.toLowerCase() === q}
-          placeholder="Search symbol, name or currency" breakdown={catalogueLine(indexes)} />
+        <SearchableTable key="indexes" label="indexes" hint={current.hint} rows={indexes} columns={indexColumns} rowKey={(c) => c.symbol} initialSort={{ key: 'symbol', dir: 'asc' }}
+          matches={(c, q) => c.symbol.toLowerCase().includes(q) || (c.name ?? '').toLowerCase().includes(q) || c.currency.toLowerCase() === q || (benchmarkOf.get(c.symbol)?.tracks ?? '').toLowerCase().includes(q)}
+          placeholder="Search name, ticker, currency or what it tracks" breakdown={catalogueLine(indexes)} />
       )}
       {current.path === 'currencies' && (
         <SearchableTable key="currencies" label="currencies" hint={current.hint} rows={currencies} rowKey={(c) => c.currency} initialSort={{ key: 'currency', dir: 'asc' }}
@@ -263,8 +309,9 @@ export function MarketDataPage() {
 
 /** The three pages of Market Data; each lists its instruments with the same search and paging. */
 const SECTIONS = [
-  { path: '', syncLabel: 'stocks & ETFs', label: 'Stocks & ETFs', hint: 'Every stock and index ETF of the catalogue – the same instruments as New portfolio. Not tracked: no prices downloaded yet; Download fetches them and keeps them fresh.' },
-  { path: 'indexes', syncLabel: 'indexes', label: 'Indexes', hint: 'Stock indices used as benchmarks (e.g. ^GSPC, ^GDAXI). They are not investable; their prices are index points in the currency of their market.' },
+  { path: '', syncLabel: 'stocks', label: 'Stocks', hint: 'Every stock of the catalogue – the same stocks as New portfolio. Not tracked: no prices downloaded yet. Download all fetches every stock up to the latest price; a row\'s button downloads or refreshes that stock alone.' },
+  { path: 'etfs', syncLabel: 'ETFs', label: 'ETFs', hint: 'Exchange-traded funds: each tracks an index, a sector or a theme (Tracks). They can be held and are possible benchmarks.' },
+  { path: 'indexes', syncLabel: 'indexes', label: 'Indexes', hint: 'Stock indices (e.g. ^GSPC, ^GDAXI) – possible benchmarks, not investable; their prices are index points in the currency of their market. Tracks says what each covers.' },
   { path: 'currencies', syncLabel: 'currencies', label: 'Currencies', hint: 'Daily reference exchange rates, stored as units per 1 EUR – the pivot of every conversion: any other pair is calculated from two of these rates of the same day. Missing history is downloaded when an analysis needs it.' },
 ] as const
 
@@ -276,23 +323,12 @@ function trackingLabel(rows: AssetCoverage[]) {
 
 /**
  * Why instruments of the open page are not tracked (lib/instrument-counts.ts › describeNotTracked); nothing when all are.
- * Administrators can download every one that never got prices (never downloaded, or a download brought none) in one job,
- * with the chosen history length; ones an administrator switched off stay off.
+ * Download all (the page's main button) fetches them too; ones an administrator switched off stay off.
  */
-function NotTrackedNote({ rows, historyLabel, onDownload }: { rows: AssetCoverage[]; historyLabel: string; onDownload?: (symbols: string[]) => void }) {
+function NotTrackedNote({ rows }: { rows: AssetCoverage[] }) {
   const text = describeNotTracked(rows)
   if (!text) return null
-  const downloadable = rows.filter((r) => { const reason = notTrackedReason(r); return reason === 'never-downloaded' || reason === 'no-prices' }).map((r) => r.symbol)
-  return (
-    <div className="map-surface mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg px-3 py-2 text-sm text-muted-foreground">
-      <p className="min-w-0 flex-[999_1_24rem]">{text}</p>
-      {onDownload && downloadable.length > 0 && (
-        <Button size="sm" variant="outline" onClick={() => onDownload(downloadable)}>
-          Download {downloadable.length.toLocaleString()} without prices ({historyLabel.toLowerCase()})
-        </Button>
-      )}
-    </div>
-  )
+  return <p className="map-surface mb-3 rounded-lg px-3 py-2 text-sm text-muted-foreground">{text}</p>
 }
 
 /**
@@ -313,16 +349,22 @@ const assetSchema = z.object({
   symbol: z.string().trim().regex(/^[A-Za-z0-9.\-^=]{1,15}$/, 'Letters, digits, ".", "-", "^" or "=" (max 15)'),
   name: z.string().max(200).optional(),
   sector: z.string().max(100).optional(),
-  assetType: z.enum(['Equity', 'Etf']),
-})
+  assetType: z.enum(['Equity', 'Etf', 'Index']),
+  tracks: z.string().max(120).optional(),
+}).refine((v) => v.assetType !== 'Etf' || !!v.tracks?.trim(), { path: ['tracks'], message: 'State what the ETF tracks, e.g. NASDAQ-100.' })
 type AssetForm = z.infer<typeof assetSchema>
+const ASSET_TYPES = [{ value: 'Equity', label: 'Stock' }, { value: 'Etf', label: 'ETF' }, { value: 'Index', label: 'Index' }] as const
 
 function AddAssetDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpenChange: (o: boolean) => void; onAdded: (symbol: string) => void }) {
   const create = useCreateAsset()
   const { register, handleSubmit, reset, setValue, watch, formState: { errors } } = useForm<AssetForm>({ resolver: zodResolver(assetSchema), defaultValues: { assetType: 'Equity' } })
+  const type = watch('assetType')
   const onSubmit = handleSubmit(async (v) => {
     try {
-      const a = await create.mutateAsync({ symbol: v.symbol.toUpperCase(), name: v.name || undefined, sector: v.sector || undefined, assetType: v.assetType })
+      const a = await create.mutateAsync({
+        symbol: v.symbol.toUpperCase(), name: v.name || undefined, sector: v.assetType === 'Equity' ? v.sector || undefined : undefined, assetType: v.assetType,
+        tracks: v.assetType !== 'Equity' && v.tracks?.trim() ? v.tracks.trim() : undefined,
+      })
       toast.success(`${a.symbol} added`, { description: 'Downloading its price history…' })
       reset()
       onOpenChange(false)
@@ -336,23 +378,33 @@ function AddAssetDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpen
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add asset to the universe</DialogTitle>
-          <DialogDescription>Listings in any supported currency; prices stay in that currency and are converted for analyses. Prices are downloaded right after adding.</DialogDescription>
+          <DialogDescription>
+            Listings in any supported currency; prices stay in that currency and are converted for analyses. Prices are downloaded right after adding.
+            Every ETF and index is a possible benchmark.
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-3" noValidate id="add-asset">
           <div className="space-y-1.5">
             <Label htmlFor="sym">Symbol</Label>
-            <Input id="sym" placeholder="e.g. COST" autoFocus aria-invalid={!!errors.symbol} {...register('symbol')} />
+            <Input id="sym" placeholder={type === 'Index' ? 'e.g. ^DJI' : type === 'Etf' ? 'e.g. QQQ' : 'e.g. COST'} autoFocus aria-invalid={!!errors.symbol} {...register('symbol')} />
             {errors.symbol && <p role="alert" className="text-xs text-destructive">{errors.symbol.message}</p>}
           </div>
-          <div className="space-y-1.5"><Label htmlFor="nm">Name (optional – filled from provider)</Label><Input id="nm" {...register('name')} /></div>
-          <div className="space-y-1.5"><Label htmlFor="sec">Sector (optional, used for sector limits)</Label><Input id="sec" {...register('sector')} /></div>
           <div className="space-y-1.5">
             <Label>Type</Label>
-            <Select value={watch('assetType')} onValueChange={(v) => setValue('assetType', v as 'Equity' | 'Etf')} items={[{ value: 'Equity', label: 'Equity' }, { value: 'Etf', label: 'ETF' }]}>
+            <Select value={type} onValueChange={(v) => setValue('assetType', v as AssetForm['assetType'])} items={[...ASSET_TYPES]}>
               <SelectTrigger className="w-full" aria-label="Asset type"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value="Equity">Equity</SelectItem><SelectItem value="Etf">ETF</SelectItem></SelectContent>
+              <SelectContent>{ASSET_TYPES.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent>
             </Select>
           </div>
+          <div className="space-y-1.5"><Label htmlFor="nm">Name (optional – filled from provider)</Label><Input id="nm" {...register('name')} /></div>
+          {type !== 'Equity' && (
+            <div className="space-y-1.5">
+              <Label htmlFor="tracks">{type === 'Etf' ? 'Tracks' : 'Tracks (optional)'}</Label>
+              <Input id="tracks" placeholder={type === 'Etf' ? 'e.g. S&P 500 Communication Services sector' : 'e.g. NASDAQ-100 – the 100 largest non-financial companies on Nasdaq'} aria-invalid={!!errors.tracks} {...register('tracks')} />
+              {errors.tracks && <p role="alert" className="text-xs text-destructive">{errors.tracks.message}</p>}
+            </div>
+          )}
+          {type === 'Equity' && <div className="space-y-1.5"><Label htmlFor="sec">Sector (optional, used for sector limits)</Label><Input id="sec" {...register('sector')} /></div>}
         </form>
         <DialogFooter>
           <Button type="submit" form="add-asset" disabled={create.isPending}>Add asset</Button>

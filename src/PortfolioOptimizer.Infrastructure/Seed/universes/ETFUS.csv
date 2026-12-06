@@ -1,0 +1,27 @@
+symbol,name,country,exchange,mic,currency,sector,industry,isin,wiki,type
+ACWI,iShares MSCI ACWI ETF,US,Nasdaq,XNAS,USD,,Exchange-traded index fund (MSCI ACWI – large and mid-sized companies of developed and emerging markets),,,Etf
+AIQ,Global X Artificial Intelligence & Technology ETF,US,Nasdaq,XNAS,USD,,Exchange-traded index fund (Artificial intelligence and big-data companies worldwide (thematic)),,,Etf
+BOTZ,Global X Robotics & Artificial Intelligence ETF,US,Nasdaq,XNAS,USD,,Exchange-traded index fund (Robotics and artificial intelligence companies worldwide (thematic)),,,Etf
+DIA,SPDR Dow Jones Industrial Average ETF Trust,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (Dow Jones Industrial Average – 30 large US companies),,,Etf
+EEM,iShares MSCI Emerging Markets ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (MSCI Emerging Markets – large and mid-sized companies of emerging markets),,,Etf
+EFA,iShares MSCI EAFE ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (MSCI EAFE – developed markets of Europe and Asia-Pacific (no US or Canada)),,,Etf
+IWM,iShares Russell 2000 ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (Russell 2000 – 2000 small US companies),,,Etf
+QQQ,Invesco QQQ Trust,US,Nasdaq,XNAS,USD,,Exchange-traded index fund (NASDAQ-100 – the 100 largest non-financial companies on Nasdaq),,,Etf
+ROBO,ROBO Global Robotics and Automation Index ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (Robotics and automation companies worldwide (thematic)),,,Etf
+SMH,VanEck Semiconductor ETF,US,Nasdaq,XNAS,USD,,Exchange-traded index fund (MVIS US Listed Semiconductor 25 – 25 large chip companies),,,Etf
+SOXX,iShares Semiconductor ETF,US,Nasdaq,XNAS,USD,,Exchange-traded index fund (NYSE Semiconductor – 30 large US-listed semiconductor companies),,,Etf
+URTH,iShares MSCI World ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (MSCI World – large and mid-sized companies of 23 developed markets),,,Etf
+VGT,Vanguard Information Technology ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (MSCI US IMI Information Technology – US technology companies of all sizes),,,Etf
+VT,Vanguard Total World Stock ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (FTSE Global All Cap – shares of all sizes worldwide),,,Etf
+VTI,Vanguard Total Stock Market ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (CRSP US Total Market – practically the whole US stock market),,,Etf
+XLB,Materials Select Sector SPDR ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (S&P 500 Materials sector),,,Etf
+XLC,Communication Services Select Sector SPDR ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (S&P 500 Communication Services sector),,,Etf
+XLE,Energy Select Sector SPDR ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (S&P 500 Energy sector),,,Etf
+XLF,Financial Select Sector SPDR ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (S&P 500 Financials sector),,,Etf
+XLI,Industrial Select Sector SPDR ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (S&P 500 Industrials sector),,,Etf
+XLK,Technology Select Sector SPDR ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (S&P 500 Information Technology sector),,,Etf
+XLP,Consumer Staples Select Sector SPDR ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (S&P 500 Consumer Staples sector),,,Etf
+XLRE,Real Estate Select Sector SPDR ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (S&P 500 Real Estate sector),,,Etf
+XLU,Utilities Select Sector SPDR ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (S&P 500 Utilities sector),,,Etf
+XLV,Health Care Select Sector SPDR ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (S&P 500 Health Care sector),,,Etf
+XLY,Consumer Discretionary Select Sector SPDR ETF,US,NYSE Arca,ARCX,USD,,Exchange-traded index fund (S&P 500 Consumer Discretionary sector),,,Etf

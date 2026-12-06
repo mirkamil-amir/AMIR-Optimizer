@@ -94,6 +94,25 @@ export interface SyncJob {
   lastSymbol?: string | null
 }
 
+/** A possible benchmark: an index or an ETF of the catalogue, never a single stock (D-86). Mirror of `BenchmarkDto`. */
+export interface Benchmark {
+  symbol: string
+  name: string | null
+  assetType: 'Etf' | 'Index'
+  currency: string
+  country: string | null
+  /** What an ETF tracks ("NASDAQ-100"); null for indexes. */
+  tracks: string | null
+  /** Market lists it is the benchmark of ("DAX 40", "DAX 30 (historical)"). */
+  benchmarkOf: string[]
+  /** The application's default benchmark for new portfolios. */
+  isDefault: boolean
+  /** How many of the user's own portfolios use it. */
+  myPortfolios: number
+  hasPrices: boolean
+  isEnabled: boolean
+}
+
 export interface AssetCoverage {
   assetId: number
   symbol: string

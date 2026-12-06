@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Fragment, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import { Menu } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -48,19 +48,28 @@ function SidebarLink({ entry, active, onNavigate }: { entry: NavEntry; active: b
   )
 }
 
-/** Groups of entries, separated by space only (no headings; the administration area by a rule). */
-function SidebarGroups({ sections, activeTo, onNavigate }: { sections: NavSection[]; activeTo?: string; onNavigate?: () => void }) {
+/**
+ * Groups of entries, separated by space only (no headings; the administration area by a rule). `afterFirst` is shown
+ * right below a group's first entry – the portfolios under Lens.
+ */
+function SidebarGroups({ sections, activeTo, onNavigate, afterFirst }: { sections: NavSection[]; activeTo?: string; onNavigate?: () => void; afterFirst?: ReactNode }) {
   return sections.map((section) => (
     <div key={section.title} className="flex flex-col gap-0.5">
-      {section.items.map((n) => <SidebarLink key={n.to} entry={n} active={n.to === activeTo} onNavigate={onNavigate} />)}
+      {section.items.map((n, i) => (
+        <Fragment key={n.to}>
+          <SidebarLink entry={n} active={n.to === activeTo} onNavigate={onNavigate} />
+          {i === 0 && afterFirst}
+        </Fragment>
+      ))}
     </div>
   ))
 }
 
 /**
- * The user's portfolios below Lens and Forge (D-74): the place to switch portfolios. A link keeps the open section
- * (Solver of one portfolio → Solver of the other); the list is short – the most recent ones and the current one – and
- * Lens lists them all.
+ * The user's portfolios as a sublist of Lens (D-74; owner, 2026-12-06): the place to switch portfolios. Indented on a
+ * guide line in the smaller body font, so they read as children of Lens, not as peers of Lens and Forge. A link keeps
+ * the open section (Solver of one portfolio → Solver of the other); the list is short – the most recent ones and the
+ * current one – and Lens lists them all.
  */
 function SidebarPortfolios({ onNavigate }: { onNavigate?: () => void }) {
   const { portfolios, portfolioId: recent } = usePortfolioContext()
@@ -71,17 +80,15 @@ function SidebarPortfolios({ onNavigate }: { onNavigate?: () => void }) {
   const { shown, more } = sidebarPortfolios(portfolios, current, recent)
   if (shown.length === 0) return null
   return (
-    <nav className="flex flex-col gap-0.5" aria-label="Your portfolios">
-      {/* A heading-sized label with a rule above: the list of portfolios is its own section of the sidebar (owner, 2026-12-04). */}
-      <div className="heading-display mt-1 border-t border-border/60 px-2.5 pt-3 pb-1.5 text-base font-semibold text-foreground" aria-hidden>Portfolios</div>
+    <nav className="mb-1 ml-3.5 flex flex-col gap-px border-l border-border/70 pl-2" aria-label="Your portfolios">
       {shown.map((p) => {
         const active = p.id === current
         return (
           <Link key={p.id} to={portfolioPath(p.id, section || undefined)} onClick={onNavigate} aria-current={active ? 'page' : undefined}
             data-zoom-active={active ? '' : undefined}
             className={cn(
-              'nav-zoom font-nav flex min-w-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-              active && 'bg-muted font-semibold text-foreground shadow-[inset_2px_0_0_var(--sidebar-primary)]',
+              'nav-zoom flex min-w-0 items-center gap-2 rounded-md px-2 py-1 font-sans text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+              active && 'bg-muted font-medium text-foreground shadow-[inset_2px_0_0_var(--sidebar-primary)]',
             )}>
             <span className="truncate">{sidebarName(p.name)}</span>
             {p.status === 'Archived' && <span className="shrink-0 text-[10px] text-muted-foreground">archived</span>}
@@ -89,7 +96,7 @@ function SidebarPortfolios({ onNavigate }: { onNavigate?: () => void }) {
         )
       })}
       {more > 0 && (
-        <Link to="/" onClick={onNavigate} className="px-2.5 py-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+        <Link to="/" onClick={onNavigate} className="px-2 py-1 font-sans text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
           All portfolios ({more} more)
         </Link>
       )}
@@ -97,7 +104,7 @@ function SidebarPortfolios({ onNavigate }: { onNavigate?: () => void }) {
   )
 }
 
-/** Left sidebar: Lens, Forge, the user's portfolios and, for administrators, the administration area. */
+/** Left sidebar: Lens with the user's portfolios below it, Forge and, for administrators, the administration area. */
 function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const { isAdministrator } = useAuth()
   const location = useLocation()
@@ -113,9 +120,9 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div ref={ref} className="flex flex-col gap-4">
       <nav className="flex flex-col gap-4" aria-label="Core sections">
-        <SidebarGroups sections={optimizerSections} activeTo={activeTo} onNavigate={onNavigate} />
+        <SidebarGroups sections={optimizerSections} activeTo={activeTo} onNavigate={onNavigate}
+          afterFirst={<SidebarPortfolios onNavigate={onNavigate} />} />
       </nav>
-      <SidebarPortfolios onNavigate={onNavigate} />
       {isAdministrator && (
         <nav className="flex flex-col gap-4 border-t pt-4" aria-label="Administration">
           <SidebarGroups sections={[adminSection]} activeTo={activeTo} onNavigate={onNavigate} />
@@ -182,14 +189,20 @@ function DataStatus() {
   // Data-source names are operational details: only administrators see them.
   const { isAdministrator } = useAuth()
   if (!data) return null
-  const stale = data.stale + data.missing
+  // Stale and without data are counted apart, with the same words as Atlas' Status column (owner, 2026-12-06: "5 stale is
+  // 5 stale"); both count tracked stocks, ETFs and indexes together.
   const lastRetrieved = data.lastRetrievedAtUtc
   const running = data.syncRunning
   return (
     <div className="space-y-1.5 rounded-lg border p-2.5 text-xs">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-1">
         <span className="font-medium">{isAdministrator ? data.activeProvider : 'Market data'}</span>
-        {data.activeProviderIsSimulated ? <DataBadge kind="simulated" /> : stale > 0 ? <DataBadge kind="stale" label={`${stale} stale`} /> : <DataBadge kind="live" />}
+        {data.activeProviderIsSimulated ? <DataBadge kind="simulated" /> : data.stale + data.missing === 0 ? <DataBadge kind="live" /> : (
+          <span className="flex gap-1">
+            {data.stale > 0 && <DataBadge kind="stale" label={`${data.stale} stale`} />}
+            {data.missing > 0 && <DataBadge kind="missing" label={`${data.missing} no data`} />}
+          </span>
+        )}
       </div>
       <div className="text-muted-foreground">{running ? 'Synchronizing…' : `Updated ${relativeTime(lastRetrieved)}`}</div>
     </div>

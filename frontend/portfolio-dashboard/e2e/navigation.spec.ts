@@ -39,19 +39,20 @@ test.describe('as administrator', () => {
     // Ordinary settings carry no administrator form.
     await expect(page.getByRole('main')).not.toContainText('Application settings')
 
-    // Market Data has three pages with the same search and paging; Market Data stays active on each.
+    // Market Data has four pages with the same search and paging; Market Data stays active on each.
     await primary(page).getByRole('link', { name: 'Atlas' }).click()
     const dataSections = page.getByRole('navigation', { name: 'Market data sections' })
-    for (const [name, url, search] of [
-      ['Indexes', /\/market-data\/indexes$/, 'Search indexes'],
-      ['Currencies', /\/market-data\/currencies$/, 'Search currencies'],
-      ['Stocks & ETFs', /\/market-data$/, 'Search stocks & ETFs'],
+    for (const [name, url, search, sync] of [
+      ['Indexes', /\/market-data\/indexes$/, 'Search indexes', 'Download all indexes'],
+      ['ETFs', /\/market-data\/etfs$/, 'Search ETFs', 'Download all ETFs'],
+      ['Currencies', /\/market-data\/currencies$/, 'Search currencies', 'Download all currencies'],
+      ['Stocks', /\/market-data$/, 'Search stocks', 'Download all stocks'],
     ] as const) {
       await dataSections.getByRole('link', { name: new RegExp(`^${name}`) }).click()
       await expect(page).toHaveURL(url)
       await expect(dataSections.getByRole('link', { name: new RegExp(`^${name}`) })).toHaveAttribute('aria-current', 'page')
       await expect(page.getByRole('textbox', { name: search })).toBeVisible()
-      await expect(page.getByRole('button', { name: `Sync ${name.toLowerCase()}` })).toBeVisible()   // each page syncs its own data
+      await expect(page.getByRole('button', { name: sync })).toBeVisible()   // each page syncs its own data
       // "page" on /market-data itself, "true" (this area) on its subpages.
       await expect(primary(page).getByRole('link', { name: 'Atlas' })).toHaveAttribute('aria-current', /^(page|true)$/)
     }
@@ -83,7 +84,7 @@ test.describe('as administrator', () => {
     await page.getByRole('navigation', { name: 'Portfolio sections' }).getByRole('link', { name: 'Pattern', exact: true }).click()
     await expect(page).toHaveURL(/\/portfolios\/[0-9a-f-]{36}\/ml-optimize$/)
     await expect(portfolios.locator('[aria-current="page"]')).toHaveCount(1)
-    await expect(optimizer(page).locator('[aria-current]')).toHaveCount(0)
+    for (const name of ['Lens', 'Forge']) await expect(optimizer(page).getByRole('link', { name, exact: true })).not.toHaveAttribute('aria-current')
     await optimizer(page).getByRole('link', { name: 'Lens', exact: true }).click()
     await page.getByRole('link', { name: 'Open Arena', exact: true }).click()
     await expect(page).toHaveURL(/\/strategy-comparison$/)

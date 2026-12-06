@@ -15,8 +15,9 @@ import { AppearanceCard } from '@/components/theme-controls'
 import { errorMessage } from '@/lib/api'
 import { usePortfolioContext } from '@/lib/portfolio-context'
 import { useAuth } from '@/lib/auth'
-import { useAssets, useChangePassword, useSettings, useUpdateSettings } from '@/lib/queries'
-import type { AppSettings, Asset } from '@/lib/types'
+import { useChangePassword, useSettings, useUpdateSettings } from '@/lib/queries'
+import { BenchmarkSelect } from '@/components/benchmark-select'
+import type { AppSettings } from '@/lib/types'
 
 const settingsSchema = z.object({
   activeProvider: z.string().min(1),
@@ -106,15 +107,13 @@ function AccountCard() {
 /** Data provider and analytics defaults (administrators; the server rejects changes by other users). */
 export function AppSettingsCard() {
   const { data, isLoading, error } = useSettings()
-  const assets = useAssets()
-  if (isLoading || !assets.data) return <LoadingBlock />
+  if (isLoading) return <LoadingBlock />
   if (error || !data) return <ErrorState error={error} />
   // Mounted only with data so the selects are controlled from the first render.
-  return <AppSettingsForm key={data.activeProvider + data.defaultBenchmark} data={data} assets={assets.data} />
+  return <AppSettingsForm key={data.activeProvider + data.defaultBenchmark} data={data} />
 }
 
-function AppSettingsForm({ data, assets: assetList }: { data: AppSettings; assets: Asset[] }) {
-  const assets = { data: assetList }
+function AppSettingsForm({ data }: { data: AppSettings }) {
   const update = useUpdateSettings()
   const { register, control, handleSubmit, formState: { errors, isDirty } } = useForm<SettingsForm>({
     resolver: zodResolver(settingsSchema),
@@ -165,12 +164,9 @@ function AppSettingsForm({ data, assets: assetList }: { data: AppSettings; asset
           </div>
           <div className="grid grid-cols-3 gap-3">
             <div className="space-y-1.5">
-              <Label>Default benchmark</Label>
+              <Label htmlFor="default-benchmark">Default benchmark</Label>
               <Controller control={control} name="defaultBenchmark" render={({ field }) => (
-                <Select value={field.value} onValueChange={(v) => field.onChange(String(v))} items={(assets.data ?? []).map((a) => ({ value: a.symbol, label: a.symbol }))}>
-                  <SelectTrigger className="w-full" aria-label="Default benchmark"><SelectValue /></SelectTrigger>
-                  <SelectContent>{(assets.data ?? []).map((a) => <SelectItem key={a.symbol} value={a.symbol}>{a.symbol}</SelectItem>)}</SelectContent>
-                </Select>
+                <BenchmarkSelect id="default-benchmark" aria-label="Default benchmark" value={field.value} onChange={field.onChange} />
               )} />
             </div>
             <div className="space-y-1.5">

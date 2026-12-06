@@ -464,3 +464,9 @@
 :root { --mark-ink: var(--brand); }
 .dark, [data-skin="navy"] .sidebar-surface, [data-skin="midnight"] .sidebar-surface { --mark-ink: currentColor; }
 
+
+/* A list that scrolls shows its scroll bar all the time (macOS hides overlay scroll bars), e.g. the benchmark picker. */
+.scroll-visible { scrollbar-width: thin; scrollbar-color: var(--muted-foreground) transparent; }
+.scroll-visible::-webkit-scrollbar { width: 8px; }
+.scroll-visible::-webkit-scrollbar-thumb { background: color-mix(in oklab, var(--muted-foreground) 55%, transparent); border-radius: 4px; }
+.scroll-visible::-webkit-scrollbar-track { background: transparent; }

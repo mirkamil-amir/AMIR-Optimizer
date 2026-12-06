@@ -62,6 +62,12 @@ public sealed class MarketDataService(
         var venueCurrency = venue.Currency;
         if (request.Currency is { } given && given != venueCurrency)
             throw new ValidationException("currency", $"{symbol} is listed on {Markets.ForSymbol(symbol).Exchange}, which trades in {venueCurrency}, not {given}.");
+        // An index level "^…" has no venue suffix: its market must be known, otherwise its currency would be a guess.
+        if (request.AssetType == AssetType.Index && symbol.StartsWith('^') && !Markets.IndexVenues.ContainsKey(symbol))
+            throw new ValidationException("symbol", $"The market of index {symbol} is not known; add it to Markets.IndexVenues first.");
+        // An ETF is a possible benchmark (D-86), so what it tracks must be stated.
+        if (request.AssetType == AssetType.Etf && string.IsNullOrWhiteSpace(request.Tracks))
+            throw new ValidationException("tracks", "State what the ETF tracks (e.g. NASDAQ-100).");
         var asset = new Asset
         {
             Symbol = symbol,
@@ -73,6 +79,7 @@ public sealed class MarketDataService(
             Currency = venueCurrency,
             AssetType = request.AssetType,
             Sector = request.Sector?.Trim(),
+            Industry = request.AssetType != AssetType.Equity && !string.IsNullOrWhiteSpace(request.Tracks) ? BenchmarkRule.IndustryFor(request.Tracks, request.AssetType) : null,
             IsEnabled = true,
             CreatedAtUtc = clock.GetUtcNow().UtcDateTime,
         };
@@ -140,8 +147,13 @@ public sealed class MarketDataService(
         if (request.Symbols.Count == 0)
         {
             var types = request.AssetTypes;
-            symbols = await db.Assets.Where(a => a.IsEnabled && (types.Count == 0 || types.Contains(a.AssetType)))
-                .OrderBy(a => a.Symbol).Select(a => a.Symbol).ToListAsync(ct);
+            var candidates = await db.Assets.Where(a => types.Count == 0 || types.Contains(a.AssetType))
+                .OrderBy(a => a.Symbol).Select(a => new { a.Id, a.Symbol, a.IsEnabled }).ToListAsync(ct);
+            // Tracked instruments; with IncludeNotTracked also those without any stored price (never downloaded or a failed
+            // first download) – not the ones an administrator switched off, whose prices are kept.
+            var withPrices = request.IncludeNotTracked ? await prices.AssetIdsWithPricesAsync(provider.Descriptor.Name, ct) : [];
+            symbols = candidates.Where(a => a.IsEnabled || (request.IncludeNotTracked && !withPrices.Contains(a.Id)))
+                .Select(a => a.Symbol).ToList();
         }
         else
         {

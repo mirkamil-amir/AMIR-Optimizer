@@ -41,6 +41,11 @@ public sealed record CreateAssetRequest
     /// <example>Information Technology</example>
     [StringLength(100)]
     public string? Sector { get; init; }
+
+    /// <summary>What an ETF tracks (required for an ETF, e.g. "NASDAQ-100"); ignored for stocks and indexes.</summary>
+    /// <example>NASDAQ-100</example>
+    [StringLength(120)]
+    public string? Tracks { get; init; }
 }
 
 public sealed record UpdateAssetRequest
@@ -69,6 +74,12 @@ public sealed record SyncRequest
 
     /// <summary>With no symbols: only enabled assets of these types (Market Data syncs stocks &amp; ETFs and indexes separately).</summary>
     public List<AssetType> AssetTypes { get; init; } = [];
+
+    /// <summary>
+    /// With no symbols: also the instruments never downloaded (not tracked, no stored prices) – Market Data's "Download all"
+    /// (owner, 2026-12-06). Instruments an administrator switched off (prices kept) stay excluded.
+    /// </summary>
+    public bool IncludeNotTracked { get; init; }
 
     /// <summary>First date to download. Defaults to 5 years ago.</summary>
     public DateOnly? StartDate { get; init; }
@@ -264,3 +275,24 @@ public sealed record HistoryCoverageRequest
 {
     [Required, MinLength(1)] public List<string> Symbols { get; init; } = [];
 }
+
+/// <summary>
+/// A possible benchmark: an index or an ETF of the catalogue (never a single stock, D-86).
+/// </summary>
+/// <param name="Tracks">What an ETF tracks ("NASDAQ-100"); null for indexes and when not stated.</param>
+/// <param name="BenchmarkOf">Names of the market lists it is the benchmark of ("DAX 40", "DAX 30 (historical)").</param>
+/// <param name="IsDefault">The application's default benchmark for new portfolios.</param>
+/// <param name="MyPortfolios">How many of the caller's own portfolios use it.</param>
+/// <param name="HasPrices">Whether prices are stored for it (from the active source).</param>
+public sealed record BenchmarkDto(
+    string Symbol,
+    string? Name,
+    AssetType AssetType,
+    string Currency,
+    string? Country,
+    string? Tracks,
+    IReadOnlyList<string> BenchmarkOf,
+    bool IsDefault,
+    int MyPortfolios,
+    bool HasPrices,
+    bool IsEnabled);

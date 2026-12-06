@@ -93,6 +93,7 @@ const indexCountries: Record<string, string> = {
   '^OMXC25': 'DK', '^GSPTSE': 'CA', '^AXJO': 'AU', '^HSI': 'HK', '^NSEI': 'IN', '^STI': 'SG',
   '^OMXH25': 'FI', '^BFX': 'BE', '^ISEQ': 'IE', '^ATX': 'AT', '^KS11': 'KR', '^KLSE': 'MY', '^BVSP': 'BR', '^JKLQ45': 'ID',
   '^MXX': 'MX', '^J200.JO': 'ZA', '^NZ50': 'NZ',
+  '^DJI': 'US', '^NDX': 'US', '^IXIC': 'US', '^RUT': 'US', '^SOX': 'US', '^STOXX50E': 'DE', '^N100': 'FR',
 }
 
 const resolved = new Map<string, string | null>()

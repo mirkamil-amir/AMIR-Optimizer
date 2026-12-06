@@ -38,7 +38,7 @@
   one. Backtesting and Comparison work on any optimization of one portfolio. Use these names in explanatory UI text, docs and
   tests; navigation uses the branded labels below (owner's choice, 2026-10-27, D-47).
 - Navigation labels (`SECTION_NAMES` in `lib/navigation.ts`, shared by sidebar and tabs): top bar Core · Wire · Radar · Atlas · Codex · Lexicon · Settings; sidebar
-  Lens · Forge, then the user's portfolios (D-74: one navigation layer per scope – a portfolio's sections are only its tabs;
+  Lens (the user's portfolios as its sublist: indented, smaller Geist) · Forge (D-74: one navigation layer per scope – a portfolio's sections are only its tabs;
   Trace, Rewind and Arena across portfolios open from Lens). Portfolio tabs: View · Solver · Pattern · Pilot ·
   Ledger (Backtesting, Arena, Trade and Trace belong to Solver and Pattern since D-77/D-79; Ledger's and Pilot's sub-tabs keep plain names). Each entry's `hint` gives the plain name (Backtesting, …) as tooltip and
   `aria-description`; page titles, docs and explanatory text keep the plain names. Buttons: a section's main action

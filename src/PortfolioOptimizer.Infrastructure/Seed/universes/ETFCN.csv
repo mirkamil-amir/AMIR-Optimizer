@@ -1,3 +1,3 @@
 symbol,name,country,exchange,mic,currency,sector,industry,isin,wiki,type
-510050.SS,China 50 ETF,CN,Shanghai Stock Exchange,XSHG,CNY,,Exchange-traded index fund (SSE 50),,,Etf
-510300.SS,Huatai-PineBridge CSI 300 ETF,CN,Shanghai Stock Exchange,XSHG,CNY,,Exchange-traded index fund (CSI 300),,,Etf
+510050.SS,China 50 ETF,CN,Shanghai Stock Exchange,XSHG,CNY,,Exchange-traded index fund (SSE 50 – the 50 largest shares on the Shanghai Stock Exchange),,,Etf
+510300.SS,Huatai-PineBridge CSI 300 ETF,CN,Shanghai Stock Exchange,XSHG,CNY,,Exchange-traded index fund (CSI 300 – 300 large shares listed in Shanghai and Shenzhen),,,Etf

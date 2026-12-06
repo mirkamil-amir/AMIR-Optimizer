@@ -2,6 +2,24 @@
 
 Short records of decisions that are not obvious from the code. Newest first. Format: context → decision → consequences.
 
+## D-86 A benchmark is an index or an ETF, never a single stock (2026-12-06)
+**Context:** Solver's Mandate and Settings listed every stock of the catalogue as a possible benchmark (by ticker only, one
+long list), Pilot only the market benchmarks, Pattern none at all, and the server accepted any instrument.
+**Decision (owner):** every index and every ETF of the catalogue is a possible benchmark; a single stock never is.
+`BenchmarkRule` checks it on the server wherever a benchmark is chosen – portfolio settings (create, update, Solve),
+`UniverseCurrency.ResolveAsync` (Math and ML Optimizations, backtests, Arena, data checks), the default benchmark in
+Settings and Pilot mandates. `GET /api/v1/benchmarks` lists them with what an ETF tracks (from its catalogue text
+"Exchange-traded index fund (…)"), the market lists each is the benchmark of, whether it is the default, how many of the
+caller's own portfolios use it, and whether prices are stored. One picker (`components/benchmark-select.tsx`) serves
+Solver, Pattern (new: its Mandate starts from the portfolio's benchmark), Settings and Pilot: grouped Market indexes / ETFs,
+name first, searchable by name, ticker, currency or what it tracks, in a list with a visible scroll bar. Atlas has a Stocks,
+an ETFs and an Indexes tab, each with a Tracks column – the index and a few words on what it holds ("S&P 500 Communication Services sector"; no "Used for" column since 2026-12-06, owner) – name before ticker. Each tab's main button is Download all – every
+instrument of the tab up to the latest price, not-tracked ones included; one alone is its row's button. Add asset (administrators) accepts the type
+Index (its market must be in `Markets.IndexVenues`) and requires Tracks for an ETF.
+**Consequences:** a stored stock benchmark (none existed on 2026-12-06) stays visible in the picker, marked, and is
+refused on the next save or run; saved runs keep the benchmark they were made with. More benchmarks were added the same
+day (`market-data.md` › Benchmark ETFs and indexes).
+
 ## D-85 One name per chart, each chart once (2026-12-05)
 **Context:** the same chart had different names per page ("Portfolio vs benchmark", "Equity curve", "Cumulative return"),
 "Monthly returns" was a grid on View and a line chart elsewhere, and two charts repeated another page's.
@@ -142,7 +160,7 @@ the run's weights, the model check reads stored metrics; no recommendation to us
 ## D-74 One navigation layer per scope, summary first, three message levels (2026-12-04)
 **Amendment (owner, 2026-12-04):** the top-bar area is **Core** and the portfolio's first tab **View** (swapped); its
 sections are named News, Performance and Weights (the summary's return figures are "Returns", so no two sections share a
-name); the sidebar's "Portfolios" label is heading-sized and portfolio names start with a capital there (display only).
+name); portfolio names start with a capital in the sidebar (display only). **Amendment (owner, 2026-12-06):** the "Portfolios" label is gone – the portfolios are a sublist of Lens (indented on a guide line, smaller body font, Geist instead of Sora), then Forge.
 **Context:** a UI review (AMIR-68) found portfolio pages of 3,300–5,200 px with every section given the same weight, the
 same destinations twice on one screen (sidebar Solver … Arena and the portfolio tabs), a portfolio dropdown in the
 header, urgent Pilot messages styled like data notes and five rows of four tiles on Pilot. The owner approved the plan.

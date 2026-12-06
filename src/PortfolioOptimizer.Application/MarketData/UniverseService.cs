@@ -125,25 +125,35 @@ public sealed partial class UniverseService(IApplicationDbContext db, IAuditLog 
         return new UniverseImportResultDto(index.Code, rows.Count, added, removed.Count, inserted, updated, errors.Take(100).ToList());
     }
 
-    /// <summary>Creates or updates a benchmark instrument (index level or ETF) so it can be priced and used in analyses.</summary>
-    public async Task EnsureBenchmarkAsync(string symbol, string name, string currency, AssetType type, CancellationToken ct)
+    /// <summary>
+    /// Creates or updates a benchmark instrument (index level or ETF) so it can be priced and used in analyses, with what it
+    /// tracks (<paramref name="tracks"/>): an index always takes the definition's text; an ETF unless a curated list describes it.
+    /// </summary>
+    public async Task EnsureBenchmarkAsync(string symbol, string name, string currency, AssetType type, CancellationToken ct, string? tracks = null)
     {
         var s = Asset.NormalizeSymbol(symbol);
         var asset = await db.Assets.SingleOrDefaultAsync(a => a.Symbol == s, ct);
         var venue = Markets.ForSymbol(s);
+        var industry = tracks is null ? null : BenchmarkRule.IndustryFor(tracks, type);
         if (asset is null)
         {
             db.Assets.Add(new Asset
             {
                 Symbol = s, Name = name, Currency = currency, AssetType = type, Country = venue.Country, Exchange = type == AssetType.Index ? "Index" : null,
+                Industry = industry,
                 IsEnabled = false, MetadataSource = "Benchmark definition", MetadataUpdatedAtUtc = clock.GetUtcNow().UtcDateTime,
                 CreatedAtUtc = clock.GetUtcNow().UtcDateTime,
             });
             await db.SaveChangesAsync(ct);
+            return;
         }
-        else if (asset.Country is null)
+        // An ETF that a curated list describes keeps the list's text (lists are imported after the definitions).
+        var fromList = asset.MetadataSource?.StartsWith("Curated list", StringComparison.Ordinal) == true;
+        var setIndustry = industry is not null && asset.Industry != industry && (type == AssetType.Index || asset.Industry is null || !fromList);
+        if (asset.Country is null || setIndustry)
         {
-            asset.Country = venue.Country;
+            asset.Country ??= venue.Country;
+            if (setIndustry) asset.Industry = industry;
             await db.SaveChangesAsync(ct);
         }
     }

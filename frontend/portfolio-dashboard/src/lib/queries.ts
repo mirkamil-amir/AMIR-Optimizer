@@ -3,7 +3,7 @@ import { api } from './api'
 import { wordCase } from './format'
 import type {
   OptimizationTrial, OptimizationCheck,
-  AppSettings, Asset, AuditEvent, Backtest, BacktestRequest, BacktestSummary, CashEntry, CatalogueImportResult, HoldingsResponse,
+  AppSettings, Asset, AuditEvent, Backtest, BacktestRequest, Benchmark, BacktestSummary, CashEntry, CatalogueImportResult, HoldingsResponse,
   FxSync, MarketDataStatus, OptimizationRun, OptimizationRunSummary, Order, PagedResult, PaperTradeResult, Performance, Portfolio,
   PortfolioSettings, PortfolioSummary, PriceBar, Risk, RunStatus, Sector, StockAnalyst, StockDetail, StockFacets, StockLabels, StockLabelSummary, StockFinancials, StockFundamentals, StockListItem, StockTrend, SyncJob, TradeProposal,
   Transaction, UserAccountStatus, UserSummary, OneTimeCredential, MlCatalog, MlExperiment, MlExperimentRequest, MlExperimentSummary, MlBacktest,
@@ -47,6 +47,8 @@ export const keys = {
   sectors: ['sectors'] as const,
   stocks: (params: string) => ['stocks', params] as const,
   stock: (symbol: string) => ['stock', symbol] as const,
+  // Under the status key: a download or a new instrument changes which benchmarks have prices.
+  benchmarks: ['market-status', 'benchmarks'] as const,
   users: (status?: string, search?: string, page = 1) => ['admin-users', status ?? '', search ?? '', page] as const,
   audit: (page: number, action?: string) => ['admin-audit', page, action ?? ''] as const,
 }
@@ -365,7 +367,7 @@ export const usePrices = (symbol?: string, from?: string) =>
 export function useSync() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { symbols?: string[]; assetTypes?: ('Equity' | 'Etf' | 'Index')[]; startDate?: string; provider?: string; forceFullRefresh?: boolean }) =>
+    mutationFn: (body: { symbols?: string[]; assetTypes?: ('Equity' | 'Etf' | 'Index')[]; startDate?: string; provider?: string; forceFullRefresh?: boolean; includeNotTracked?: boolean }) =>
       api.post<SyncJob>(`${V1}/market-data/sync`, body),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.status }),
   })
@@ -380,10 +382,13 @@ export function useFxSync() {
   })
 }
 
+/** Every possible benchmark – indexes and ETFs, never a single stock (D-86). */
+export const useBenchmarks = () => useQuery({ queryKey: keys.benchmarks, queryFn: () => api.get<Benchmark[]>(`${V1}/benchmarks`), staleTime: 5 * 60_000 })
+
 export function useCreateAsset() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { symbol: string; name?: string; currency?: string; assetType: 'Equity' | 'Etf'; sector?: string }) =>
+    mutationFn: (body: { symbol: string; name?: string; currency?: string; assetType: 'Equity' | 'Etf' | 'Index'; sector?: string; tracks?: string }) =>
       api.post<Asset>(`${V1}/assets`, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.assets })

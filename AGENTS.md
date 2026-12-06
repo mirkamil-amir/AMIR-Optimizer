@@ -107,6 +107,9 @@ updates its entry in [docs/quant/formula-reference.md](docs/quant/formula-refere
   tell users to buy or sell.
 * **Analyst data (D-70):** third-party ratings, consensus and price targets are shown as published with the disclaimer
   that they are not a Matrix recommendation; never use them in an optimization, ML, Matrix Pilot or a reality check.
+* **Benchmarks (D-86):** a benchmark is an index or an ETF of the catalogue, never a single stock – checked on the server
+  (`BenchmarkRule`) wherever one is chosen; the UI uses the one picker `components/benchmark-select.tsx` (from
+  `GET /api/v1/benchmarks`). An ETF states what it tracks.
 * **News:** never fabricate or rewrite articles; store metadata and the provider's short summary only; link an
   article to a stock only via the provider's own ticker tag; record fetch failures instead of substituting content;
   images only with `News:ShowImages`; relevance is rule-based and never a price prediction; event comparisons say

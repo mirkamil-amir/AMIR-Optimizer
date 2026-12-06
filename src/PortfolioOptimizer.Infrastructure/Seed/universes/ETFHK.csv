@@ -1,3 +1,3 @@
 symbol,name,country,exchange,mic,currency,sector,industry,isin,wiki,type
-2800.HK,Tracker Fund of Hong Kong,HK,Hong Kong Stock Exchange,XHKG,HKD,,Exchange-traded index fund (Hang Seng Index),,,Etf
-2828.HK,Hang Seng China Enterprises Index ETF,HK,Hong Kong Stock Exchange,XHKG,HKD,,Exchange-traded index fund (Hang Seng China Enterprises Index),,,Etf
+2800.HK,Tracker Fund of Hong Kong,HK,Hong Kong Stock Exchange,XHKG,HKD,,Exchange-traded index fund (Hang Seng Index – the largest companies listed in Hong Kong),,,Etf
+2828.HK,Hang Seng China Enterprises Index ETF,HK,Hong Kong Stock Exchange,XHKG,HKD,,Exchange-traded index fund (Hang Seng China Enterprises – mainland Chinese companies listed in Hong Kong),,,Etf

@@ -58,7 +58,7 @@ export function notTrackedReason(r: ReasonRow): NotTrackedReason | null {
 }
 
 const REASONS: Record<NotTrackedReason, string> = {
-  'never-downloaded': 'never downloaded – listed from an index\'s members, no prices fetched yet (Download fetches them and starts tracking)',
+  'never-downloaded': 'never downloaded – listed from an index\'s members, no prices fetched yet (Download all, or the row\'s Download, fetches them and starts tracking)',
   'no-prices': 'a download was tried but brought no prices (the provider failed or has no history for the symbol)',
   'switched-off': 'switched off by an administrator (stored prices are kept but no longer refreshed)',
 }

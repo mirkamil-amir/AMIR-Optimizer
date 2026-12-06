@@ -42,8 +42,12 @@ public static class UniverseCurrency
         }
 
         var requested = string.IsNullOrWhiteSpace(requestedBenchmark) ? null : Asset.NormalizeSymbol(requestedBenchmark);
-        var requestedCurrency = requested is null ? null
-            : await db.Assets.AsNoTracking().Where(a => a.Symbol == requested).Select(a => a.Currency).SingleOrDefaultAsync(ct);
+        var requestedAsset = requested is null ? null
+            : await db.Assets.AsNoTracking().Where(a => a.Symbol == requested).Select(a => new { a.Currency, a.AssetType }).SingleOrDefaultAsync(ct);
+        // A single stock is never a benchmark (D-86): an index or an ETF only.
+        if (requestedAsset is not null && !BenchmarkRule.IsBenchmarkType(requestedAsset.AssetType))
+            throw new ValidationException("benchmarkSymbol", $"{requested} is a single stock; a benchmark must be an index or an ETF.");
+        var requestedCurrency = requestedAsset?.Currency;
 
         // A single-market analysis in that market's currency keeps comparing against that market (as before multi-currency
         // support): a foreign default benchmark such as SPY for a DAX selection is replaced by the index benchmark.

@@ -1,3 +1,3 @@
 symbol,name,country,exchange,mic,currency,sector,industry,isin,wiki,type
-XIC.TO,iShares Core S&P/TSX Capped Composite Index ETF,CA,Toronto Stock Exchange,XTSE,CAD,,Exchange-traded index fund (S&P/TSX Capped Composite),,,Etf
-XIU.TO,iShares S&P/TSX 60 Index ETF,CA,Toronto Stock Exchange,XTSE,CAD,,Exchange-traded index fund (S&P/TSX 60),,,Etf
+XIC.TO,iShares Core S&P/TSX Capped Composite Index ETF,CA,Toronto Stock Exchange,XTSE,CAD,,Exchange-traded index fund (S&P/TSX Capped Composite – the broad Canadian market),,,Etf
+XIU.TO,iShares S&P/TSX 60 Index ETF,CA,Toronto Stock Exchange,XTSE,CAD,,Exchange-traded index fund (S&P/TSX 60 – 60 large Canadian companies),,,Etf

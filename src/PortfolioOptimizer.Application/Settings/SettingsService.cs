@@ -29,7 +29,7 @@ public sealed class SettingsService(
         s.ActiveProvider = provider.Descriptor.Name;
         s.DefaultCurrency = request.DefaultCurrency.ToUpperInvariant();
         s.DefaultRiskFreeRate = request.DefaultRiskFreeRate;
-        s.DefaultBenchmark = Asset.NormalizeSymbol(request.DefaultBenchmark);
+        s.DefaultBenchmark = await BenchmarkRule.EnsureAsync(db, request.DefaultBenchmark, "defaultBenchmark", ct);
         s.StalePriceDays = request.StalePriceDays;
         s.UpdatedAtUtc = clock.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(ct);
