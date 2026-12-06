@@ -66,10 +66,10 @@ export function NewsCard({ article, imagesEnabled, compact = false }: { article:
             {article.assets.map((a) => (
               <span key={a.symbol} className="inline-flex items-center gap-0.5">
                 <Link {...stockLink(a.symbol)} className={cn('rounded border px-1.5 py-0.5 font-medium hover:bg-muted', a.onWatchlist && 'border-foreground/40')}
-                  title={`${a.name ?? a.symbol} – linked via ${a.matchMethod}${a.onWatchlist ? ' · on your watchlist' : ''}`}>
-                  {a.symbol}
+                  title={`${a.symbol} – linked via ${a.matchMethod}${a.onWatchlist ? ' · on your watchlist' : ''}`}>
+                  {a.name ?? a.symbol}
                 </Link>
-                <Button size="xs" variant="ghost" onClick={() => setCompare(a.symbol)} aria-label={`Compare ${a.symbol} price movement around this article`}
+                <Button size="xs" variant="ghost" onClick={() => setCompare(a.symbol)} aria-label={`Compare ${a.name ?? a.symbol} price movement around this article`}
                   title="Event and price-movement comparison">
                   Compare
                 </Button>

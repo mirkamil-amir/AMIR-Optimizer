@@ -106,4 +106,22 @@ describe('StoryRow in a portfolio (condensed)', () => {
     expect(compares).toHaveLength(2)
     expect(compares[0].parentElement).toBe(compares[1].parentElement)
   })
+
+  it('in a portfolio news frames only the holdings of that portfolio darkly and gives every other stock 0 %', () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const asset = (symbol: string, name: string, held: boolean) => ({ symbol, name, assetType: 'Equity', currency: 'USD', onWatchlist: false, held })
+    render(
+      <QueryClientProvider client={qc}><MemoryRouter>
+        <StoryRow story={{ ...story, assets: [asset('T', 'AT&T', true), asset('VZ', 'Verizon', true)] }}
+          exposure={[{ kind: 'Holding', label: 'T', weight: 0.162, basis: 'position value ÷ total value' }]} />
+      </MemoryRouter></QueryClientProvider>,
+    )
+    // Verizon is held by another portfolio (held: true) but not by this one: light frame, 0 %.
+    const att = screen.getByRole('link', { name: /^AT&T/ })
+    const verizon = screen.getByRole('link', { name: /^Verizon/ })
+    expect(att).toHaveTextContent('AT&T16.2%')
+    expect(att).toHaveClass('border-foreground/40')
+    expect(verizon).toHaveTextContent('Verizon0.0%')
+    expect(verizon).not.toHaveClass('border-foreground/40')
+  })
 })

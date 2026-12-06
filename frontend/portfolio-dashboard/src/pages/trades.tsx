@@ -10,7 +10,8 @@ import { EmptyState, ErrorState, InfoTip, LoadingBlock, Signed } from '@/compone
 import { ProposalStatusBadge, TradeProposalView } from '@/components/proposal'
 import { errorMessage } from '@/lib/api'
 import { usePortfolioContext } from '@/lib/portfolio-context'
-import { useCashLedger, useOrders, usePortfolioActivity, useProposals, useRebalancePreview, useReverseTransaction } from '@/lib/queries'
+import { useCashLedger, useHoldings, useOrders, usePortfolioActivity, useProposals, useRebalancePreview, useReverseTransaction } from '@/lib/queries'
+import { useCompanyNames, withCompanyNames } from '@/lib/company-names'
 import type { ActivitySource, PortfolioActivity, TradeProposal } from '@/lib/types'
 import { date, dateTime, money, qty } from '@/lib/format'
 import { NoPortfolio } from './shared'
@@ -91,6 +92,9 @@ function Activity({ currency, readOnly }: { currency: string; readOnly: boolean 
   const { portfolioId } = usePortfolioContext()
   const [page, setPage] = useState(1)
   const activity = usePortfolioActivity(portfolioId, page)
+  // Company name first, the ticker under it (owner, 2026-12-05, D-81).
+  const holdings = useHoldings(portfolioId)
+  const nameOf = useCompanyNames((activity.data?.items ?? []).map((a) => a.symbol), holdings.data?.holdings)
   const reverse = useReverseTransaction(portfolioId ?? '')
   const [pending, setPending] = useState<string | null>(null)
 
@@ -122,7 +126,12 @@ function Activity({ currency, readOnly }: { currency: string; readOnly: boolean 
             key: 'what', header: 'Positions', cell: (a) => (
               <span className="flex flex-wrap items-center gap-1">
                 <Badge variant="outline" className={kindStyle[a.kind]}>{a.kind}</Badge>
-                {a.symbol && <span className="font-medium">{a.symbol}</span>}
+                {a.symbol && (
+                  <span className="min-w-0">
+                    <span className="block max-w-56 truncate font-semibold" title={nameOf(a.symbol)}>{nameOf(a.symbol)}</span>
+                    {nameOf(a.symbol) !== a.symbol && <span className="block text-xs text-muted-foreground">{a.symbol}</span>}
+                  </span>
+                )}
                 {a.reversed && <Badge variant="secondary">Reversed</Badge>}
               </span>
             ),
@@ -170,7 +179,8 @@ function Proposals({ currency }: { currency: string }) {
   if (error) return <ErrorState error={error} />
   if (!data || data.items.length === 0)
     return <TabCard><EmptyState title="No trade proposals" description="Run an optimization and create a trade proposal, or rebalance to the latest run." /></TabCard>
-  const expanded = open ?? data.items.find((p) => p.status === 'Pending')?.id ?? null
+  // Nothing opens by itself (owner, 2026-12-05): a proposal unfolds only when clicked.
+  const expanded = open
   return (
     <div className="space-y-2">
       {data.items.map((p) => {
@@ -182,7 +192,7 @@ function Proposals({ currency }: { currency: string }) {
               type="button"
               className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50"
               aria-expanded={isOpen}
-              onClick={() => setOpen(isOpen ? '' : p.id)}
+              onClick={() => setOpen(isOpen ? null : p.id)}
             >
               {isOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
               <ProposalStatusBadge status={p.status} />
@@ -208,6 +218,7 @@ function OrderOutcome({ proposal }: { proposal: TradeProposal }) {
   const { portfolioId } = usePortfolioContext()
   const orders = useOrders(portfolioId, 1, proposal.id)
   const items = orders.data?.items ?? []
+  const nameOf = useCompanyNames(items.map((o) => o.symbol), proposal.lines.map((l) => ({ symbol: l.symbol, name: l.companyName })))
   if (items.length === 0) return null
   const rejected = items.filter((o) => o.status === 'Rejected')
   const partial = items.filter((o) => o.status === 'PartiallyFilled')
@@ -216,8 +227,8 @@ function OrderOutcome({ proposal }: { proposal: TradeProposal }) {
     <div className="rounded-md border px-3 py-2 text-sm" role="status" aria-label="Order outcome">
       <span className="font-medium">{filled} of {items.length} order{items.length === 1 ? '' : 's'} filled</span>
       <span className="text-muted-foreground"> – the trades are listed under Transactions.</span>
-      {partial.map((o) => <div key={o.id} className="text-xs text-muted-foreground">{o.side} {o.symbol}: {qty(o.filledQuantity)} of {qty(o.requestedQuantity)} filled{o.message ? ` – ${o.message}` : ''}</div>)}
-      {rejected.map((o) => <div key={o.id} className="text-xs text-warn">{o.side} {o.symbol} rejected{o.message ? `: ${o.message}` : ''} – nothing was traded.</div>)}
+      {partial.map((o) => <div key={o.id} className="text-xs text-muted-foreground">{o.side} {nameOf(o.symbol)}: {qty(o.filledQuantity)} of {qty(o.requestedQuantity)} filled{o.message ? ` – ${o.message}` : ''}</div>)}
+      {rejected.map((o) => <div key={o.id} className="text-xs text-warn">{o.side} {nameOf(o.symbol)} rejected{o.message ? `: ${o.message}` : ''} – nothing was traded.</div>)}
     </div>
   )
 }
@@ -226,6 +237,9 @@ function Cash({ currency }: { currency: string }) {
   const { portfolioId } = usePortfolioContext()
   const [page, setPage] = useState(1)
   const { data, isLoading, error } = useCashLedger(portfolioId, page)
+  const holdings = useHoldings(portfolioId)
+  const held = holdings.data?.holdings ?? []
+  const nameOf = useCompanyNames([], held)
   if (isLoading) return <LoadingBlock />
   if (error) return <ErrorState error={error} />
   return (
@@ -237,7 +251,7 @@ function Cash({ currency }: { currency: string }) {
         columns={[
           { key: 't', header: 'Time', cell: (c) => dateTime(c.timestampUtc) },
           { key: 'ty', header: 'Type', cell: (c) => c.type.replace(/([a-z])([A-Z])/g, '$1 $2') },
-          { key: 'd', header: 'Description', cell: (c) => <span className="text-muted-foreground">{c.description}</span> },
+          { key: 'd', header: 'Description', cell: (c) => <span className="text-muted-foreground">{withCompanyNames(c.description, held.map((h) => h.symbol), nameOf)}</span> },
           { key: 'a', header: 'Amount', align: 'right', cell: (c) => <Signed value={c.amount}>{money(c.amount, currency, { signed: true })}</Signed> },
           { key: 'b', header: 'Balance after', align: 'right', cell: (c) => money(c.balanceAfter, currency) },
         ]}

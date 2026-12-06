@@ -5,7 +5,7 @@ test.use({ storageState: ADMIN_STATE })
 
 const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Core sections' }).first()
 
-async function runOptimization(page: Page, portfolioId: string, method: string) {
+async function runOptimization(page: Page, portfolioId: string, method: string, save = true) {
   await page.goto(`/portfolios/${portfolioId}/optimize`)
   await expect(page.getByRole('heading', { name: 'Math Optimization' })).toBeVisible()
   await page.getByRole('combobox', { name: 'Optimization method' }).click()
@@ -14,7 +14,7 @@ async function runOptimization(page: Page, portfolioId: string, method: string) 
   await expect(page).toHaveURL(new RegExp(`/portfolios/${portfolioId}/optimize/[0-9a-f-]{36}$`), { timeout: 120_000 })
   // Only successful runs can be backtested or compared.
   await expect(page.getByText('What your result means')).toBeVisible({ timeout: 30_000 })
-  await saveResult(page)
+  if (save) await saveResult(page)
 }
 
 /**
@@ -67,8 +67,10 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   await expect(page).toHaveURL(/\/portfolios\/[0-9a-f-]{36}\?created=1$/)
   const portfolioId = page.url().match(/portfolios\/([0-9a-f-]{36})/)![1]
   await runOptimization(page, portfolioId, 'Minimum variance')
-  await runOptimization(page, portfolioId, 'Equal weight')
-  await expectAllSectionsVisible(page, ['Allocation', 'Efficient frontier', 'Correlation', 'Risk', 'Performance'], 'math-optimization.png')
+  // The second stays unsaved for now: a saved run opens only as a record in Trace (D-81), the steps belong to the unsaved one.
+  await runOptimization(page, portfolioId, 'Equal weight', false)
+  const eqResult = page.url()
+  await expectAllSectionsVisible(page, ['Allocation', 'Efficient frontier', 'Correlation', 'Risk', 'In-sample figures'], 'math-optimization.png')
   await expect(page.getByText('Weight by sector', { exact: true })).toBeVisible()
   // Company names first (D-77): the allocation table shows the company above the ticker.
   await expect(page.getByRole('table', { name: 'Recommended allocation' }).getByRole('columnheader', { name: /Company/ })).toBeVisible()
@@ -82,16 +84,15 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   await full.getByRole('button', { name: 'Remove JNJ from watchlist' }).click()
   await expect(full.getByRole('button', { name: 'Add JNJ to watchlist' })).toBeVisible()
   await page.keyboard.press('Escape')
-  // Steps (D-79, D-80): a saved run opens on Result, step 5 of seven; each step says only In process, Done or Waiting, and
-  // the bar under them fills from left to right (4 done + Result in process + Save done, of 7).
+  // Steps (D-79, D-80): the unsaved result is step 5 of seven; each step says only In process, Done or Waiting, Save waits.
   const steps = page.getByRole('navigation', { name: 'Steps' })
   const current = steps.locator('[aria-current="step"]')
   await expect(steps.getByRole('listitem')).toHaveCount(7)
   await expect(current).toContainText('Result')
   await expect(current).toContainText('In process')
-  await expect(steps.getByRole('listitem').last()).toContainText('Done')
+  await expect(steps.getByRole('listitem').last()).toContainText('Waiting')
   await expect(steps).not.toContainText(/edit or start over|what would change/)
-  await expect(steps.getByRole('progressbar', { name: 'Optimization progress' })).toHaveAttribute('aria-valuenow', '79')
+  await expect(steps.getByRole('progressbar', { name: 'Optimization progress' })).toBeVisible()
   const solverTabs = page.getByRole('navigation', { name: 'Solver sections' })
   await expect(solverTabs.getByRole('link')).toHaveText(['Optimizations', 'Arena', 'Trade', 'Trace'])
   // Model Selection, Stock Review and Mandate are three screens, filled with this run's settings; no earlier mandates.
@@ -115,31 +116,43 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   await expect(page.getByLabel('Max weight per asset (%)')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Validate', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Check setup' })).toHaveCount(0) // one button: Validate
-  // Trace is Solver's own list: a row opens that run's result.
+  // Trace is Solver's own list: a row opens that run as a read-only record (D-81) – nothing runs from it.
   await solverTabs.getByRole('link', { name: 'Trace', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/portfolios/${portfolioId}/optimize/trace$`))
   await expect(page.getByRole('table', { name: 'ML Optimizations of this portfolio' })).toHaveCount(0)
   await page.getByRole('table', { name: 'Math Optimizations of this portfolio' }).getByRole('row').filter({ hasText: 'Minimum variance' }).click()
+  await expect(page).toHaveURL(new RegExp(`/portfolios/${portfolioId}/optimize/trace/[0-9a-f-]{36}$`))
   await expect(page.getByRole('heading', { level: 2, name: 'Minimum variance' })).toBeVisible()
-  // Result → Backtesting → Save (the last step) → Arena → Trade (sub-tabs), each by Next; all work on this optimization only.
+  await expect(page.getByText('Saved record – read only')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Next', exact: true })).toHaveCount(0)
+  // The unsaved result: Result → Backtesting → Save (the last step) → Arena, each by Next; all on this optimization only.
+  await page.goto(eqResult)
   await page.getByRole('link', { name: 'Next', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/portfolios/${portfolioId}/optimize/[0-9a-f-]{36}/backtest$`))
   await expect(current).toContainText('Backtesting')
-  await expect(page.getByRole('region', { name: 'Backtest an optimization' })).toContainText('Math · Minimum Variance')
+  await expect(page.getByRole('region', { name: 'Backtest an optimization' })).toContainText('Math · Equal Weight')
   await expect(page.getByRole('radiogroup', { name: 'Optimization' })).toHaveCount(0)
   await page.getByRole('link', { name: 'Next', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/portfolios/${portfolioId}/optimize/[0-9a-f-]{36}/save$`))
-  await expect(page.getByText('This Math Optimization is saved.')).toBeVisible()
+  await page.getByRole('button', { name: 'Save Math Optimization' }).click()
+  await expect(page.getByText('This Math Optimization is saved.')).toBeVisible({ timeout: 30_000 })
   await page.getByRole('link', { name: 'Next', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/portfolios/${portfolioId}/optimize/[0-9a-f-]{36}/arena$`))
   await expect(solverTabs.locator('[aria-current="page"]')).toHaveText('Arena')
   await expect(steps).toHaveCount(0)
-  await expect(page.getByRole('combobox', { name: 'Optimization' })).toContainText('Minimum variance')
-  await expect(page.getByText(/^Strategy A:/)).toBeVisible()
-  await page.getByRole('link', { name: 'Next', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/portfolios/${portfolioId}/optimize/[0-9a-f-]{36}/trade$`))
-  await expect(solverTabs.locator('[aria-current="page"]')).toHaveText('Trade')
-  await expect(page.getByText('Trade proposal', { exact: true })).toBeVisible()
+  // From Save the Arena form has this optimization as Strategy A (D-83).
+  await expect(page.getByRole('combobox', { name: 'Strategy A' })).toContainText('Equal Weight')
+  // Trade (D-84): a card to choose a saved optimization, then Create trade proposal; New trade proposal goes back.
+  await solverTabs.getByRole('link', { name: 'Trade', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/portfolios/${portfolioId}/optimize/trade$`))
+  await expect(page.getByText('Create a trade proposal for an optimization')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Create trade proposal' })).toBeDisabled()
+  await page.getByRole('combobox', { name: 'Optimization' }).click()
+  await page.getByRole('option', { name: /Minimum variance/ }).first().click()
+  await page.getByRole('button', { name: 'Create trade proposal' }).click()
+  await expect(page.getByRole('heading', { name: /^Trade proposal for Minimum variance/ })).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'New trade proposal' }).click()
+  await expect(page.getByText('Create a trade proposal for an optimization')).toBeVisible()
   if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.SCREENSHOT_DIR}/math-trade.png`, fullPage: true })
 
   // ML Optimization: a tab of the same portfolio, same layout, the portfolio's universe by default.
@@ -151,13 +164,13 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   await acceptDownloadIfAsked(page)
   await expect(page).toHaveURL(new RegExp(`/portfolios/${portfolioId}/ml-optimize/[0-9a-f-]{36}$`), { timeout: 120_000 })
   await expect(page.getByRole('region', { name: 'Allocation' })).toBeVisible({ timeout: 180_000 })
-  await expectAllSectionsVisible(page, ['Model check', 'Allocation', 'Validation & test', 'Walk-forward backtest (test period)', 'Explainability'], 'ml-optimization.png')
+  await expectAllSectionsVisible(page, ['Model check', 'Allocation', 'Validation & test', 'Explainability'], 'ml-optimization.png')
   await expect(page.getByRole('navigation', { name: 'Steps' }).locator('[aria-current="step"]')).toContainText('Result')
   // Every feature of the model is explained in plain language – inside Explainability, folded since AMIR-68.
   await page.getByRole('button', { name: 'Explainability', exact: true }).click()
   await page.getByRole('button', { name: /^What the \d+ features mean/ }).click()
   await expect(page.getByRole('list', { name: 'Features of this model' }).getByRole('listitem').first()).toContainText('Why a model may use it')
-  // Unsaved until Save (D-80): the Arena and Trade ask for it, Trace does not list it yet.
+  // Unsaved until Save (D-80): Trace does not list it yet.
   await expect(page.getByRole('navigation', { name: 'Steps' }).getByRole('listitem').last()).toContainText('Waiting')
   const mlResult = page.url()
   // Its Backtesting step names it at once (it waited for ever before the list included unsaved results).
@@ -167,8 +180,9 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   const items = page.getByRole('navigation', { name: 'Steps' }).getByRole('listitem')
   const tops = await Promise.all((await items.all()).map(async (li) => (await li.boundingBox())!.y))
   expect(new Set(tops).size).toBe(1)
+  // The Arena opens on its form whatever the tab came from (D-83); only saved optimizations are offered there.
   await page.goto(`${mlResult}/arena`)
-  await expect(page.getByText('Save this optimization first')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Face off' })).toBeVisible()
   await page.goto(`/portfolios/${portfolioId}/ml-optimize/trace`)
   await expect(page.getByText('No ML Optimizations yet')).toBeVisible()
   await page.goto(mlResult)
@@ -193,7 +207,7 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   await acceptDownloadIfAsked(page)
   await expect(page).toHaveURL(/\/backtest\/[0-9a-f-]{36}$/, { timeout: 120_000 })
   await expect(page.getByText(/Math: Minimum Variance/).first()).toBeVisible()
-  // Monthly returns as a line chart; the rebalance log folded until opened.
+  // Monthly returns as the same grid as on View (D-85); the rebalance log folded until opened.
   await expect(page.getByText('Monthly returns', { exact: true })).toBeVisible({ timeout: 120_000 })
   const log = page.getByRole('button', { name: /^Rebalance log/ })
   await expect(log).toHaveAttribute('aria-expanded', 'false')
@@ -240,10 +254,23 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   await expect(tabs.getByRole('link')).toHaveText(['View', 'Solver', 'Pattern', 'Pilot', 'Ledger'])
   const runList = (await (await page.request.get(`/api/v1/portfolios/${portfolioId}/optimization-runs?pageSize=20`)).json()) as { items: { id: string; objective: string }[] }
   const minVar = runList.items.find((r) => r.objective === 'MinimumVariance')!.id
+  // A saved run is a read-only record in Trace (D-81): its Backtesting step leads there – saved backtests, no Rewind.
   await page.goto(`/portfolios/${portfolioId}/optimize/${minVar}/backtest`)
-  await expect(page.getByText('Earlier backtests of this optimization', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/optimize/trace/${minVar}$`))
+  await expect(page.getByText('Saved record – read only')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Backtesting' }).getByText('Growth of capital (backtest)')).toBeVisible()   // full width, no list beside it (D-82)
+  await expect(page.getByRole('button', { name: 'Rewind' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Edit mandate' })).toHaveCount(0)
+  // Optimizations always starts a new optimization.
+  await page.getByRole('navigation', { name: 'Solver sections' }).getByRole('link', { name: 'Optimizations' }).click()
+  await expect(page).toHaveURL(new RegExp(`/portfolios/${portfolioId}/optimize$`))
   await page.goto(`/portfolios/${portfolioId}/optimize/${minVar}/arena`)
-  await expect(page.getByText('Earlier comparisons of this optimization', { exact: true })).toBeVisible()
+  // The Arena opens on its form (D-83): A and B are chosen first; an earlier comparison opens only when picked.
+  await expect(page.getByRole('button', { name: 'Face off' })).toBeVisible()
+  await expect(page.getByText(/^A: Minimum Variance/)).toHaveCount(0)
+  await page.getByRole('combobox', { name: 'Or open an earlier comparison' }).click()
+  await page.getByRole('option').first().click()
+  await expect(page.getByRole('combobox', { name: 'Comparison' })).toBeVisible()
   await expect(page.getByText(/^A: Minimum Variance/).first()).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole('combobox', { name: 'Portfolio', exact: true })).toHaveCount(0)   // the portfolio is fixed here
   // Trace is a sub-tab of Solver and of Pattern (D-79), each with its own runs; the old URL leads to Solver's.
@@ -273,7 +300,7 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   // Overview: the former Performance charts and the former Holdings page, each once; no efficient frontier any more.
   await tabs.getByRole('link', { name: 'View' }).click()
   await expect(tabs.getByRole('link', { name: 'Performance' })).toHaveCount(0)
-  const vsBenchmark = await page.getByText('Portfolio vs benchmark', { exact: true }).boundingBox()
+  const vsBenchmark = await page.getByText('Growth of capital (recorded)', { exact: true }).boundingBox()
   const holdingsSection = page.getByRole('region', { name: 'Holdings', exact: true })
   await expect(holdingsSection).toBeVisible({ timeout: 30_000 })
   expect((await holdingsSection.boundingBox())!.y).toBeGreaterThan(vsBenchmark!.y)

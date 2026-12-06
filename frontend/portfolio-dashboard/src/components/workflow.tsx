@@ -85,12 +85,16 @@ export function OptimizerTabs({ active, links, label }: { active: OptimizerTab; 
 }
 
 /** Arena and Trade work on one optimization: which one, chosen from this tab's successful optimizations. */
-export function OptimizationPicker({ items, value, onChange }: { items: { id: string; label: string }[]; value: string; onChange: (id: string) => void }) {
+export function OptimizationPicker({ items, value, onChange, label = 'Optimization', placeholder }: {
+  items: { id: string; label: string }[]; value: string | null; onChange: (id: string) => void; placeholder?: string
+  /** What is picked (the Arena picks a comparison with it, D-82). */
+  label?: string
+}) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-      <span className="text-muted-foreground">Optimization</span>
-      <Select value={value} onValueChange={(v) => onChange(String(v))} items={items.map((i) => ({ value: i.id, label: i.label }))}>
-        <SelectTrigger className="w-80 max-w-full" aria-label="Optimization"><SelectValue /></SelectTrigger>
+      <span className="text-muted-foreground">{label}</span>
+      <Select value={value} onValueChange={(v) => v && onChange(String(v))} items={items.map((i) => ({ value: i.id, label: i.label }))}>
+        <SelectTrigger className="w-96 max-w-full" aria-label={label}><SelectValue placeholder={placeholder} /></SelectTrigger>
         <SelectContent>{items.map((i) => <SelectItem key={i.id} value={i.id}>{i.label}</SelectItem>)}</SelectContent>
       </Select>
     </div>
@@ -207,8 +211,12 @@ export function NextBar({ to, text }: { to: string; text: string }) {
  * 24 hours, and lost when the server restarts – until Save stores them. Only saved optimizations appear in Trace and can
  * go to the Arena or Trade.
  */
-export function SaveStep({ kind, saved, pending, error, onSave, arenaTo }: {
+export function SaveStep({ kind, saved, pending, error, onSave, arenaTo, tradeTo, recordTo }: {
   kind: 'math' | 'ml'; saved: boolean; pending: boolean; error: unknown; onSave: () => void; arenaTo: string
+  /** Trade with this optimization preselected (D-84). */
+  tradeTo: string
+  /** Its read-only record in Trace (D-81). */
+  recordTo: string
 }) {
   const what = kind === 'math' ? 'Math Optimization' : 'ML Optimization'
   if (saved)
@@ -216,7 +224,11 @@ export function SaveStep({ kind, saved, pending, error, onSave, arenaTo }: {
       <div className="space-y-4">
         <Card><CardContent className="space-y-2 p-4 text-sm">
           <p className="font-medium">This {what} is saved.</p>
-          <p className="text-muted-foreground">It is listed in Trace with its backtests and can be faced in the Arena or turned into a trade proposal.</p>
+          <p className="text-muted-foreground">It is listed in Trace with its backtests – opened from there it is a read-only record – and can be faced in the Arena or turned into a trade proposal. A new optimization starts under Optimizations.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" render={<Link to={recordTo} />}>Open in Trace</Button>
+            <Button size="sm" variant="outline" render={<Link to={tradeTo} />}>Create a trade proposal</Button>
+          </div>
         </CardContent></Card>
         <NextBar to={arenaTo} text="Face this optimization against another one in the Arena." />
       </div>
@@ -234,15 +246,5 @@ export function SaveStep({ kind, saved, pending, error, onSave, arenaTo }: {
         <Button onClick={onSave} disabled={pending}>{pending ? 'Saving…' : `Save ${what}`}</Button>
       </div>
     </CardContent></Card>
-  )
-}
-
-/** Arena and Trade need a saved optimization (D-80). */
-export function SaveFirst({ saveTo }: { saveTo: string }) {
-  return (
-    <Notice level="action" title="Save this optimization first"
-      action={<Button size="sm" render={<Link to={saveTo} />}>Open Save</Button>}>
-      The Arena and Trade work on saved optimizations only.
-    </Notice>
   )
 }

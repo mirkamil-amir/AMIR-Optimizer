@@ -190,14 +190,3 @@ export function modelCheck(e: MlExperiment, backtest?: MlBacktest): ModelCheckIt
     out.push({ label: 'Sample size', value: 'Exploratory', kind: 'caution', tone: 'weak', reading: 'Too few independent test periods for robust conclusions.' })
   return out
 }
-
-// ------------------------------------------------------------------ company names first
-
-/**
- * Company name of a ticker, for chart labels (owner, 2026-12-04, D-77: always the company name before the ticker); the
- * ticker when the name is unknown. Tables keep the ticker beside the name.
- */
-export function companyNames(rows: { symbol: string; name?: string | null }[]): (symbol: string) => string {
-  const names = new Map(rows.filter((r) => r.name).map((r) => [r.symbol, r.name!]))
-  return (symbol) => names.get(symbol) ?? symbol
-}

@@ -4,7 +4,6 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Legend, RiskContributionChart, seriesColor } from '@/components/charts'
 import { DataBadge, ErrorState, InfoTip, LoadingBlock, MetricCard, MetricValue, PageHeader } from '@/components/common'
 import { ChangeText } from '@/components/watchlist'
 import { date, dateTime, num, objectiveLabels, pct } from '@/lib/format'
@@ -113,15 +112,10 @@ function Report({ r }: { r: RealityCheck }) {
             sub={r.risk.averageCorrelationOnStressDays !== null ? `${num(r.risk.averageCorrelationOnStressDays, 2)} on the ${r.risk.stressDays} worst days` : undefined}
             hint="Average pairwise correlation of the holdings over the window, and on the worst 10% of days of an equal-weight basket of them." />
         </div>
-        <Card>
-          <CardHeader><CardTitle className="text-sm">Weight vs. share of risk</CardTitle>
-            <CardDescription className="text-xs">Risk share = wᵢ(Σw)ᵢ / wᵀΣw. A bar much longer for risk than for weight means the position adds more risk than its size suggests.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Legend items={[{ name: 'Weight', color: seriesColor(0) }, { name: 'Share of risk', color: seriesColor(1) }]} />
-            <RiskContributionChart items={r.risk.contributions.map((c) => ({ symbol: c.symbol, weight: c.weight, risk: c.riskShare }))} />
-          </CardContent>
-        </Card>
+        {/* The per-holding chart is the Result's "Risk contribution by holding" (D-85) – the same numbers, shown once. */}
+        <p className="text-xs text-muted-foreground">
+          Weight against share of risk per holding: <Link className="underline" to={`/optimize/${r.runId}`}>Risk contribution by holding</Link> in the optimization's Result.
+        </p>
       </section>
 
       <section aria-labelledby="history" className="space-y-3">

@@ -35,11 +35,12 @@ export function HoldingsTable({ data, loading, currency: ccy, account, portfolio
   // Same layout as the trade proposal: price in the valuation currency with the rate, then the original price with its date.
   const columns: Column<Holding>[] = [
     {
-      key: 'symbol', header: 'Symbol', sortValue: (h) => h.symbol,
+      key: 'symbol', header: 'Company', sortValue: (h) => h.name ?? h.symbol,
+      // Company name first and bold, the ticker under it (owner, 2026-12-05, D-81).
       cell: (h) => (
         <div>
-          <div className="font-medium">{h.symbol}</div>
-          <div className="max-w-48 truncate text-xs text-muted-foreground">{h.name}</div>
+          <div className="max-w-48 truncate font-semibold" title={h.name ?? h.symbol}>{h.name ?? h.symbol}</div>
+          <div className="text-xs text-muted-foreground">{h.symbol}</div>
         </div>
       ),
     },
@@ -110,7 +111,7 @@ export function HoldingsTable({ data, loading, currency: ccy, account, portfolio
             onRowClick={setSelected}
             dense maxRows={10} pageSize={50} fullScreen="Holdings"
             toolbar={toolbar}
-            placeholder="Search symbol or name"
+            placeholder="Search company or symbol"
             matches={(h, q) => h.symbol.toLowerCase().includes(q) || (h.name ?? '').toLowerCase().includes(q)}
             breakdown={`${open.toLocaleString()} open position${open === 1 ? '' : 's'}${rows.length > open ? ` · ${(rows.length - open).toLocaleString()} closed or target-only` : ''}`}
             empty={sector !== 'all' ? 'No holdings in this sector.' : 'No holdings yet. Positions appear here after you confirm a simulated trade proposal.'}
@@ -136,8 +137,8 @@ function HoldingSheet({ holding, onClose, currency, account, portfolioId }: { ho
         {holding && (
           <>
             <SheetHeader>
-              <SheetTitle>{holding.symbol}</SheetTitle>
-              <SheetDescription>{holding.name}{holding.sector ? ` · ${holding.sector}` : ''}</SheetDescription>
+              <SheetTitle>{holding.name ?? holding.symbol}</SheetTitle>
+              <SheetDescription>{holding.symbol}{holding.sector ? ` · ${holding.sector}` : ''}</SheetDescription>
             </SheetHeader>
             <div className="space-y-5 px-4 pb-6">
               <div className="grid grid-cols-2 gap-3 text-sm">
@@ -156,7 +157,7 @@ function HoldingSheet({ holding, onClose, currency, account, portfolioId }: { ho
                 {prices.isLoading ? <LoadingBlock height="h-48" /> : prices.data && prices.data.items.length > 1 ? (
                   <TimeSeriesChart
                     dates={prices.data.items.map((p) => p.date)}
-                    series={[{ name: holding.symbol, values: prices.data.items.map((p) => p.close) }]}
+                    series={[{ name: holding.name ?? holding.symbol, values: prices.data.items.map((p) => p.close) }]}
                     format={(v) => money(v, holding.currency, { decimals: 0 })}
                     height={200}
                   />

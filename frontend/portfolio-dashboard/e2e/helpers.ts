@@ -100,8 +100,9 @@ export async function validateAndSolve(page: Page, timeout = 120_000) {
 }
 
 /**
- * Save (D-80), the last step: a result is held unsaved until saved. From a result (or its Backtesting) screen: open Save,
- * save, and return to the result. Arena, Trade, Trace and the lists across portfolios show saved optimizations only.
+ * Save (D-80), the last step: a result is held unsaved until saved. From a result (or its Backtesting) screen: open Save and
+ * save; the page stays on Save, since a saved run opens only as a read-only record in Trace (D-81). Arena, Trade, Trace and
+ * the lists across portfolios show saved optimizations only.
  */
 export async function saveResult(page: Page) {
   const steps = page.getByRole('navigation', { name: 'Steps' })
@@ -109,6 +110,4 @@ export async function saveResult(page: Page) {
   await expect(page).toHaveURL(/\/save$/)
   await page.getByRole('button', { name: /^Save (Math|ML) Optimization$/ }).click()
   await expect(page.getByText(/^This (Math|ML) Optimization is saved\.$/)).toBeVisible({ timeout: 30_000 })
-  await steps.getByRole('link', { name: /Result/ }).click()
-  await expect(page).toHaveURL(/\/(ml-)?optimize\/[0-9a-f-]{36}$/)
 }

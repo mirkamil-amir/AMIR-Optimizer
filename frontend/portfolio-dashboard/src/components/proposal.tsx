@@ -1,5 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import {
@@ -10,6 +9,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { SearchableTable, type Column } from '@/components/data-table'
 import { MetricCard, Notice } from '@/components/common'
 import { convertedPrice } from '@/lib/currency'
@@ -19,7 +19,6 @@ import { useExecuteProposal } from '@/lib/queries'
 import { MatrixLoader } from '@/components/matrix-loader'
 import type { ProposalLine, TradeProposal } from '@/lib/types'
 import { dateTime, money, pct, qty } from '@/lib/format'
-import { cn } from '@/lib/utils'
 
 const actionStyle: Record<string, string> = {
   Buy: 'border-gain/40 text-gain',
@@ -34,45 +33,72 @@ export function ProposalStatusBadge({ status }: { status: TradeProposal['status'
 }
 
 /**
- * The trade-proposal card of Math and ML Optimization: a button creates (or recalculates) the proposal, which opens
- * below; the title folds it away so it does not cover the results, leaving a one-line summary.
+ * Solver's and Pattern's Trade (owner, 2026-12-05, D-84): first a card to choose a saved optimization and create its trade
+ * proposal; then the proposal across the width with Recalculate and New trade proposal (back to the card). `value` is the
+ * chosen optimization, kept by the page (Pattern needs the chosen experiment's predictions to create one).
  */
-export function TradeProposalCard({ description, proposal, currency, pending, disabled = false, onCreate }: {
-  description: ReactNode; proposal: TradeProposal | null; currency: string; pending: boolean; disabled?: boolean; onCreate: () => Promise<void>
+export function TradeForOptimization({ items, value, onChange, ready = true, currency, description, onCreate }: {
+  items: { id: string; label: string }[]
+  value: string | null
+  onChange: (id: string | null) => void
+  /** False while what the chosen optimization needs to create a proposal is still loading. */
+  ready?: boolean
+  currency: string
+  description: ReactNode
+  onCreate: (id: string) => Promise<TradeProposal>
 }) {
-  const [open, setOpen] = useState(true)
-  const id = useId()
-  const orders = proposal?.lines.filter((l) => l.action === 'Buy' || l.action === 'Sell').length ?? 0
+  const [created, setCreated] = useState<{ id: string; proposal: TradeProposal } | null>(null)
+  const [pending, setPending] = useState(false)
+  const chosen = items.find((i) => i.id === value)
+  async function create(id: string) {
+    setPending(true)
+    try {
+      setCreated({ id, proposal: await onCreate(id) })
+    } catch (e) {
+      toast.error('Could not create trade proposal', { description: errorMessage(e) })
+    }
+    setPending(false)
+  }
+
+  if (created) {
+    const label = items.find((i) => i.id === created.id)?.label ?? 'this optimization'
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">Trade proposal for {label}</h2>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" disabled={pending} onClick={() => create(created.id)}>{pending && <MatrixLoader />} Recalculate</Button>
+            <Button variant="outline" size="sm" onClick={() => setCreated(null)}>New trade proposal</Button>
+          </div>
+        </div>
+        <TradeProposalView proposal={created.proposal} currency={currency} />
+      </div>
+    )
+  }
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <div className="min-w-0">
-          <CardTitle className="text-sm">
-            {proposal ? (
-              <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}
-                className="flex items-center gap-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-                <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden />
-                Trade proposal
-                {!open && (
-                  <span className="text-xs font-normal text-muted-foreground">
-                    ({orders} {orders === 1 ? 'order' : 'orders'} · buys {money(proposal.totalBuys, currency)} · sells {money(proposal.totalSells, currency)})
-                  </span>
-                )}
-              </button>
-            ) : 'Trade proposal'}
-          </CardTitle>
-          <CardDescription className="text-xs">{description}</CardDescription>
-        </div>
-        <Button variant={proposal ? 'outline' : 'default'} disabled={pending || disabled} onClick={async () => { await onCreate(); setOpen(true) }}>
-          {pending && <MatrixLoader />}
-          {proposal ? 'Recalculate' : 'Create trade proposal'}
-        </Button>
+      <CardHeader>
+        <CardTitle className="text-sm">Create a trade proposal for an optimization</CardTitle>
+        <CardDescription className="text-xs">{description}</CardDescription>
       </CardHeader>
-      {proposal && open && (
-        <CardContent id={id}>
-          <TradeProposalView proposal={proposal} currency={currency} />
-        </CardContent>
-      )}
+      <CardContent className="space-y-4">
+        {items.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No saved optimization yet: solve one under Optimizations and save it.</p>
+        ) : (
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <span className="text-xs font-medium">Optimization</span>
+              <Select value={value} onValueChange={(v) => onChange(v ? String(v) : null)} items={items.map((i) => ({ value: i.id, label: i.label }))}>
+                <SelectTrigger className="w-full" aria-label="Optimization"><SelectValue placeholder="Choose an optimization" /></SelectTrigger>
+                <SelectContent>{items.map((i) => <SelectItem key={i.id} value={i.id}>{i.label}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <Button disabled={!chosen || !ready || pending} onClick={() => value && create(value)}>
+              {pending && <MatrixLoader />} Create trade proposal
+            </Button>
+          </div>
+        )}
+      </CardContent>
     </Card>
   )
 }

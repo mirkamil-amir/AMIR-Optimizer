@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
-  AllocationDonut, ChartCard, CorrelationHeatmap, MonthlyReturnsGrid, RiskContributionChart, TimeSeriesChart,
+  AllocationDonut, ChartCard, CorrelationHeatmap, MonthlyReturnsCard, RiskContributionChart, TimeSeriesChart,
   WeightsOverTimeChart, timeSeriesTable,
 } from '@/components/charts'
 import { DataBadge, EmptyState, ErrorState, LoadingBlock, MetricCard, MetricGroup, MetricValue, ResultSection, Signed, Warnings } from '@/components/common'
@@ -12,8 +12,9 @@ import { CurrencyExposureList, ReportingCurrencySelect, ReportingNote, Valuation
 import { HoldingsTable } from '@/components/holdings-table'
 import { PortfolioNewsSection } from '@/components/wire'
 import { portfolioPath, usePortfolioContext } from '@/lib/portfolio-context'
-import { useHoldings, useMarketSummary, usePerformance, useProposals, useRisk, useRuns, useTransactions } from '@/lib/queries'
-import { date, dateTime, money, num, objectiveLabels, pct, qty, relativeTime } from '@/lib/format'
+import { useHoldings, useMarketSummary, useMlExperiments, usePerformance, useProposals, useRisk, useRuns, useTransactions } from '@/lib/queries'
+import { date, dateTime, familyLabels, money, num, objectiveLabels, pct, qty, relativeTime } from '@/lib/format'
+import { notesWithNames, useCompanyNames } from '@/lib/company-names'
 import { NoPortfolio } from './shared'
 
 const ranges = [
@@ -49,7 +50,6 @@ export function OverviewPage() {
   const holdings = useHoldings(portfolioId, reporting)
   const perf = usePerformance(portfolioId, rangeStart(range), reporting)
   const risk = useRisk(portfolioId)
-  const runs = useRuns(portfolioId)
   const proposals = useProposals(portfolioId)
   const tx = useTransactions(portfolioId, 1, undefined, 6)
   const status = useMarketSummary()
@@ -59,6 +59,14 @@ export function OverviewPage() {
     .sort((a, b) => a.createdAtUtc.localeCompare(b.createdAtUtc))
     .map((p) => ({ date: p.createdAtUtc.slice(0, 10), weights: Object.fromEntries(p.lines.filter((l) => l.resultingWeight > 0).map((l) => [l.symbol, l.resultingWeight])) })),
   [proposals.data])
+  // Company names before tickers in every chart, list and note of the page (owner, 2026-12-05, D-81).
+  const known = useMemo(() => [
+    ...(holdings.data?.holdings ?? []),
+    ...(proposals.data?.items ?? []).flatMap((p) => p.lines.map((l) => ({ symbol: l.symbol, name: l.companyName }))),
+  ], [holdings.data, proposals.data])
+  const tickers = [...(risk.data?.correlationSymbols ?? []), ...(risk.data?.contributions ?? []).map((c) => c.symbol), ...(tx.data?.items ?? []).map((t) => t.symbol)]
+  const nameOf = useCompanyNames(tickers, known)
+  const noteSymbols = [...tickers, ...known.map((k) => k.symbol)]
 
   if (!isLoading && !portfolioId) return <NoPortfolio />
   const id = portfolioId ?? ''
@@ -131,8 +139,8 @@ export function OverviewPage() {
           <div className="lg:col-span-2">
             {perf.isLoading ? <LoadingBlock height="h-80" /> : hasSeries ? (
               <ChartCard
-                title="Portfolio vs benchmark"
-                description={`Cumulative time-weighted return, ${date(p!.from)} – ${date(p!.to)}`}
+                title="Growth of capital (recorded)"
+                description={`Cumulative time-weighted return against the benchmark, ${date(p!.from)} – ${date(p!.to)}`}
                 hint={p!.methodology}
                 legend={[{ name: 'Portfolio', color: 'var(--series-1)' }, { name: p!.benchmarkSymbol, color: 'var(--series-2)', dashed: true }]}
                 table={timeSeriesTable(dates, [
@@ -152,7 +160,7 @@ export function OverviewPage() {
               </ChartCard>
             ) : (
               <Card className="h-full">
-                <CardHeader><CardTitle className="text-sm">Portfolio vs benchmark</CardTitle></CardHeader>
+                <CardHeader><CardTitle className="text-sm">Growth of capital (recorded)</CardTitle></CardHeader>
                 <CardContent>
                   <EmptyState
                     title={hasHoldings ? 'Performance history is just starting' : 'No simulated trades yet'}
@@ -172,7 +180,7 @@ export function OverviewPage() {
               {!holdings.data ? <LoadingBlock /> : (
                 <AllocationDonut
                   items={[
-                    ...holdings.data.holdings.filter((h) => (h.weight ?? 0) > 0).map((h) => ({ name: h.symbol, value: h.weight! })),
+                    ...holdings.data.holdings.filter((h) => (h.weight ?? 0) > 0).map((h) => ({ name: h.name ?? h.symbol, value: h.weight! })),
                     { name: 'Cash', value: (s?.totalValue ?? 0) > 0 ? s!.cashBalance / s!.totalValue! : 1 },
                   ]}
                   height={180}
@@ -185,7 +193,7 @@ export function OverviewPage() {
       </div>
       </ResultSection>
 
-      {s?.totalValue === null && <div className="mt-5"><ValuationProblems problems={s?.valuationProblems} /></div>}
+      {s?.totalValue === null && <div className="mt-5"><ValuationProblems problems={notesWithNames(s?.valuationProblems, noteSymbols, nameOf)} /></div>}
 
       {s && <div className="mt-5"><ReportingNote currency={s.currency} accountCurrency={s.accountCurrency} rate={s.accountToReportingRate} /></div>}
 
@@ -232,13 +240,13 @@ export function OverviewPage() {
                 <div className="grid gap-4 lg:grid-cols-2">
                   <ChartCard title="Risk contribution by holding" description="Weight vs share of portfolio variance"
                     legend={[{ name: 'Weight', color: 'var(--series-1)' }, { name: 'Risk contribution', color: 'var(--series-2)' }]}
-                    table={{ columns: ['Symbol', 'Weight', 'Risk contribution', 'Volatility'], rows: risk.data.contributions.map((c) => [c.symbol, pct(c.weight), pct(c.riskContribution), pct(c.volatility)]) }}>
-                    <RiskContributionChart items={risk.data.contributions.map((c) => ({ symbol: c.symbol, weight: c.weight, risk: c.riskContribution }))} />
+                    table={{ columns: ['Company', 'Symbol', 'Weight', 'Risk contribution', 'Volatility'], rows: risk.data.contributions.map((c) => [nameOf(c.symbol), c.symbol, pct(c.weight), pct(c.riskContribution), pct(c.volatility)]) }}>
+                    <RiskContributionChart labelWidth={150} items={risk.data.contributions.map((c) => ({ symbol: nameOf(c.symbol), weight: c.weight, risk: c.riskContribution }))} />
                   </ChartCard>
                   {/* A correlation needs two holdings; one alone would be a single 1.00 cell. */}
                   {risk.data.correlationSymbols.length > 1 && (
-                    <ChartCard title="Correlation of current holdings" description={`Daily returns, ${date(risk.data.from)} – ${date(risk.data.to)}`}>
-                      <CorrelationHeatmap symbols={risk.data.correlationSymbols} matrix={risk.data.correlation} />
+                    <ChartCard title="Correlation of daily returns" description={`Current holdings, ${date(risk.data.from)} – ${date(risk.data.to)}`}>
+                      <CorrelationHeatmap symbols={risk.data.correlationSymbols.map(nameOf)} matrix={risk.data.correlation} />
                     </ChartCard>
                   )}
                 </div>
@@ -271,23 +279,20 @@ export function OverviewPage() {
                   <TimeSeriesChart dates={dates} series={[{ name: 'Drawdown', values: p!.series.map((x) => x.drawdown), color: 'var(--series-8)' }]} format={(v) => pct(v, 0)} area yDomain={['dataMin', 0]} />
                 </ChartCard>
               </div>
-              <Card>
-                <CardHeader><CardTitle className="text-sm">Monthly returns</CardTitle></CardHeader>
-                <CardContent><MonthlyReturnsGrid items={p!.monthlyReturns.map((m) => ({ year: m.year, month: m.month, value: m.portfolio ?? null }))} /></CardContent>
-              </Card>
+              <MonthlyReturnsCard series={[{ name: 'Portfolio', items: p!.monthlyReturns.map((m) => ({ year: m.year, month: m.month, value: m.portfolio ?? null })) }]} />
             </>
           )}
         </ResultSection>
 
         <ResultSection title="Weights" collapsible
           summary={weightHistory.length > 0 ? `${weightHistory.length} recorded execution${weightHistory.length === 1 ? '' : 's'}` : undefined}
-          hint="Weights recorded at each confirmed execution; the current allocation is shown next to Portfolio vs benchmark.">
+          hint="Weights recorded at each confirmed execution; the current allocation is in Summary.">
           <Card>
-            <CardHeader><CardTitle className="text-sm">Historical asset weights</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-sm">Weights over time</CardTitle><CardDescription className="text-xs">Actual weights after each confirmed execution, from the ledger</CardDescription></CardHeader>
             <CardContent>
               {weightHistory.length === 0 ? <p className="text-sm text-muted-foreground">Appears after the first simulated execution. Weights are recorded at each execution.</p>
                 : weightHistory.length === 1 ? <p className="text-sm text-muted-foreground">One execution so far ({weightHistory[0].date}); history builds up with each rebalance.</p>
-                : <WeightsOverTimeChart points={weightHistory} />}
+                : <WeightsOverTimeChart points={weightHistory} nameOf={nameOf} />}
             </CardContent>
           </Card>
         </ResultSection>
@@ -296,27 +301,7 @@ export function OverviewPage() {
       <div className="mt-8">
       <ResultSection title="Activity" hint="The latest optimization runs and simulated transactions of this portfolio, and how fresh the stored prices are.">
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-sm">Recent optimization runs</CardTitle>
-            <Button variant="link" size="sm" render={<Link to={portfolioPath(id, 'optimize/trace')} />}>All</Button>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {runs.data?.items.length === 0 && <p className="text-sm text-muted-foreground">No runs yet.</p>}
-            {runs.data?.items.slice(0, 5).map((r) => (
-              <Link key={r.id} to={portfolioPath(id, `optimize/${r.id}`)} className="block rounded-md border px-3 py-2 text-sm hover:bg-muted/60">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium">{objectiveLabels[r.objective]}</span>
-                  <Badge variant={r.status === 'Succeeded' ? 'secondary' : 'destructive'}>{r.status}</Badge>
-                </div>
-                <div className="mt-0.5 flex justify-between text-xs text-muted-foreground tabular">
-                  <span>{dateTime(r.createdAtUtc)}</span>
-                  {r.status === 'Succeeded' && <span>E[r] {pct(r.expectedReturn, 1)} · σ {pct(r.volatility, 1)} · SR {num(r.sharpeRatio)}</span>}
-                </div>
-              </Link>
-            ))}
-          </CardContent>
-        </Card>
+        <RecentOptimizations portfolioId={id} />
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
@@ -330,7 +315,7 @@ export function OverviewPage() {
                 <li key={t.id} className="flex items-center justify-between py-1.5">
                   <span className="flex items-center gap-2">
                     <Badge variant="outline" className={t.side === 'Buy' ? 'text-gain' : 'text-loss'}>{t.side}</Badge>
-                    <span className="font-medium">{t.symbol}</span>
+                    <span className="max-w-40 truncate font-medium" title={t.symbol}>{nameOf(t.symbol)}</span>
                     <span className="tabular text-muted-foreground">{qty(t.quantity)} @ {money(t.price, t.currency)}</span>
                   </span>
                   <Signed value={t.netCashFlow}>{money(t.netCashFlow, ccy, { signed: true })}</Signed>
@@ -377,8 +362,8 @@ export function OverviewPage() {
 
       {/* All data notes of the page in one place, at the end; folded with their count (a note, not an action – AMIR-68). */}
       <div className="mt-8 space-y-3">
-        {s?.totalValue !== null && <ValuationProblems problems={s?.valuationProblems} />}
-        <Warnings collapsible items={[...new Set([...(s?.warnings.filter((w) => !s.valuationProblems?.includes(w) && !w.startsWith('Reporting view')) ?? []), ...(p?.warnings ?? []), ...(risk.data?.warnings ?? [])])]} />
+        {s?.totalValue !== null && <ValuationProblems problems={notesWithNames(s?.valuationProblems, noteSymbols, nameOf)} />}
+        <Warnings collapsible items={notesWithNames([...new Set([...(s?.warnings.filter((w) => !s.valuationProblems?.includes(w) && !w.startsWith('Reporting view')) ?? []), ...(p?.warnings ?? []), ...(risk.data?.warnings ?? [])])], noteSymbols, nameOf)} />
       </div>
     </>
   )
@@ -395,5 +380,62 @@ function NextSteps({ id }: { id: string }) {
         <li>Follow its value, cash, returns and risk on this Overview once the first purchases are executed.</li>
       </ol>
     </section>
+  )
+}
+
+/**
+ * The portfolio's latest saved optimizations of both kinds (owner, 2026-12-05): Solver's Math and Pattern's ML Optimizations
+ * in one list, newest first, each opening its read-only record in its own Trace (D-81). Math rows show the optimizer's
+ * estimates, ML rows the test-period figures – neither is recorded performance.
+ */
+function RecentOptimizations({ portfolioId }: { portfolioId: string }) {
+  const runs = useRuns(portfolioId)
+  const experiments = useMlExperiments(1, { portfolioId, pageSize: 5 })
+  type Row = { kind: 'Math' | 'ML'; id: string; at: string; title: string; ok: boolean; status: string; detail: string | null; to: string }
+  const rows: Row[] = [
+    // The run list holds stored runs only; an unsaved result lives in memory until Save (D-80).
+    ...(runs.data?.items ?? []).map((r): Row => ({
+      kind: 'Math', id: r.id, at: r.createdAtUtc, title: objectiveLabels[r.objective], ok: r.status === 'Succeeded', status: r.status,
+      detail: r.status === 'Succeeded' ? `estimate: E[r] ${pct(r.expectedReturn, 1)} · σ ${pct(r.volatility, 1)} · SR ${num(r.sharpeRatio)}` : null,
+      to: portfolioPath(portfolioId, `optimize/trace/${r.id}`),
+    })),
+    ...(experiments.data?.items ?? []).filter((x) => x.isSaved !== false).map((x): Row => ({
+      kind: 'ML', id: x.id, at: x.createdAtUtc, title: `${familyLabels[x.modelFamily]} · ${x.horizonDays}d`, ok: x.status === 'Succeeded', status: x.status,
+      detail: x.status === 'Succeeded'
+        ? ['test period:', x.testRankCorrelation != null ? `IC ${num(x.testRankCorrelation)}` : null, x.backtestAnnualizedReturn != null ? `walk-forward ${pct(x.backtestAnnualizedReturn, 1)} p.a.` : null].filter(Boolean).join(' ')
+        : null,
+      to: portfolioPath(portfolioId, `ml-optimize/trace/${x.id}`),
+    })),
+  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5)
+  const loading = runs.isLoading || experiments.isLoading
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
+        <CardTitle className="text-sm">Recent optimizations</CardTitle>
+        <div className="flex">
+          <Button variant="link" size="sm" render={<Link to={portfolioPath(portfolioId, 'optimize/trace')} />}>Solver Trace</Button>
+          <Button variant="link" size="sm" render={<Link to={portfolioPath(portfolioId, 'ml-optimize/trace')} />}>Pattern Trace</Button>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {loading && <LoadingBlock height="h-24" />}
+        {!loading && rows.length === 0 && <p className="text-sm text-muted-foreground">No saved optimizations yet.</p>}
+        {rows.map((r) => (
+          <Link key={`${r.kind}:${r.id}`} to={r.to} className="block rounded-md border px-3 py-2 text-sm hover:bg-muted/60">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <Badge variant="outline">{r.kind}</Badge>
+                <span className="truncate font-medium">{r.title}</span>
+              </span>
+              <Badge variant={r.ok ? 'secondary' : 'destructive'}>{r.status}</Badge>
+            </div>
+            <div className="mt-0.5 flex flex-wrap justify-between gap-x-2 text-xs text-muted-foreground tabular">
+              <span>{dateTime(r.at)}</span>
+              {r.detail && <span>{r.detail}</span>}
+            </div>
+          </Link>
+        ))}
+      </CardContent>
+    </Card>
   )
 }

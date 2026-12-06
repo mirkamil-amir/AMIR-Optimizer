@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { ChartCard, TimeSeriesChart, WeightsOverTimeChart, seriesColor, timeSeriesTable } from '@/components/charts'
+import { ChartCard, MonthlyReturnsCard, TimeSeriesChart, WeightsOverTimeChart, seriesColor, timeSeriesTable } from '@/components/charts'
 import { DataTable } from '@/components/data-table'
 import { Collapsible, DataBadge, EmptyState, ErrorState, InfoTip, LoadingBlock, MetricValue, PageHeader } from '@/components/common'
 import { DataNotesList } from '@/components/strategy-insights'
@@ -21,6 +21,8 @@ import { useMissingDataGuard } from '@/components/missing-data-dialog'
 import type { Backtest, PortfolioStrategy } from '@/lib/types'
 import { date, dateTime, money, num, objectiveLabels, pct, relativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { notesWithNames, useCompanyNames, withCompanyNames } from '@/lib/company-names'
+import { OptimizationPicker } from '@/components/workflow'
 import { MatrixLoader, WorkingPanel } from '@/components/matrix-loader'
 
 /** Backtests are hypothetical; shown in the page's tip and in every result's notes. */
@@ -213,6 +215,9 @@ function BacktestResults({ bt }: { bt: Backtest }) {
   const r = bt.result
   // Every amount is in the backtest's analysis currency (the portfolio's), stored with its configuration.
   const ccy = bt.config.currency ?? 'USD'
+  // Company names in the weights chart, the rebalance notes and the data notes (owner, 2026-12-05, D-81).
+  const symbols = [...new Set([...(bt.config.universe ?? []), ...(r?.rebalances ?? []).flatMap((e) => [...e.eligibleSymbols, ...Object.keys(e.weights)])])]
+  const nameOf = useCompanyNames(symbols)
   const running = bt.status === 'Queued' || bt.status === 'Running'
   return (
     <div className="space-y-4">
@@ -257,7 +262,7 @@ function BacktestResults({ bt }: { bt: Backtest }) {
           </div>
 
           <ChartCard
-            title="Equity curve"
+            title="Growth of capital (backtest)"
             description={`Portfolio value (${ccy}), ${date(r.dates[0])} – ${date(r.dates[r.dates.length - 1])}`}
             legend={Object.keys(r.values).map((k, i) => ({ name: k, color: seriesColor(i), dashed: k.startsWith('Benchmark') }))}
             table={timeSeriesTable(r.dates, Object.entries(r.values).map(([name, values]) => ({ name, values })), (v) => money(v, ccy, { decimals: 0 }))}
@@ -274,11 +279,14 @@ function BacktestResults({ bt }: { bt: Backtest }) {
           {r.rebalances.length > 1 && (
             <Card>
               <CardHeader><CardTitle className="text-sm">Target weights at each rebalance</CardTitle><CardDescription className="text-xs">Set at the signal date’s close, executed at the next trading day’s close (up to five trading days later while an exchange is closed).</CardDescription></CardHeader>
-              <CardContent><WeightsOverTimeChart points={r.rebalances.filter((e) => e.optimizationSucceeded).map((e) => ({ date: e.executionDate, weights: e.weights }))} /></CardContent>
+              <CardContent><WeightsOverTimeChart points={r.rebalances.filter((e) => e.optimizationSucceeded).map((e) => ({ date: e.executionDate, weights: e.weights }))} nameOf={nameOf} /></CardContent>
             </Card>
           )}
 
-          <MonthlyReturnsChart months={r.monthlyReturns} />
+          <MonthlyReturnsCard series={[
+            { name: 'Strategy', items: r.monthlyReturns.map((m) => ({ year: m.year, month: m.month, value: m.portfolio })) },
+            { name: 'Benchmark', items: r.monthlyReturns.map((m) => ({ year: m.year, month: m.month, value: m.benchmark })) },
+          ]} />
 
           <Collapsible title="Rebalance log" summary={`${r.rebalances.length} rebalances`}
             hint="Invested: sum of the target weights; the rest is cash (cash reserve, or a stock without a price on the execution day). “Held”: no new target – the optimization failed or no stock had a full lookback window, so the previous holdings were kept.">
@@ -295,11 +303,11 @@ function BacktestResults({ bt }: { bt: Backtest }) {
                 { key: 't', header: 'Turnover', align: 'right', cell: (e) => pct(e.turnover, 1) },
                 { key: 'c', header: 'Costs', align: 'right', cell: (e) => money(e.transactionCosts, ccy) },
                 { key: 'v', header: 'Value', align: 'right', cell: (e) => money(e.portfolioValue, ccy, { decimals: 0 }) },
-                { key: 'm', header: 'Note', cell: (e) => <span className={e.optimizationSucceeded ? 'text-xs text-muted-foreground' : 'text-xs text-warn'}>{e.message === 'OK' ? '' : e.message}</span> },
+                { key: 'm', header: 'Note', cell: (e) => <span className={e.optimizationSucceeded ? 'text-xs text-muted-foreground' : 'text-xs text-warn'}>{e.message === 'OK' ? '' : withCompanyNames(e.message, symbols, nameOf)}</span> },
               ]}
             />
           </Collapsible>
-          <BacktestNotes bt={bt} warnings={r.warnings} methodology={r.methodology} />
+          <BacktestNotes bt={bt} warnings={notesWithNames(r.warnings, symbols, nameOf)} methodology={r.methodology} />
         </>
       )}
     </div>
@@ -334,22 +342,6 @@ function BacktestNotes({ bt, warnings, methodology }: { bt: Backtest; warnings: 
   )
 }
 
-/** Monthly returns of the strategy and its benchmark as lines (the table view lists every month). */
-function MonthlyReturnsChart({ months }: { months: { year: number; month: number; portfolio: number | null; benchmark: number | null }[] }) {
-  if (months.length === 0) return null
-  const dates = months.map((m) => `${m.year}-${String(m.month).padStart(2, '0')}-01`)
-  const series = [
-    { name: 'Strategy', color: seriesColor(0), values: months.map((m) => m.portfolio) },
-    ...(months.some((m) => m.benchmark !== null) ? [{ name: 'Benchmark', color: seriesColor(3), dashed: true, values: months.map((m) => m.benchmark) }] : []),
-  ]
-  return (
-    <ChartCard title="Monthly returns" description="Return of each calendar month (the first and last month may be partial)"
-      legend={series.map((x) => ({ name: x.name, color: x.color, dashed: x.dashed }))} table={timeSeriesTable(dates, series, (v) => pct(v, 1))}>
-      <TimeSeriesChart dates={dates} series={series} format={(v) => pct(v, 0)} height={260} zeroLine />
-    </ChartCard>
-  )
-}
-
 /**
  * Solver's and Pattern's Backtesting step (D-77): Rewind for the optimization of this run only – its settings on the left
  * with its earlier backtests, the chosen (or latest) backtest's result on the right. `?backtest=<id>` keeps the choice.
@@ -360,7 +352,11 @@ const SERIES_HINTS: Record<string, string> = {
   'Equal Weight': "1/N of the stocks with a full lookback window on the first day, held without rebalancing; same costs and cash reserve, none of the mandate's rules.",
 }
 
-export function BacktestStep({ portfolioId, strategy, after }: { portfolioId: string; strategy: string; after?: ReactNode }) {
+export function BacktestStep({ portfolioId, strategy, after, readOnly = false }: {
+  portfolioId: string; strategy: string; after?: ReactNode
+  /** A saved optimization in Trace (D-81): its stored backtests only – no form, nothing is run from here. */
+  readOnly?: boolean
+}) {
   const [searchParams, setSearchParams] = useSearchParams()
   const list = useBacktests(portfolioId)
   const sourceId = strategy.slice(strategy.indexOf(':') + 1)
@@ -368,11 +364,25 @@ export function BacktestStep({ portfolioId, strategy, after }: { portfolioId: st
   const activeId = searchParams.get('backtest') ?? mine[0]?.id
   const bt = useBacktest(activeId)
   const choose = (id: string) => setSearchParams((p) => { const n = new URLSearchParams(p); n.set('backtest', id); return n }, { replace: true })
+  if (readOnly && !list.isLoading && mine.length === 0)
+    return <EmptyState title="No backtest saved" description="This optimization was saved without a backtest. Backtests are run in the Backtesting step of a new optimization, before Save." />
+  // In a saved record the result uses the full width, without a list beside it (owner, 2026-12-05, D-82); a picker only
+  // when more than one backtest was saved.
+  if (readOnly)
+    return (
+      <div className="space-y-4">
+        {mine.length > 1 && activeId && (
+          <OptimizationPicker label="Backtest" value={activeId} onChange={choose}
+            items={mine.map((b) => ({ id: b.id, label: `${b.name} · ${dateTime(b.createdAtUtc)}` }))} />
+        )}
+        {list.isLoading || bt.isLoading ? <LoadingBlock height="h-96" /> : bt.error ? <ErrorState error={bt.error} /> : bt.data && <BacktestResults bt={bt.data} />}
+      </div>
+    )
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[360px_minmax(0,1fr)]">
         <div className="min-w-0 space-y-4">
-          <BacktestAnOptimization fixedPortfolioId={portfolioId} fixedStrategy={strategy} onCreated={choose} />
+          {!readOnly && <BacktestAnOptimization fixedPortfolioId={portfolioId} fixedStrategy={strategy} onCreated={choose} />}
           {mine.length > 0 && (
             <Card>
               <CardHeader><CardTitle className="text-sm">Earlier backtests of this optimization</CardTitle></CardHeader>

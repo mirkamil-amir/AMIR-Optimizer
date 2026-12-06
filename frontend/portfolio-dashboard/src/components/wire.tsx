@@ -65,12 +65,16 @@ export function StoryRow({ story, showWhy = false, exposure }: { story: WireStor
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
           {story.assets.map((a) => {
             const held = holding(a.symbol)
+            // In a portfolio's news every stock tag carries its weight: a stock the portfolio does not hold is 0 % (owner, 2026-12-05).
+            // There only this portfolio's holdings get the dark frame; elsewhere watchlist and any portfolio (owner, 2026-12-05).
+            const notHeld = compact && !held && a.assetType !== 'Index'
             return (
               <Link key={a.symbol} {...stockLink(a.symbol)}
-                className={cn('rounded border px-1.5 py-0.5 font-medium text-foreground hover:bg-muted', (a.onWatchlist || a.held) && 'border-foreground/40')}
-                title={`${a.name ?? a.symbol}${a.onWatchlist ? ' · on your watchlist' : ''}${a.held ? ' · in one of your portfolios' : ''}${held ? ` · ${held.basis}` : ''}`}>
-                {a.symbol}
+                className={cn('rounded border px-1.5 py-0.5 font-medium text-foreground hover:bg-muted', (compact ? !!held : a.onWatchlist || a.held) && 'border-foreground/40')}
+                title={`${a.symbol}${a.onWatchlist ? ' · on your watchlist' : ''}${a.held ? ' · in one of your portfolios' : ''}${held ? ` · ${held.basis}` : notHeld ? ' · not held by this portfolio' : ''}`}>
+                {a.name ?? a.symbol}
                 {held && <span className="ml-1 font-normal text-muted-foreground tabular">{held.weight == null ? '–' : pct(held.weight, 1)}</span>}
+                {notHeld && <span className="ml-1 font-normal text-muted-foreground tabular">{pct(0, 1)}</span>}
               </Link>
             )
           })}
@@ -123,8 +127,8 @@ export function StoryRow({ story, showWhy = false, exposure }: { story: WireStor
           <div className="flex gap-1 sm:justify-end">
             {story.assets.filter((a) => a.assetType !== 'Index').slice(0, 2).map((a) => (
               <Button key={a.symbol} size="xs" variant="ghost" onClick={() => setCompare(a.symbol)} title="Event and price-movement comparison"
-                aria-label={`Compare ${a.symbol} price movement around this story`}>
-                Compare {a.symbol}
+                aria-label={`Compare ${a.name ?? a.symbol} price movement around this story`}>
+                <span className="max-w-40 truncate">Compare {a.name ?? a.symbol}</span>
               </Button>
             ))}
           </div>
