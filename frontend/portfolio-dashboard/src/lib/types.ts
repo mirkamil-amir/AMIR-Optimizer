@@ -2050,3 +2050,17 @@ export interface OptimizationTrial {
   elapsedMs: number
   checkedAtUtc: string
 }
+
+// ---------------------------------------------------------------- Matrix Pilot (chat copilot, D-88)
+
+export interface PilotToolInfo { name: string; label: string; description: string; readOnly: boolean }
+/** Whether Pilot can answer, with which model, and its tools (administrators only for now). */
+export interface PilotStatus { available: boolean; provider: string; model: string; reason: string | null; isTestScript: boolean; tools: PilotToolInfo[] }
+export interface PilotConversationSummary { id: string; title: string; createdAtUtc: string; updatedAtUtc: string; messages: number }
+export interface PilotToolCall { id: string; name: string; label: string; arguments: string }
+/** One entry: the user's text, Pilot's text and the tools it called, or a tool result (JSON). `failed` on an assistant entry: written by Matrix because the model could not answer. */
+export interface PilotMessage {
+  id: string; sequence: number; role: 'user' | 'assistant' | 'tool'; content: string | null; toolCalls: PilotToolCall[]
+  toolCallId: string | null; toolName: string | null; failed: boolean; model: string | null; createdAtUtc: string
+}
+export interface PilotConversation { id: string; title: string; createdAtUtc: string; updatedAtUtc: string; messages: PilotMessage[] }

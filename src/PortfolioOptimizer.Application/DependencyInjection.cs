@@ -63,6 +63,8 @@ public static class DependencyInjection
         services.AddScoped<PortfolioStrategyService>();
         services.AddScoped<StrategyComparisonRunner>();
         services.AddScoped<WatchlistService>();
+        services.AddScoped<Pilot.PilotToolbox>();
+        services.AddScoped<Pilot.PilotChatService>();
         services.AddScoped<NewsService>();
         services.AddScoped<WireFeedService>();
         // The user a background job acts for (ICurrentUser outside a request; see Api/Security/Authorization.cs).

@@ -33,14 +33,14 @@ merge commits + 1). CI enforces it (`pr-title.yml` → `scripts/check-pr-name.sh
 | Path | What | Entry points |
 |---|---|---|
 | `src/PortfolioOptimizer.Api` | controllers, auth policies, antiforgery, rate limits, commands | `Program.cs` (`migrate`, `purge-test-data`), `Controllers/*`, `Security/*` |
-| `src/PortfolioOptimizer.Application` | use cases (owner-scoped), DTOs, validation | `Fx/` (FxService, FxTable, CurrencyConverter), `Portfolios/` (PortfolioService, PortfolioTransactionService, PortfolioValuationService), `MarketData/` (quotes, universes, discovery, `Markets.cs`, `PriceHistory.cs`), `Optimization/`, `Analytics/RealityCheckService.cs`, `Watchlists/`, `News/` (rules, service, `EventPriceComparison`), `MachineLearning/`, `Comparisons/`, `Dtos/` |
+| `src/PortfolioOptimizer.Application` | use cases (owner-scoped), DTOs, validation | `Fx/` (FxService, FxTable, CurrencyConverter), `Portfolios/` (PortfolioService, PortfolioTransactionService, PortfolioValuationService), `MarketData/` (quotes, universes, discovery, `Markets.cs`, `PriceHistory.cs`), `Optimization/`, `Analytics/RealityCheckService.cs`, `Watchlists/`, `News/` (rules, service, `EventPriceComparison`), `MachineLearning/`, `Comparisons/`, `Pilot/` (Matrix Pilot chat: `PilotChatService`, `PilotToolbox`), `Dtos/` |
 | `src/PortfolioOptimizer.Domain` | entities, rules | `MarketData.cs`, `Portfolio.cs`, `PortfolioTransactions.cs`, `Runs.cs`, `MachineLearning.cs`, `Watchlist.cs`, `News.cs`, `Users.cs` (roles, audit, `TestDataPolicy`) |
 | `src/PortfolioOptimizer.Optimization` | pure math: QP solver, mean-variance, `PortfolioSimulator`, diversification diagnostics | `Portfolio/MeanVarianceOptimizer.cs`, `Portfolio/DiversificationMath.cs`, `Backtesting/*` |
 | `src/PortfolioOptimizer.MachineLearning` | pure ML (no I/O, no optimizer use) | `Training/ExperimentEngine.cs`, `Features/FeatureCatalog.cs` |
 | `src/PortfolioOptimizer.Infrastructure` | EF Core/Npgsql, Identity, providers, jobs, seeding | `Persistence/AppDbContext.cs`, `MarketData/*Provider.cs`, `News/NewsProviders.cs`, `Jobs/BackgroundJobWorker.cs`, `Persistence/UniverseSeeder.cs`, `Seed/universes/*.csv` |
 | `frontend/portfolio-dashboard/src` | React app | `main.tsx` (routes), `pages/*`, `components/*`, `pages/portfolios.tsx` (overview), `pages/portfolio-workspace.tsx`, `lib/` (navigation (top bar + sidebar model), portfolio-context (URL-scoped portfolio), markets (venues, exchange cities, region frames), world-map (background map state), map-camera (framing + camera math), api, auth, selection, queries, types, interpretation, strategy-guide, glossary, quote-status, news) |
 | `tests/*` | unit, ML, integration (real PostgreSQL) | `IntegrationTests/ApiFactory.cs` |
-| `frontend/.../e2e` | Playwright | `admin.setup.ts` (environment guard), `journeys.spec.ts`, `research.spec.ts` (watchlist, news), `multi-currency.spec.ts` (EUR portfolio with four markets), `navigation.spec.ts` (top bar, sidebar, admin area, viewports), `portfolios.spec.ts` (two portfolios, two users), `missing-data.spec.ts` (download dialog), `optimizations.spec.ts` (backtest window, comparison of two runs, portfolio tabs, Overview layout, world map) |
+| `frontend/.../e2e` | Playwright | `admin.setup.ts` (environment guard), `journeys.spec.ts`, `research.spec.ts` (watchlist, news), `pilot.spec.ts` (Matrix Pilot chat panel, admin only), `multi-currency.spec.ts` (EUR portfolio with four markets), `navigation.spec.ts` (top bar, sidebar, admin area, viewports), `portfolios.spec.ts` (two portfolios, two users), `missing-data.spec.ts` (download dialog), `optimizations.spec.ts` (backtest window, comparison of two runs, portfolio tabs, Overview layout, world map) |
 | `tools/` | `universe-builder` (constituent CSVs, curated index-ETF lists), `world-map` (country outlines of the background map), `PortfolioOptimizer.DataMigration` (SQLite import) | |
 | `docs/quant`, `scripts/quant` | formula reference (every formula → code, tests, status), audit and risk register, maintenance tool | `formula-reference.md`, `maintain.py`, `manifest.json` |
 
@@ -120,11 +120,15 @@ updates its entry in [docs/quant/formula-reference.md](docs/quant/formula-refere
   the stored numbers support, labelled fact/estimate/interpretation/caution.
 * **Test data:** tests never run against real databases. e2e only via `scripts/e2e.sh` (guard endpoint
   `/api/v1/system/test-environment`); test accounts use the `.test` domain.
-* **Language model (D-88):** no feature calls a model right now. The old Matrix Pilot (D-60, D-63, D-67, D-68) was
-  removed on 2026-12-06 with its data; the shared model layer (`ILanguageModel`, `Infrastructure/Llm`) stays for the new
-  Matrix Pilot – a chat copilot that uses the app's own services through tools, OpenAI, administrators first, and nothing
-  that changes data or trades without the owner's confirmation (being rebuilt in phases, AMIR-73 on). Keys stay
-  server-side. Details: [threat-model.md](docs/threat-model.md), [decisions.md](docs/decisions.md) D-88.
+* **Matrix Pilot (the only model use, D-88):** a chat copilot (`PilotChatService`, `PilotController`, header button
+  "Pilot" → `components/pilot-panel.tsx`), administrators only (`Policies.Administrator` on the server). The model
+  (`IChatModel`: `OpenAiChatModel`, `MockChatModel` = test script) works only through `PilotToolbox` tools that call the
+  owner-scoped application services as the signed-in user – no tool takes a user id, figures come from the services,
+  never from the model. Limits per message (6 model calls, 12 tool calls, 160 s); a failure is recorded by Matrix in its
+  own words, never answered in the model's place; every step is stored (no hidden reasoning). Read-only until AMIR-75:
+  any later tool that saves, creates or trades must wait for the owner's confirmation in the chat, and a trade is executed
+  only after it. News headlines and provider summaries may be read (owner). The old autonomous Pilot (D-60 … D-68) is
+  gone. Keys stay server-side. Details: [matrix-pilot.md](docs/matrix-pilot.md), [threat-model.md](docs/threat-model.md).
 * Money `decimal`, math `double`; errors via `ValidationException`/`NotFoundException`/`ConflictException`/`ForbiddenException`.
 
 ## How to …
@@ -202,4 +206,4 @@ approval is per change).
 [portfolios](docs/portfolios.md) · [performance](docs/performance.md) · [decisions](docs/decisions.md) · [limitations](docs/limitations.md) · [watchlist](docs/watchlist.md) ·
 [financial news](docs/financial-news.md) · [portfolio reality check](docs/portfolio-reality-check.md) ·
 [formula reference](docs/quant/formula-reference.md) · [quant audit](docs/quant/audit-2026-10-28.md) · [subsystem inventory](docs/quant/subsystem-inventory.md) ·
-[roadmap](docs/roadmap.md) · [launch readiness](docs/launch-readiness.md) · [currencies & FX](docs/currency.md) · [currency audit](docs/currency-audit.md)
+[Matrix Pilot](docs/matrix-pilot.md) · [roadmap](docs/roadmap.md) · [launch readiness](docs/launch-readiness.md) · [currencies & FX](docs/currency.md) · [currency audit](docs/currency-audit.md)

@@ -68,7 +68,12 @@ services:
       MarketData__Labels__ScheduledRefresh__Enabled: ${LABELS_SCHEDULED_ENABLED:-true}
       MarketData__Analyst__Yahoo__Enabled: ${ANALYST_YAHOO_ENABLED:-true}
       MarketData__Analyst__Mock__Enabled: ${ANALYST_MOCK_ENABLED:-false}
-      # Shared language model. None = no model. The new Matrix Pilot (D-88, OpenAI) gets its own settings in its phase.
+      # Matrix Pilot (D-88): OpenAI chat model with tools, administrators only. Without OPENAI_API_KEY Pilot says it is
+      # not configured. Mock = deterministic test script (e2e stack only).
+      Pilot__Provider: ${PILOT_PROVIDER:-OpenAI}
+      Pilot__Model: ${PILOT_MODEL:-gpt-5.4-mini}
+      Pilot__ApiKey: ${OPENAI_API_KEY:-}
+      # Shared language model (no feature uses it right now). None = no model.
       Agent__Llm__Provider: ${AGENT_LLM_PROVIDER:-None}
       # Empty model = the provider's default. The key comes from LLM_API_KEY (any provider) or ANTHROPIC_API_KEY.
       Agent__Llm__Model: ${AGENT_LLM_MODEL:-}

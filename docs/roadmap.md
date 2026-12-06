@@ -4,10 +4,10 @@ Prioritized follow-up work after the 2026-10-15 pass. Order reflects dependencie
 
 ## 0. Matrix Pilot – chat copilot (next, D-88)
 
-* The old Pilot (autonomous portfolio under a mandate) was removed on 2026-12-06 (AMIR-72). Next, one pull request per
-  phase: chat foundation with read-only tools, OpenAI, administrators only (AMIR-73); analysis tools – Math and ML
-  Optimizations, backtests, Arena (AMIR-74); actions with confirmation – save an optimization, create a portfolio, trade
-  proposal, trades executed only after the owner confirms (AMIR-75); hardening – limits, costs, audit (AMIR-76).
+* Done: old Pilot removed (AMIR-72); chat panel with read-only tools, OpenAI, administrators only (AMIR-73).
+* Next, one pull request each: analysis tools – Math and ML Optimizations, backtests, Arena (AMIR-74); actions with
+  confirmation – save an optimization, create a portfolio, trade proposal, trades executed only after the owner confirms
+  (AMIR-75); hardening – streaming or progress, cancel, usage limits and costs, retention, access beyond administrators (AMIR-76).
 
 ## 1. Licensed, point-in-time data (blocks any commercial use and any credible backtest claim)
 * Licensed end-of-day prices with redistribution rights; point-in-time index constituents incl. delisted securities

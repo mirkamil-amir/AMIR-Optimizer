@@ -16,7 +16,15 @@ vi.mock('@/lib/portfolio-context', () => ({
   portfolioPath: (id: string, section?: string) => (section ? `/portfolios/${id}/${section}` : `/portfolios/${id}`),
 }))
 const summary = vi.hoisted(() => ({ current: undefined as undefined | Record<string, unknown> }))
-vi.mock('@/lib/queries', () => ({ useMarketSummary: () => ({ data: summary.current }) }))
+const pilotStatus = { available: true, provider: 'Mock', model: 'test-script', reason: null, isTestScript: true, tools: [] }
+vi.mock('@/lib/queries', () => ({
+  useMarketSummary: () => ({ data: summary.current }),
+  usePilotStatus: () => ({ data: pilotStatus }),
+  usePilotConversations: () => ({ data: [], isLoading: false }),
+  usePilotConversation: () => ({ data: undefined, isLoading: false, isError: false }),
+  useSendPilotMessage: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
+  useDeletePilotConversation: () => ({ mutate: vi.fn(), isPending: false }),
+}))
 vi.mock('@/components/theme-controls', () => ({ ThemeQuickToggle: () => null }))
 
 const user = (isAdministrator: boolean): CurrentUser => ({
@@ -194,5 +202,33 @@ describe('market data status in the sidebar', () => {
     expect(screen.getByText('4 stale')).toBeInTheDocument()
     expect(screen.getByText('1 no data')).toBeInTheDocument()
     expect(screen.queryByText('5 stale')).not.toBeInTheDocument()
+  })
+})
+
+describe('Matrix Pilot panel (D-88)', () => {
+  afterEach(() => sessionStorage.clear())
+
+  it('is offered to administrators only', () => {
+    auth.current = { user: user(false), isAdministrator: false, logout: async () => {} }
+    renderAt('/')
+    expect(screen.queryByRole('button', { name: 'Pilot' })).toBeNull()
+  })
+
+  it('opens beside the page, says it is a test script, and closes with Close or Escape', async () => {
+    auth.current = { user: user(true), isAdministrator: true, logout: async () => {} }
+    renderAt('/')
+    const button = screen.getByRole('button', { name: 'Pilot' })
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(button)
+    const panel = screen.getByRole('complementary', { name: 'Matrix Pilot' })
+    expect(within(panel).getByText(/Test script – not an AI/)).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'What is in my portfolios?' })).toBeEnabled()
+    expect(within(panel).getByLabelText('Message to Pilot')).toBeInTheDocument()
+    expect(screen.getByText('page /')).toBeInTheDocument() // the page stays
+    await userEvent.click(within(panel).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('complementary', { name: 'Matrix Pilot' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Pilot' }))
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('complementary', { name: 'Matrix Pilot' })).toBeNull()
   })
 })

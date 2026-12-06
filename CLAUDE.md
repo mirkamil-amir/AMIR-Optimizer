@@ -8,11 +8,12 @@
   (run ML Optimizations through the API, backtest/compare them within a portfolio, report honestly); subsystem skills
   `/quant-formulas`, `/optimization-backtesting`, `/market-data-fx`, `/ml-pipeline`, `/portfolio-accounting`,
   `/platform-architecture`, `/maintain-knowledge` (see AGENTS.md › Skills).
-- Matrix Pilot is being rebuilt as a chat copilot for the whole app (D-88, owner 2026-12-06): it talks with the user and
-  uses Solver, Pattern, backtests, Arena and portfolios through tools; OpenAI; administrators only at first; it may read
-  news; nothing is saved and no trade is executed without the owner's confirmation. The old Pilot tab (mandate, kill
-  switch, autonomous cycles) and its data were removed in AMIR-72; `…/pilot` addresses open the portfolio's View, `/pilot`
-  opens Lens.
+- Matrix Pilot is a chat copilot for the whole app (D-88, owner 2026-12-06; docs/matrix-pilot.md): a panel docked on the
+  right, opened with the header button "Pilot" (administrators only for now), that stays open while the user moves
+  through the app. It reads through tools (AMIR-73); running optimizations and backtests (AMIR-74) and actions with
+  confirmation (AMIR-75: nothing saved, created or traded without the owner's confirmation) follow. Label answers as
+  AI-written, show the tools used, show the test script as "Test script – not an AI". The old Pilot tab was removed in
+  AMIR-72; `…/pilot` addresses open the portfolio's View, `/pilot` opens Lens.
 - UI names: "Math Optimization" (`/portfolios/:id/optimize`, an `OptimizationRun`) and "ML Optimization"
   (`/portfolios/:id/ml-optimize`, an `MlExperiment` linked to that portfolio) – two tabs of a portfolio with one shared
   layout (D-79, D-80): sub-tabs Optimizations · Arena · Trade · Trace (`OptimizerTabs`). Optimizations has a step bar (Model

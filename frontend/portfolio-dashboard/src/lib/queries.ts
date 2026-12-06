@@ -13,6 +13,7 @@ import type {
   FxInfo, FxRate, FxHistory, FxBoard,
   PortfolioActivity, PortfolioOverview, PortfolioTransaction, RecordTransactionRequest, MarketDataSummary, DataCheck, DataCheckRequest, DataDownload,
   PortfolioStrategy, StrategyBacktestRequest,
+  PilotConversation, PilotConversationSummary, PilotStatus,
 } from './types'
 
 const V1 = '/api/v1'
@@ -1148,3 +1149,52 @@ export const checkData = (request: DataCheckRequest) => api.post<DataCheck>(`${V
 export const downloadMissingData = (request: DataCheckRequest) => api.post<DataDownload>(`${V1}/market-data/download-missing`, request)
 
 export const getSyncJob = (id: string) => api.get<SyncJob>(`${V1}/market-data/jobs/${id}`)
+
+// ---------------------------------------------------------------- Matrix Pilot (chat copilot, D-88; administrators only)
+
+const pilotKeys = {
+  status: ['pilot', 'status'] as const,
+  list: ['pilot', 'conversations'] as const,
+  conversation: (id: string) => ['pilot', 'conversation', id] as const,
+}
+
+export function usePilotStatus(enabled = true) {
+  return useQuery({ queryKey: pilotKeys.status, queryFn: () => api.get<PilotStatus>(`${V1}/pilot/status`), enabled, staleTime: 60_000 })
+}
+
+export function usePilotConversations(enabled = true) {
+  return useQuery({ queryKey: pilotKeys.list, queryFn: () => api.get<PilotConversationSummary[]>(`${V1}/pilot/conversations`), enabled })
+}
+
+export function usePilotConversation(id: string | null) {
+  return useQuery({
+    queryKey: pilotKeys.conversation(id ?? ''), enabled: !!id,
+    queryFn: () => api.get<PilotConversation>(`${V1}/pilot/conversations/${id}`),
+  })
+}
+
+/** Sends a message: starts a conversation without an id. Pilot answers in the same request (it may take up to a few minutes). */
+export function useSendPilotMessage() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ conversationId, text }: { conversationId: string | null; text: string }) =>
+      conversationId
+        ? api.post<PilotConversation>(`${V1}/pilot/conversations/${conversationId}/messages`, { text })
+        : api.post<PilotConversation>(`${V1}/pilot/conversations`, { text }),
+    onSuccess: (c) => {
+      qc.setQueryData(pilotKeys.conversation(c.id), c)
+      void qc.invalidateQueries({ queryKey: pilotKeys.list })
+    },
+  })
+}
+
+export function useDeletePilotConversation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.delete<void>(`${V1}/pilot/conversations/${id}`),
+    onSuccess: (_, id) => {
+      qc.removeQueries({ queryKey: pilotKeys.conversation(id) })
+      void qc.invalidateQueries({ queryKey: pilotKeys.list })
+    },
+  })
+}

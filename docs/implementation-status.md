@@ -1,5 +1,18 @@
 # Implementation status
 
+## 2026-12-06 (2): Matrix Pilot chat with read-only tools (AMIR-73, D-88)
+
+* Header button "Pilot" (administrators) opens a docked chat panel that stays open across pages (`components/pilot-panel.tsx`):
+  new chat, earlier chats, example questions, every tool call with its result under "Used: …", test script labelled.
+* Server: `PilotController` (`/api/v1/pilot…`, `Policies.Administrator`), `PilotChatService` (tool loop: ≤ 6 model calls,
+  ≤ 12 tool calls, 160 s), `PilotToolbox` (ten read-only tools over the owner-scoped services, news included),
+  `IChatModel` with `OpenAiChatModel` (function tools) and `MockChatModel`; tables `PilotConversations`, `PilotMessages`
+  (migration `PilotConversations`); settings `Pilot__*` (`PILOT_PROVIDER`, `PILOT_MODEL`, `OPENAI_API_KEY`).
+* Tests: `PilotChatTests` (9), `OpenAiChatModelTests` (15), `pilot-text.test.ts`, `app-shell.test.tsx` (panel), `e2e/pilot.spec.ts`.
+* Live (2026-12-06, development stack, `gpt-5.4-mini`): two real answers in about 5 s each – portfolios and holdings (2 tool
+  calls), SAP price and news (5 tool calls; it recovered from "SAP" not found by searching, found SAP.DE); every figure
+  matched its tool result. Closed positions are now left out of `get_portfolio` (counted instead).
+
 ## 2026-12-06: Old Matrix Pilot removed (AMIR-72, D-88)
 
 * Removed: `Application/Pilot`, `MatrixPilotController`, `MatrixPilotWorker`, the domain types, mock script and model

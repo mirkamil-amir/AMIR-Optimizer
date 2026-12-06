@@ -1,0 +1,218 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using PortfolioOptimizer.Application.Abstractions;
+using PortfolioOptimizer.Application.Dtos;
+using PortfolioOptimizer.Application.Pilot;
+using PortfolioOptimizer.Domain;
+using PortfolioOptimizer.Infrastructure.Llm;
+
+namespace PortfolioOptimizer.IntegrationTests;
+
+/// <summary>
+/// Matrix Pilot's chat (D-88, AMIR-73): administrators only, conversations private to their owner, the tool loop with its
+/// limits, read-only tools that use the owner-scoped services, and honest failures. The model is the scripted
+/// <see cref="MockChatModel"/> (a test script, not an AI).
+/// </summary>
+public sealed class PilotChatTests(PilotChatTests.Shared shared) : IClassFixture<PilotChatTests.Shared>, IAsyncLifetime
+{
+    public sealed class Shared : SharedApi
+    {
+        protected override Task SeedAsync(HttpClient admin) => SyncAsync(admin, 2, "AAPL", "MSFT");
+    }
+
+    private readonly ApiFactory _factory = shared.Factory;
+    private HttpClient _admin = null!;
+    private MockChatModel _model = null!;
+
+    public async Task InitializeAsync()
+    {
+        _admin = await _factory.CreateAdminSessionAsync();
+        _model = _factory.Services.GetRequiredService<MockChatModel>();
+        _model.Reset();
+        _model.IsAvailable = true;
+    }
+
+    public Task DisposeAsync()
+    {
+        _admin.Dispose();
+        _model.Reset();
+        return Task.CompletedTask;
+    }
+
+    private static Task<HttpResponseMessage> Start(HttpClient client, string text) =>
+        client.PostJsonAsync("/api/v1/pilot/conversations", new SendPilotMessageRequest { Text = text });
+
+    private async Task<PortfolioDto> CreatePortfolioAsync(HttpClient client, string name) =>
+        await (await client.PostJsonAsync("/api/v1/portfolios", new CreatePortfolioRequest
+        {
+            Name = name, InitialInvestment = 10_000m, BaseCurrency = "USD",
+            Settings = new PortfolioSettingsDto { Universe = ["AAPL", "MSFT"], MaxWeight = 0.6, LookbackDays = 252 },
+        })).EnsureStatus(HttpStatusCode.Created).ReadAsync<PortfolioDto>();
+
+    [Fact]
+    public async Task OnlyAdministrators_UsePilot()
+    {
+        using var anonymous = _factory.CreateSession();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/pilot/status")).StatusCode);
+        var (user, _) = await _factory.CreateApprovedUserAsync(_admin);
+        using (user)
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await user.GetAsync("/api/v1/pilot/status")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await user.GetAsync("/api/v1/pilot/conversations")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Start(user, "hello")).StatusCode);
+        }
+        Assert.Empty(_model.Requests); // nothing reached the model
+
+        var status = await (await _admin.GetAsync("/api/v1/pilot/status")).ReadAsync<PilotStatusDto>();
+        Assert.True(status.Available);
+        Assert.True(status.IsTestScript);
+        Assert.All(status.Tools, t => Assert.True(t.ReadOnly)); // this phase only reads
+        Assert.Contains(status.Tools, t => t.Name == "get_portfolio");
+    }
+
+    [Fact]
+    public async Task ToolLoop_ReadsThePortfolio_StoresEveryStep_AndAnswers()
+    {
+        var portfolio = await CreatePortfolioAsync(_admin, "Pilot read test");
+        _model.EnqueueToolCall("get_portfolio", new { portfolioId = portfolio.Id });
+        _model.EnqueueText("Your portfolio holds only cash.");
+
+        var c = await (await Start(_admin, "What is in my portfolio Pilot read test?")).EnsureStatus(HttpStatusCode.Created).ReadAsync<PilotConversationDto>();
+
+        Assert.Equal("What is in my portfolio Pilot read test?", c.Title);
+        Assert.Equal(["user", "assistant", "tool", "assistant"], c.Messages.Select(m => m.Role));
+        var call = Assert.Single(c.Messages[1].ToolCalls);
+        Assert.Equal("Read a portfolio", call.Label);
+        Assert.Equal("Read a portfolio", c.Messages[2].ToolName);
+        Assert.False(c.Messages[2].Failed);
+        Assert.Contains("Pilot read test", c.Messages[2].Content);
+        Assert.Equal("Your portfolio holds only cash.", c.Messages[3].Content);
+        Assert.Equal("Mock/test-script", c.Messages[3].Model);
+
+        // The model got Matrix's instructions, the tools, and the tool result before its answer.
+        Assert.Equal(2, _model.Requests.Count);
+        var first = _model.Requests[0];
+        Assert.Equal(ChatRole.System, first.Messages[0].Role);
+        Assert.Contains("Every number you state must come from a tool result", first.Messages[0].Content);
+        Assert.Contains(first.Tools, t => t.Name == "search_instruments");
+        var second = _model.Requests[1];
+        Assert.Equal(ChatRole.Tool, second.Messages[^1].Role);
+        Assert.Equal(call.Id, second.Messages[^1].ToolCallId);
+
+        // The conversation is listed and can be continued with its history.
+        var list = await (await _admin.GetAsync("/api/v1/pilot/conversations")).ReadAsync<List<PilotConversationSummaryDto>>();
+        Assert.Contains(list, x => x.Id == c.Id && x.Messages == 3);
+        _model.EnqueueText("Still only cash.");
+        var next = await (await _admin.PostJsonAsync($"/api/v1/pilot/conversations/{c.Id}/messages", new SendPilotMessageRequest { Text = "And now?" }))
+            .EnsureStatus(HttpStatusCode.OK).ReadAsync<PilotConversationDto>();
+        Assert.Equal(6, next.Messages.Count);
+        Assert.Equal(6, _model.Requests[^1].Messages.Count); // system + the five stored entries before the answer
+    }
+
+    [Fact]
+    public async Task Tools_AreOwnerScoped_AnotherUsersPortfolioIsNotFound()
+    {
+        var (user, _) = await _factory.CreateApprovedUserAsync(_admin);
+        using (user)
+        {
+            var foreign = await CreatePortfolioAsync(user, "Someone else's");
+            _model.EnqueueToolCall("get_portfolio", new { portfolioId = foreign.Id });
+            _model.EnqueueText("I could not find that portfolio.");
+            var c = await (await Start(_admin, "Show me the other portfolio")).ReadAsync<PilotConversationDto>();
+            var result = c.Messages.Single(m => m.Role == "tool");
+            Assert.True(result.Failed);
+            Assert.Contains("not found", result.Content, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Someone else", result.Content);
+        }
+    }
+
+    [Fact]
+    public async Task Conversations_ArePrivateToTheirOwner()
+    {
+        _model.EnqueueText("Hello.");
+        var mine = await (await Start(_admin, "Hello")).ReadAsync<PilotConversationDto>();
+
+        // A second administrator sees nothing of it.
+        var (other, info) = await _factory.CreateApprovedUserAsync(_admin);
+        other.Dispose();
+        (await _admin.PutJsonAsync($"/api/v1/admin/users/{info.Id}/roles", new UpdateUserRolesRequest { Roles = [Roles.Administrator] }))
+            .EnsureStatus(HttpStatusCode.OK);
+        using var otherAdmin = _factory.CreateSession();
+        await otherAdmin.LoginAsync(info.Email, ApiFactory.UserPassword);
+        Assert.Equal(HttpStatusCode.NotFound, (await otherAdmin.GetAsync($"/api/v1/pilot/conversations/{mine.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await otherAdmin.PostJsonAsync($"/api/v1/pilot/conversations/{mine.Id}/messages", new SendPilotMessageRequest { Text = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await otherAdmin.DeleteAsync($"/api/v1/pilot/conversations/{mine.Id}")).StatusCode);
+        Assert.DoesNotContain(await (await otherAdmin.GetAsync("/api/v1/pilot/conversations")).ReadAsync<List<PilotConversationSummaryDto>>(), x => x.Id == mine.Id);
+
+        (await _admin.DeleteAsync($"/api/v1/pilot/conversations/{mine.Id}")).EnsureStatus(HttpStatusCode.NoContent);
+        Assert.Equal(HttpStatusCode.NotFound, (await _admin.GetAsync($"/api/v1/pilot/conversations/{mine.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ModelFailure_IsRecordedByMatrix_NeverAnsweredInItsPlace_AndLeftOutOfTheHistory()
+    {
+        _model.EnqueueFailure(LlmFailure.RateLimited);
+        var c = await (await Start(_admin, "Hello")).EnsureStatus(HttpStatusCode.Created).ReadAsync<PilotConversationDto>();
+        var failure = c.Messages[^1];
+        Assert.Equal("assistant", failure.Role);
+        Assert.True(failure.Failed);
+        Assert.StartsWith("Pilot could not answer:", failure.Content);
+        Assert.Null(failure.Model);
+
+        _model.EnqueueText("Hello again.");
+        await _admin.PostJsonAsync($"/api/v1/pilot/conversations/{c.Id}/messages", new SendPilotMessageRequest { Text = "Try again" });
+        Assert.DoesNotContain(_model.Requests[^1].Messages, m => m.Content?.StartsWith("Pilot could not answer") == true);
+    }
+
+    [Fact]
+    public async Task UnknownToolAndBadArguments_BecomeErrorsTheModelCanRead()
+    {
+        _model.EnqueueToolCall("delete_everything", new { });
+        _model.EnqueueToolCall("get_instrument", new { range = "1Y" }); // symbol missing
+        _model.EnqueueText("Done.");
+        var c = await (await Start(_admin, "Do something")).ReadAsync<PilotConversationDto>();
+        var results = c.Messages.Where(m => m.Role == "tool").ToList();
+        Assert.Equal(2, results.Count);
+        Assert.All(results, r => Assert.True(r.Failed));
+        Assert.Contains("no tool named delete_everything", results[0].Content);
+        Assert.Contains("symbol is required", results[1].Content);
+        Assert.Equal("Done.", c.Messages[^1].Content);
+    }
+
+    [Fact]
+    public async Task ToolBudget_EndsWithAnAnswerWithoutTools()
+    {
+        for (var i = 0; i < PilotChatService.MaxRounds - 1; i++) _model.EnqueueToolCall("list_portfolios", new { });
+        _model.EnqueueText("Summary.");
+        var c = await (await Start(_admin, "Loop")).ReadAsync<PilotConversationDto>();
+        Assert.Equal(PilotChatService.MaxRounds, _model.Requests.Count);
+        Assert.Empty(_model.Requests[^1].Tools); // the last call offers no tools
+        Assert.Contains(_model.Requests[^1].Messages, m => m.Role == ChatRole.System && m.Content!.Contains("tool budget"));
+        Assert.Equal("Summary.", c.Messages[^1].Content);
+    }
+
+    [Fact]
+    public async Task SearchAndInstrumentTools_ReturnStoredCatalogueData()
+    {
+        _model.EnqueueToolCall("search_instruments", new { query = "AAPL", kind = "stock", limit = 5 });
+        _model.EnqueueToolCall("get_instrument", new { symbol = "AAPL", range = "1Y" });
+        _model.EnqueueText("Apple.");
+        var c = await (await Start(_admin, "Tell me about Apple")).ReadAsync<PilotConversationDto>();
+        var results = c.Messages.Where(m => m.Role == "tool").ToList();
+        Assert.All(results, r => Assert.False(r.Failed, r.Content));
+        using var search = JsonDocument.Parse(results[0].Content!);
+        Assert.Contains(search.RootElement.GetProperty("items").EnumerateArray(), i => i.GetProperty("symbol").GetString() == "AAPL");
+        using var instrument = JsonDocument.Parse(results[1].Content!);
+        Assert.Equal("AAPL", instrument.RootElement.GetProperty("symbol").GetString());
+        Assert.True(instrument.RootElement.GetProperty("history").GetProperty("points").GetArrayLength() > 1);
+    }
+
+    [Fact]
+    public async Task WithoutAModel_SendingIsRefused()
+    {
+        _model.IsAvailable = false;
+        Assert.Equal(HttpStatusCode.Conflict, (await Start(_admin, "Hello")).StatusCode);
+    }
+}

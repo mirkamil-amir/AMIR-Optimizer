@@ -157,9 +157,16 @@
 
 ## Matrix Pilot
 
-* **Removed, being rebuilt (D-88):** the old Pilot (a model managing one paper portfolio on its own) and its records were
-  removed on 2026-12-06. Until the new chat copilot arrives (AMIR-73 on), no feature calls a language model. Its limits –
-  model quality, costs, latency, provider terms – are recorded here when it is built.
+* **Read only, administrators only (AMIR-73):** Pilot cannot run optimizations, backtests or comparisons, save anything,
+  create portfolios or trade yet (AMIR-74, AMIR-75).
+* **AI-written answers:** the instructions require every number to come from a tool result, but this is not checked
+  mechanically; the tool results are shown under each answer for checking. Answers can be wrong.
+* **One request per answer:** the answer arrives when it is complete (no streaming), up to 160 s; the web proxy allows
+  180 s. No cancel button yet.
+* **No retention limit:** chats are kept until the user deletes them (or the account is deleted).
+* **Model:** OpenAI only (`gpt-5.4-mini` by default); costs and quality per answer are not measured yet; the model id is
+  configuration, not checked at start-up (a wrong id fails the first answer with "not available for this key").
+* **Live check:** see [implementation-status.md](implementation-status.md) for whether a real OpenAI answer has been run.
 
 ## Quant & ML
 - Ranges per sector, market, currency and label (AMIR-66): the form's live check covers each kind alone (exact); the setup

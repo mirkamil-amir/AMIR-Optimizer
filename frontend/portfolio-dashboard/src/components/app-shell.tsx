@@ -27,6 +27,7 @@ import { attachNavZoom } from '@/lib/nav-zoom'
 import { useScrollRow } from '@/lib/scroll-edges'
 import { NavHint } from '@/components/nav-hint'
 import { BackToTop } from '@/components/back-to-top'
+import { PilotButton, PilotContentShift, PilotPanel, PilotProvider } from '@/components/pilot-panel'
 
 function SidebarLink({ entry, active, onNavigate }: { entry: NavEntry; active: boolean; onNavigate?: () => void }) {
   return (
@@ -278,6 +279,7 @@ export function AppShell() {
   const menuLabel = isAdministrator ? 'Matrix and administration menu' : 'Matrix menu'
   return (
     <WorldMapProvider>
+    <PilotProvider>
     <div className="min-h-svh bg-muted/30">
       <SelectionOnMap />
       {/* Background world map behind the content area (below the sidebar on large screens). */}
@@ -303,7 +305,7 @@ export function AppShell() {
         </SheetContent>
       </Sheet>
 
-      <div className="relative z-10 lg:pl-60">
+      <PilotContentShift className="relative z-10 lg:pl-60">
         <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur">
           <div className="flex h-14 items-center gap-3 px-4 lg:px-8">
             <Button variant="ghost" size="icon" className="lg:hidden" aria-label={`Open ${menuLabel}`} aria-expanded={open} onClick={() => setOpen(true)}>
@@ -313,6 +315,7 @@ export function AppShell() {
             <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
               <span className="hidden items-center gap-1 2xl:flex">Simulated trading only</span>
               <SelectionIndicator />
+              <PilotButton />
               {/* Text-only controls need room: on phones the theme stays off the header (Account › Appearance). */}
               <div className="hidden items-center gap-2 sm:flex">
                 <ThemeQuickToggle />
@@ -328,8 +331,10 @@ export function AppShell() {
           </Suspense>
         </main>
         <BackToTop />
-      </div>
+      </PilotContentShift>
+      <PilotPanel />
     </div>
+    </PilotProvider>
     </WorldMapProvider>
   )
 }
