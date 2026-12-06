@@ -2087,6 +2087,6 @@ export interface PilotOrder {
 export interface PilotAction {
   id: string; toolCallId: string; kind: string; title: string
   details: { facts: PilotActionFact[]; orders: PilotOrder[]; note: string | null }
-  confirmLabel: string; status: 'Pending' | 'Running' | 'Done' | 'Declined' | 'Failed' | 'Expired'
+  confirmLabel: string; status: 'Pending' | 'Running' | 'Done' | 'Declined' | 'Failed' | 'Expired' | 'Superseded'
   resultText: string | null; openInApp: string | null; error: string | null; createdAtUtc: string; expiresAtUtc: string; decidedAtUtc: string | null
 }

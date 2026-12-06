@@ -12,7 +12,8 @@
   right, opened with the header button "Pilot" (administrators until the owner sets `Pilot__Access=ApprovedUsers`, AMIR-77), that stays open while the user moves
   through the app. It reads through tools (AMIR-73) and runs optimizations and backtests as unsaved drafts (AMIR-74); it prepares actions – save, create a
   portfolio, Arena comparison, trade proposal, simulated trades – that run only when the owner presses the card's button
-  (AMIR-76: nothing saved, created or traded without that confirmation). Label answers as
+  (AMIR-76: nothing saved, created or traded without that confirmation; waiting cards stay listed above the message box and a
+  newer card replaces an older one for the same thing, AMIR-78). The panel's left edge resizes it (AMIR-78). Label answers as
   AI-written, show the tools used, show the test script as "Test script – not an AI". The old Pilot tab was removed in
   AMIR-72; `…/pilot` addresses open the portfolio's View, `/pilot` opens Lens.
 - UI names: "Math Optimization" (`/portfolios/:id/optimize`, an `OptimizationRun`) and "ML Optimization"

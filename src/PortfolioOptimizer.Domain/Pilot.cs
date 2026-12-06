@@ -50,7 +50,8 @@ public class PilotMessage
 
 public enum PilotActionKind { SaveOptimization, CreatePortfolio, CompareOptimizations, CreateTradeProposal, ExecuteTrades }
 
-public enum PilotActionStatus { Pending, Running, Done, Declined, Failed, Expired }
+/// <summary>Superseded: a newer card for the same thing replaced it before the owner decided (AMIR-78); nothing ran.</summary>
+public enum PilotActionStatus { Pending, Running, Done, Declined, Failed, Expired, Superseded }
 
 /// <summary>
 /// Something Matrix Pilot prepared that changes data (AMIR-76): save an optimization, create a portfolio, start a comparison,

@@ -38,9 +38,10 @@ public sealed partial class PilotToolbox
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     private const string AwaitingNote =
-        "Nothing has happened yet. The owner sees a card with Confirm and Decline under this message; only they can confirm it – " +
-        "you cannot, and their words in the chat do not count as a confirmation. Say briefly what it will do and that it waits for them. " +
-        "You will see what they decided in a note from Matrix.";
+        "Nothing has happened yet. The owner sees a card with a confirm button and Decline under this message and in the " +
+        "\"Waiting for you\" list above the message box; only they can confirm it – you cannot, and their words in the chat do not " +
+        "count as a confirmation. Say briefly what it will do and that it waits for their click. If this replaced an earlier card " +
+        "(replacedEarlierCards), say so. You will see what they decided in a note from Matrix.";
 
     private static object OptimizationRef => new
     {
@@ -133,30 +134,46 @@ public sealed partial class PilotToolbox
 
     private async Task<object> PrepareCreatePortfolioAsync(JsonElement args, CancellationToken ct)
     {
-        var symbols = StrList(args, "symbols")?.Select(Asset.NormalizeSymbol).Distinct().ToList();
+        var asked = StrList(args, "symbols")?.Select(Asset.NormalizeSymbol).Distinct().ToList() ?? [];
+        // Symbols Matrix does not know are left out and shown on the card (AMIR-78) – the owner sees exactly what they confirm.
+        var known = asked.Count == 0 ? []
+            : await _db.Assets.AsNoTracking().Where(a => asked.Contains(a.Symbol)).Select(a => new { a.Id, a.Symbol, a.Name }).ToListAsync(ct);
+        var leftOut = asked.Except(known.Select(k => k.Symbol)).ToList();
+        if (asked.Count > 0 && known.Count == 0)
+            throw new ValidationException("symbols", $"None of these symbols is in Matrix's catalogue: {string.Join(", ", leftOut)}. Use symbols from search_instruments.");
+        var universe = asked.Where(s => !leftOut.Contains(s)).ToList();
         var request = new CreatePortfolioRequest
         {
             Name = RequireStr(args, "name").Trim(),
             BaseCurrency = (Str(args, "baseCurrency") ?? "USD").Trim().ToUpperInvariant(),
             InitialInvestment = (decimal)(Dbl(args, "initialInvestment") ?? 100_000),
-            Universe = symbols is { Count: > 0 } ? symbols : null,
+            Universe = universe.Count > 0 ? universe : null,
         };
         Validate(request);
-        var names = new List<string>();
-        if (symbols is { Count: > 0 })
-        {
-            var known = await _db.Assets.AsNoTracking().Where(a => symbols.Contains(a.Symbol)).Select(a => new { a.Symbol, a.Name }).ToListAsync(ct);
-            var unknown = symbols.Except(known.Select(k => k.Symbol)).ToList();
-            if (unknown.Count > 0) throw new ValidationException("symbols", $"Unknown symbol(s): {string.Join(", ", unknown)}. Search the catalogue first.");
-            names = [.. symbols.Select(s => known.First(k => k.Symbol == s)).Select(k => $"{k.Name} ({k.Symbol})")];
-        }
+        var names = universe.Select(s => known.First(k => k.Symbol == s)).Select(k => $"{k.Name} ({k.Symbol})").ToList();
         var cash = $"{request.InitialInvestment.ToString("N0", Inv)} {request.BaseCurrency}";
-        return await PrepareAsync(PilotActionKind.CreatePortfolio, $"Create the portfolio “{request.Name}” in {request.BaseCurrency} with {cash} simulated cash",
-            new CreatePortfolioPayload(request),
-            [
-                new("Name", request.Name), new("Currency", request.BaseCurrency), new("Starting cash (simulated)", cash),
-                new("Universe", names.Count == 0 ? "the app's default" : $"{names.Count} stocks: {string.Join(", ", names.Take(12))}{(names.Count > 12 ? ", …" : "")}"),
-            ], [], "Paper money only. Nothing is bought: the portfolio starts as cash.", ct);
+        List<PilotActionFactDto> facts =
+        [
+            new("Name", request.Name), new("Currency", request.BaseCurrency), new("Starting cash (simulated)", cash),
+            new("Universe", names.Count == 0 ? "the app's default" : $"{names.Count} stocks: {string.Join(", ", names)}"),
+        ];
+        if (leftOut.Count > 0) facts.Add(new("Left out (not in Matrix)", string.Join(", ", leftOut)));
+        // Stored history from Matrix's price coverage, not the model's memory: an optimization leaves these out (AMIR-78).
+        var ids = known.Select(k => k.Id).ToList();
+        var days = await _db.PriceCoverage.AsNoTracking().Where(c => ids.Contains(c.AssetId))
+            .GroupBy(c => c.AssetId).Select(g => new { g.Key, Days = g.Max(c => c.Observations) }).ToDictionaryAsync(x => x.Key, x => x.Days, ct);
+        var shortHistory = known.Where(k => universe.Contains(k.Symbol)).Select(k => (k.Name, k.Symbol, Days: days.GetValueOrDefault(k.Id)))
+            .Where(x => x.Days < ShortHistoryDays).OrderBy(x => x.Days).Select(x => $"{x.Name} ({x.Symbol}) {x.Days} days").ToList();
+        if (shortHistory.Count > 0) facts.Add(new($"Short history (under {ShortHistoryDays} days of prices)", string.Join(", ", shortHistory)));
+        var result = await PrepareAsync(PilotActionKind.CreatePortfolio, $"Create the portfolio “{request.Name}” in {request.BaseCurrency} with {cash} simulated cash",
+            new CreatePortfolioPayload(request), facts, [], "Paper money only. Nothing is bought: the portfolio starts as cash.", ct);
+        return leftOut.Count == 0 && shortHistory.Count == 0 ? result : new
+        {
+            prepared = result, stocks = universe.Count, leftOut = leftOut.Count > 0 ? leftOut : null,
+            shortHistory = shortHistory.Count > 0 ? shortHistory : null,
+            note = "From Matrix, shown on the card: leftOut = not in the catalogue, left out; shortHistory = the only chosen stocks with under " +
+                   $"{ShortHistoryDays} days of prices. Report exactly these.",
+        };
     }
 
     private async Task<object> PrepareCompareAsync(JsonElement args, CancellationToken ct)
@@ -283,8 +300,37 @@ public sealed partial class PilotToolbox
             Status = PilotActionStatus.Pending, CreatedAtUtc = now, ExpiresAtUtc = now + ActionLifetime,
         };
         _db.PilotActions.Add(action);
+
+        // A newer card for the same thing replaces the waiting one (AMIR-78), so a refined request cannot be confirmed twice.
+        var subject = SubjectOf(kind, action.PayloadJson);
+        var waiting = await _db.PilotActions.Where(a => a.ConversationId == ConversationId && a.Kind == kind && a.Status == PilotActionStatus.Pending)
+            .Select(a => new { a.Id, a.PayloadJson }).ToListAsync(ct);
+        var replaced = waiting.Where(a => SubjectOf(kind, a.PayloadJson) == subject).Select(a => a.Id).ToList();
         await _db.SaveChangesAsync(ct);
-        return new { actionId = action.Id, status = "awaitingConfirmation", title = action.Title, note = AwaitingNote };
+        if (replaced.Count > 0)
+            await _db.PilotActions.Where(a => replaced.Contains(a.Id) && a.Status == PilotActionStatus.Pending)
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, PilotActionStatus.Superseded).SetProperty(a => a.DecidedAtUtc, now), ct);
+        return new
+        {
+            actionId = action.Id, status = "awaitingConfirmation", title = action.Title,
+            replacedEarlierCards = replaced.Count > 0 ? replaced.Count : (int?)null, note = AwaitingNote,
+        };
+    }
+
+    /// <summary>What an action is about – the same subject in a newer card replaces the waiting one.</summary>
+    internal static string SubjectOf(PilotActionKind kind, string payloadJson)
+    {
+        T P<T>() => JsonSerializer.Deserialize<T>(payloadJson, ActionJson)!;
+        return kind switch
+        {
+            PilotActionKind.SaveOptimization => P<SaveOptimizationPayload>().OptimizationId.ToString(),
+            PilotActionKind.CreatePortfolio => P<CreatePortfolioPayload>().Request.Name.Trim().ToUpperInvariant(),
+            PilotActionKind.CompareOptimizations => P<ComparePayload>().Request is var r
+                ? $"{r.PortfolioId}:{string.Join(":", new[] { r.StrategyA.Id, r.StrategyB.Id }.Order())}" : "",
+            PilotActionKind.CreateTradeProposal => P<TradeProposalPayload>().OptimizationId.ToString(),
+            PilotActionKind.ExecuteTrades => P<ExecuteTradesPayload>().ProposalId.ToString(),
+            _ => payloadJson,
+        };
     }
 
     private static string Spaced<T>(T value) where T : struct, Enum =>

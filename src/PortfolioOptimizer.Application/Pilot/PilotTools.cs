@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using PortfolioOptimizer.Application.Abstractions;
 using PortfolioOptimizer.Application.Analytics;
 using PortfolioOptimizer.Application.Backtesting;
@@ -91,7 +92,7 @@ public sealed partial class PilotToolbox(
                 properties = new { portfolioId = new { type = "string", description = "Portfolio id from list_portfolios." } },
             }), PilotToolKind.Read, GetPortfolioAsync),
         new("search_instruments", "Search the catalogue",
-            "Searches the catalogue of stocks, ETFs and indexes by name or ticker and/or filters by market (country code such as US, DE), index code and sector. Returns at most 25 matches with latest stored price and price coverage.",
+            "Searches the catalogue of stocks, ETFs and indexes by name or ticker and/or filters by market (country code such as US, DE), index code and sector. Up to 25 matches in detail; with a limit above 25 (at most 100) a compact table of rows. For a list of many stocks, filter by sector, index and country in a few searches instead of searching company by company.",
             Schema(new
             {
                 type = "object", additionalProperties = false,
@@ -102,7 +103,7 @@ public sealed partial class PilotToolbox(
                     index = new { type = "string", description = "Index code from list_markets, e.g. SP500, DAX40." },
                     sector = new { type = "string", description = "Sector name, e.g. 'Information Technology'." },
                     kind = new { type = "string", @enum = new[] { "stock", "etf", "index" }, description = "Only this kind of instrument." },
-                    limit = new { type = "integer", minimum = 1, maximum = 25 },
+                    limit = new { type = "integer", minimum = 1, maximum = 100, description = "Default 15; above 25 the result is a compact table." },
                 },
             }), PilotToolKind.Read, SearchAsync),
         new("get_instrument", "Read an instrument and its prices",
@@ -117,8 +118,8 @@ public sealed partial class PilotToolbox(
                 },
             }), PilotToolKind.Read, GetInstrumentAsync),
         new("list_markets", "Read the markets",
-            "The markets (country codes) of the catalogue with their indexes and number of instruments.",
-            Schema(new { type = "object", properties = new { }, additionalProperties = false }), PilotToolKind.Read, async (_, c) => await stocks.GetMarketsAsync(c)),
+            "The markets (country codes) with their index codes and members, and the sector names of the catalogue – the values search_instruments filters by.",
+            Schema(new { type = "object", properties = new { }, additionalProperties = false }), PilotToolKind.Read, ListMarketsAsync),
         new("list_benchmarks", "Read the benchmarks",
             "Indexes and ETFs that can serve as a portfolio's benchmark, with what they track and whether prices are stored.",
             Schema(new { type = "object", properties = new { }, additionalProperties = false }), PilotToolKind.Read, ListBenchmarksAsync),
@@ -192,10 +193,39 @@ public sealed partial class PilotToolbox(
         };
     }
 
+    /// <summary>Search results per call (AMIR-78): full detail up to 25, compact rows up to 100.</summary>
+    public const int MaxSearchResults = 100;
+    private const int DetailedSearchResults = 25;
+    /// <summary>Less stored history than a Math Optimization looks back by default (about one year of trading days).</summary>
+    private const int ShortHistoryDays = 252;
+    private const int CompactSearchBudget = 10_500; // characters of rows, under PilotChatService.MaxToolResultChars
+
+    /// <summary>
+    /// Markets and their indexes in short form, and the catalogue's sector names (AMIR-78): the full market list (sources,
+    /// licences, descriptions) was longer than a tool result may be, so it arrived cut off.
+    /// </summary>
+    private async Task<object> ListMarketsAsync(JsonElement args, CancellationToken ct)
+    {
+        var markets = await stocks.GetMarketsAsync(ct);
+        var sectors = await _db.Assets.AsNoTracking().Where(a => a.Sector != null && a.Sector != "")
+            .Select(a => a.Sector!).Distinct().OrderBy(s => s).ToListAsync(ct);
+        return new
+        {
+            markets = markets.Select(m => new
+            {
+                m.Country, m.Name, m.Instruments,
+                indices = m.Indices.Where(i => !i.IsHistorical).Select(i => new { i.Code, i.Name, i.Currency, i.Members, withPrices = i.MembersWithPriceHistory }),
+            }),
+            sectors,
+            note = "Filter search_instruments by country, index code and sector name exactly as written here. Themes (AI, clean energy) " +
+                   "are not a sector or a field: search the sectors and indexes where such companies are and choose from the results.",
+        };
+    }
+
     private async Task<object> SearchAsync(JsonElement args, CancellationToken ct)
     {
         var kind = Str(args, "kind");
-        var limit = Math.Clamp(Int(args, "limit") ?? 15, 1, 25);
+        var limit = Math.Clamp(Int(args, "limit") ?? 15, 1, MaxSearchResults);
         var sector = Str(args, "sector");
         var query = new StockQuery(
             Country: Str(args, "country")?.ToUpperInvariant(), Index: Str(args, "index"),
@@ -208,7 +238,35 @@ public sealed partial class PilotToolbox(
             "etf" => i.AssetType == AssetType.Etf,
             "index" => i.AssetType == AssetType.Index,
             _ => true,
-        }).Take(limit);
+        }).Take(limit).ToList();
+        if (limit > DetailedSearchResults)
+        {
+            // A long list (AMIR-78): one compact row per instrument – every price still with its date, kind and flags – cut where
+            // the result would grow past Pilot's result limit, and the model told how many it did not get.
+            var rows = new List<object?[]>();
+            var size = 0;
+            foreach (var i in items)
+            {
+                var flags = string.Join(",", new[]
+                {
+                    i.Quote.IsStale ? "stale" : null, i.Quote.IsSimulated ? "simulated" : null, i.IsTracked ? null : "notTracked",
+                    i.Observations < ShortHistoryDays ? "shortHistory" : null,
+                }.OfType<string>());
+                object?[] row = [i.Symbol, i.Name, Kind(i.AssetType), i.Sector, i.Exchange, i.Currency, i.Quote.Price, i.Quote.PriceDate, i.Quote.Kind.ToString(), i.Observations, flags];
+                size += JsonSerializer.Serialize(row).Length + 1;
+                if (size > CompactSearchBudget) break;
+                rows.Add(row);
+            }
+            return new
+            {
+                matches = page.TotalCount,
+                columns = new[] { "symbol", "name", "kind", "sector", "exchange", "currency", "price", "priceDate", "priceKind", "storedDays", "flags" },
+                rows,
+                notShown = items.Count - rows.Count > 0 ? items.Count - rows.Count : (int?)null,
+                note = "Compact list sorted by symbol, not by relevance. Prices are the latest stored ones with their date and kind (not live). " +
+                       "flags: shortHistory = under 252 stored days (an optimization leaves it out) – only these have short history.",
+            };
+        }
         return new
         {
             matches = page.TotalCount,

@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { clampPilotWidth, PILOT_WIDTH_DEFAULT, PILOT_WIDTH_MIN, pilotWidthMax, storedPilotWidth, storePilotWidth } from '@/lib/pilot-width'
 import { Link } from 'react-router'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
@@ -9,7 +10,8 @@ import { errorMessage } from '@/lib/api'
 import { money, relativeTime } from '@/lib/format'
 import { appPaths, pilotBlocks, prettyToolResult, type Inline } from '@/lib/pilot-text'
 import {
-  useDeletePilotConversation, usePilotConversation, usePilotConversations, usePilotProgress, usePilotStatus, useSendPilotMessage, useStopPilot,
+  useDecidePilotAction, useDeletePilotConversation, usePilotConversation, usePilotConversations, usePilotProgress, usePilotStatus,
+  useSendPilotMessage, useStopPilot,
 } from '@/lib/queries'
 import type { PilotAction, PilotMessage, PilotUsageToday } from '@/lib/types'
 import { PilotActionCard } from '@/components/pilot-action-card'
@@ -23,6 +25,9 @@ interface PilotState {
   setOpen: (open: boolean) => void
   conversationId: string | null
   setConversationId: (id: string | null) => void
+  /** Panel width in px on screens from 640 px (AMIR-78; the user drags its left edge). */
+  width: number
+  setWidth: (width: number) => void
 }
 
 const PilotContext = createContext<PilotState | null>(null)
@@ -39,12 +44,22 @@ function stored(): { open: boolean; conversationId: string | null } {
 
 export function PilotProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(stored)
+  const [width, setWidth] = useState(storedPilotWidth)
+  const [viewport, setViewport] = useState(() => window.innerWidth)
+  useEffect(() => {
+    const onResize = () => setViewport(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
   useEffect(() => { sessionStorage.setItem(STORE, JSON.stringify(state)) }, [state])
+  useEffect(() => { storePilotWidth(width) }, [width])
   const value: PilotState = {
     open: state.open,
     conversationId: state.conversationId,
     setOpen: (open) => setState((s) => ({ ...s, open })),
     setConversationId: (conversationId) => setState((s) => ({ ...s, conversationId })),
+    width: clampPilotWidth(width, viewport),
+    setWidth: (w) => setWidth(clampPilotWidth(w, window.innerWidth)),
   }
   return <PilotContext.Provider value={value}>{children}</PilotContext.Provider>
 }
@@ -71,8 +86,13 @@ export function PilotButton() {
 /** Leaves room for the open panel on wide screens, so the page stays usable next to it. */
 export function PilotContentShift({ className, children }: { className?: string; children: ReactNode }) {
   const { canUsePilot } = useAuth()
-  const { open } = usePilot()
-  return <div className={cn(className, canUsePilot && open && 'xl:pr-[26rem]')}>{children}</div>
+  const { open, width } = usePilot()
+  const shift = canUsePilot && open
+  return (
+    <div className={cn(className, shift && 'xl:pr-[var(--pilot-w)]')} style={shift ? ({ '--pilot-w': `${width}px` } as CSSProperties) : undefined}>
+      {children}
+    </div>
+  )
 }
 
 const EXAMPLES = [
@@ -85,7 +105,7 @@ const EXAMPLES = [
 
 export function PilotPanel() {
   const { canUsePilot } = useAuth()
-  const { open, setOpen, setConversationId } = usePilot()
+  const { open, setOpen, setConversationId, width } = usePilot()
   const [showChats, setShowChats] = useState(false)
   const status = usePilotStatus(canUsePilot && open)
 
@@ -99,8 +119,9 @@ export function PilotPanel() {
   if (!canUsePilot || !open) return null
   const s = status.data
   return (
-    <aside id="pilot-panel" aria-label="Matrix Pilot"
-      className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l bg-background shadow-xl sm:w-[26rem]">
+    <aside id="pilot-panel" aria-label="Matrix Pilot" style={{ '--pilot-w': `${width}px` } as CSSProperties}
+      className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l bg-background shadow-xl sm:w-[var(--pilot-w)]">
+      <ResizeHandle />
       <div className="flex items-start gap-2 border-b px-4 py-3">
         <div className="min-w-0 flex-1">
           <h2 className="heading-display text-lg">Matrix Pilot</h2>
@@ -117,6 +138,83 @@ export function PilotPanel() {
         ? <ChatList onOpen={(id) => { setConversationId(id); setShowChats(false) }} />
         : <Chat available={!!s?.available} reason={s?.reason ?? null} usage={s?.usage ?? null} />}
     </aside>
+  )
+}
+
+/**
+ * The panel's left edge: drag it to make the chat wider or narrower (AMIR-78); arrow keys do the same when it has focus,
+ * a double click restores the default. Screens from 640 px; on phones the panel fills the screen.
+ */
+function ResizeHandle() {
+  const { width, setWidth } = usePilot()
+  const dragging = useRef(false)
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    dragging.current = true
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+    document.body.style.userSelect = 'none'
+    e.preventDefault()
+  }
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragging.current) setWidth(window.innerWidth - e.clientX)
+  }
+  const end = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragging.current) return
+    dragging.current = false
+    document.body.style.userSelect = ''
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+  }
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 64 : 16
+    if (e.key === 'ArrowLeft') setWidth(width + step)
+    else if (e.key === 'ArrowRight') setWidth(width - step)
+    else if (e.key === 'Home') setWidth(PILOT_WIDTH_MIN)
+    else if (e.key === 'End') setWidth(pilotWidthMax(window.innerWidth))
+    else return
+    e.preventDefault()
+  }
+  return (
+    <div role="separator" aria-orientation="vertical" aria-label="Resize Pilot" tabIndex={0}
+      aria-valuenow={width} aria-valuemin={PILOT_WIDTH_MIN} aria-valuemax={pilotWidthMax(window.innerWidth)}
+      title="Drag to resize · double-click for the default width"
+      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={end} onPointerCancel={end} onKeyDown={onKeyDown}
+      onDoubleClick={() => setWidth(PILOT_WIDTH_DEFAULT)}
+      className="absolute inset-y-0 -left-1 z-10 hidden w-2 cursor-col-resize touch-none outline-none hover:bg-primary/25 focus-visible:bg-primary/40 sm:block" />
+  )
+}
+
+/**
+ * The cards still waiting for the owner's click in this chat (AMIR-78), above the message box so they cannot scroll out of
+ * sight. Each has the same buttons as its card; "Show card" scrolls to the full card with every detail.
+ */
+function WaitingCards({ actions, busy }: { actions: PilotAction[]; busy: boolean }) {
+  const decide = useDecidePilotAction()
+  const waiting = actions.filter((a) => a.status === 'Pending') // the server reports a card past its 24 hours as Expired
+  if (waiting.length === 0) return null
+  return (
+    <section aria-label="Waiting for you" className="max-h-56 space-y-2 overflow-y-auto border-t bg-muted/40 px-3 py-2">
+      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        Waiting for you · {waiting.length} card{waiting.length === 1 ? '' : 's'} – nothing happens until you press the button
+      </p>
+      {waiting.map((a) => (
+        <div key={a.id} className="space-y-1.5 rounded-md border bg-card px-2.5 py-2 text-xs">
+          <p className="font-medium">{a.title}</p>
+          <div className="flex flex-wrap gap-1.5">
+            <Button size="sm" className="h-7" disabled={busy || decide.isPending} onClick={() => decide.mutate({ actionId: a.id, confirm: true })}>
+              {a.confirmLabel}
+            </Button>
+            <Button size="sm" variant="outline" className="h-7" disabled={busy || decide.isPending} onClick={() => decide.mutate({ actionId: a.id, confirm: false })}>
+              Decline
+            </Button>
+            <Button size="sm" variant="ghost" className="h-7"
+              onClick={() => document.getElementById(`pilot-action-${a.id}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}>
+              Show card
+            </Button>
+          </div>
+        </div>
+      ))}
+      {decide.isError && <Notice level="warning" title="The action did not run">{errorMessage(decide.error)}</Notice>}
+    </section>
   )
 }
 
@@ -200,6 +298,7 @@ function Chat({ available, reason, usage }: { available: boolean; reason: string
         {send.isError && <Notice level="warning" title="The message was not sent">{errorMessage(send.error)}</Notice>}
         <div ref={end} />
       </div>
+      <WaitingCards actions={conversation.data?.actions ?? []} busy={send.isPending} />
       <form onSubmit={onSubmit} className="flex items-end gap-2 border-t p-3">
         <label htmlFor="pilot-input" className="sr-only">Message to Pilot</label>
         <textarea id="pilot-input" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKeyDown} rows={2} maxLength={4000}

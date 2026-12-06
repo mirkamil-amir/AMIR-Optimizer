@@ -39,6 +39,7 @@ const STATUS_TEXT: Record<PilotAction['status'], string> = {
   Declined: 'Declined – nothing was done',
   Failed: 'Confirmed, but it failed',
   Expired: 'Expired – nothing was done; ask Pilot to prepare it again',
+  Superseded: 'Replaced by a newer card – nothing was done',
 }
 
 /**
@@ -50,7 +51,7 @@ export function PilotActionCard({ action, busy }: { action: PilotAction; busy?: 
   const pending = action.status === 'Pending'
   const { facts, orders, note } = action.details
   return (
-    <section aria-label={`Action: ${action.title}`} className="space-y-2 rounded-lg border border-primary/40 bg-card px-3 py-2 text-sm">
+    <section id={`pilot-action-${action.id}`} aria-label={`Action: ${action.title}`} className="scroll-mt-3 space-y-2 rounded-lg border border-primary/40 bg-card px-3 py-2 text-sm">
       <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
         {STATUS_TEXT[action.status]}{action.decidedAtUtc && !pending ? ` · ${dateTime(action.decidedAtUtc)}` : ''}
       </p>

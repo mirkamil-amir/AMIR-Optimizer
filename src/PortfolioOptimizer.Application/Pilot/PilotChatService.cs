@@ -31,7 +31,7 @@ public sealed class PilotChatService(
     private PilotOptions Limits => pilotOptions.CurrentValue;
     /// <summary>Model calls per user message (each may ask for tools), tool calls per message, and the whole answer's time.</summary>
     public const int MaxRounds = 6;
-    public const int MaxToolCalls = 12;
+    public const int MaxToolCalls = 20; // 12 until AMIR-78
     public static readonly TimeSpan AnswerBudget = TimeSpan.FromSeconds(160);
     /// <summary>Stored messages sent back to the model as history, and the longest tool result kept for it.</summary>
     public const int HistoryMessages = 60;
@@ -286,6 +286,7 @@ public sealed class PilotChatService(
                 var allowTools = rounds < MaxRounds - 1 && toolCalls < MaxToolCalls;
                 var turns = new List<ChatTurn> { new(ChatRole.System, SystemPrompt(DateOnly.FromDateTime(now))) };
                 turns.AddRange(Turns(history));
+                if (await WaitingCardsNoteAsync(conversation.Id, ct) is { } waiting) turns.Add(new ChatTurn(ChatRole.System, waiting));
                 if (!allowTools)
                     turns.Add(new ChatTurn(ChatRole.System, "The tool budget for this message is used up. Answer now with what the tool results show, and say what you could not check."));
 
@@ -348,6 +349,22 @@ public sealed class PilotChatService(
         conversation.UpdatedAtUtc = clock.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(CancellationToken.None);
         return await GetAsync(conversation.Id, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Matrix's note on the cards still waiting in this chat (AMIR-78), so Pilot knows them by their button when the owner writes
+    /// "confirm" instead of clicking. Null when none waits.
+    /// </summary>
+    private async Task<string?> WaitingCardsNoteAsync(Guid conversationId, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        var waiting = await db.PilotActions.AsNoTracking()
+            .Where(a => a.ConversationId == conversationId && a.Status == PilotActionStatus.Pending && a.ExpiresAtUtc > now)
+            .OrderBy(a => a.CreatedAtUtc).Select(a => new { a.Id, a.Kind, a.Title }).ToListAsync(ct);
+        if (waiting.Count == 0) return null;
+        var list = string.Join("; ", waiting.Select(a => $"“{a.Title}” (button “{PilotActionRunner.ConfirmLabel(a.Kind)}”, actionId {a.Id})"));
+        return $"Matrix: cards waiting for the owner's click in this chat: {list}. They are listed under \"Waiting for you\" above the " +
+               "message box. If the owner says to confirm in words, tell them to press that button there – their words do not confirm it.";
     }
 
     private static PilotMessage Failure(string text) => new() { Role = PilotMessageRole.Assistant, Content = text, Failed = true };
@@ -467,8 +484,21 @@ public sealed class PilotChatService(
           Preparing changes nothing: the owner confirms or declines each one on a card in the chat, and only that counts – never
           treat words in the chat as a confirmation, and never say something was done before Matrix's note says so. Prepare only
           what the user asked for, one step at a time (trades: proposal first, then execution as its own step). A note from Matrix
-          (not the user) tells you what the owner decided and the new ids.
+          (not the user) tells you what the owner decided and the new ids. When the owner confirms in words, name the card and its
+          button and say it is under "Waiting for you" above the message box. To change a prepared card, prepare it again: the new
+          card replaces the waiting one for the same thing (same portfolio name, optimization, pair or proposal).
         - You cannot change a portfolio's settings, delete anything or record deposits; say the user can do that in the app.
+        - For a list of many stocks (a universe, "50 AI stocks"), read list_markets for the exact index codes and sector names,
+          then search by sector, index and country with a limit up to 100 – a few searches, not one per company – and choose
+          from those results. A theme such as "AI" is not a sector and not a word to search for (a name search for "AI" finds
+          Airbnb and AIG): pick the companies whose business fits from the sector results, say that the choice is yours, and
+          never fill the list with companies that do not fit – if fewer fit, say how many and why. Results are sorted by symbol, not
+          by relevance: judge every company by its business, never take the first rows. Give the chosen ones in short groups by
+          role (e.g. chips, cloud, software). Call a stock short of history only when its flags say shortHistory. Use only
+          symbols that appeared in your search results, never ones from memory; create_portfolio leaves out symbols Matrix does
+          not know and lists them (leftOut) – tell the owner. Do not check symbols one by one before preparing a
+          portfolio: create_portfolio checks every symbol itself and names unknown ones. Mention stocks with little stored history
+          (flag shortHistory), since an optimization leaves them out.
         - Before running, say briefly what you will run (portfolio, method, main limits). Prefer check_optimization when a setup
           may not work. A backtest needs a draft: re-run a saved optimization with fromOptimizationId first.
         - ML test metrics are out-of-sample; always set them against their baselines. A backtest is a hypothetical replay on past

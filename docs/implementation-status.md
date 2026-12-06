@@ -1,5 +1,22 @@
 # Implementation status
 
+## 2026-12-06 (6): Matrix Pilot waiting cards and a resizable panel (AMIR-78, D-88)
+
+* Found in use: two "AI Portfolio" cards scrolled out of sight and the owner confirmed in words, which never counts.
+* "Waiting for you" above the message box lists every waiting card with its buttons and "Show card".
+* A newer card for the same thing (portfolio name, optimization, pair, proposal) marks the waiting one `Superseded`; every
+  model request carries Matrix's note on the waiting cards, so Pilot names the button when the owner confirms in words.
+* The panel's left edge resizes it (drag, arrow keys, double-click resets; 352–1,000 px; kept in `localStorage`,
+  `lib/pilot-width.ts`).
+* Long lists: `search_instruments` returns up to 100 stocks as a compact table; instructions favour sector/index searches
+  and leave symbol checks to `create_portfolio`; 20 tool calls per answer (was 12) – asked for 50 AI stocks, Pilot had stopped
+  at 27 after searching company by company. `list_markets` is compact with sector names; rows flag `shortHistory`; `create_portfolio`
+  leaves out unknown symbols and shows them, and lists short-history stocks on the card from `PriceCoverage`.
+* Tests: `PilotActionTests.ANewerCardForTheSameThing_ReplacesTheWaitingOne_AndPilotIsToldWhichCardsWait`,
+  `app-shell.test.tsx`, `pilot-width.test.ts`, `e2e/pilot.spec.ts` (drag, waiting list),
+  `PilotChatTests.LongSearches_ComeAsACompactTable_AndOneAnswerRunsAtMost20Tools`,
+  `PilotActionTests.UnknownSymbols_AreLeftOutAndShownOnTheCard_NeverSilently`.
+
 ## 2026-12-06 (5): Matrix Pilot hardening (AMIR-77, D-88)
 
 * One answer per user at a time (`PilotRuns`); `GET /api/v1/pilot/progress` (steps) and `POST /api/v1/pilot/stop`; the

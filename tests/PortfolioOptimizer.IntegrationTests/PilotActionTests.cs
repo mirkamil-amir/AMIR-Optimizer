@@ -239,4 +239,60 @@ public sealed class PilotActionTests(PilotActionTests.Shared shared) : IClassFix
         Assert.Contains("two different", results[3].Content);
         Assert.Empty(c.Actions);
     }
+
+    [Fact]
+    public async Task ANewerCardForTheSameThing_ReplacesTheWaitingOne_AndPilotIsToldWhichCardsWait()
+    {
+        _model.EnqueueToolCall("create_portfolio", new { name = "Pilot AI basket", symbols = new[] { "AAPL" } });
+        _model.EnqueueText("Prepared.");
+        var c = await SayAsync(null, "Create an AI portfolio");
+        var first = Assert.Single(c.Actions);
+
+        // Refined: same name, other stocks → replaces the first; another name → its own card.
+        _model.EnqueueToolCall("create_portfolio", new { name = "pilot ai basket ", symbols = new[] { "AAPL", "MSFT" } });
+        _model.EnqueueToolCall("create_portfolio", new { name = "Pilot other basket" });
+        _model.EnqueueText("Refined.");
+        c = await SayAsync(c.Id, "Refine it, and make a second one");
+        Assert.Equal(1, c.Messages.Where(m => m.Role == "tool").TakeLast(2).First().Content is { } r ? System.Text.Json.JsonDocument.Parse(r).RootElement.GetProperty("replacedEarlierCards").GetInt32() : 0);
+        Assert.Equal(["Superseded", "Pending", "Pending"], c.Actions.Select(a => a.Status));
+
+        // The replaced card cannot be confirmed any more.
+        var after = await (await DecideAsync(first.Id, true)).EnsureStatus(HttpStatusCode.OK).ReadAsync<PilotConversationDto>();
+        Assert.Equal("Superseded", after.Actions[0].Status);
+        Assert.DoesNotContain((await (await _admin.GetAsync("/api/v1/portfolios")).ReadAsync<List<PortfolioSummaryDto>>()), p => p.Name == "Pilot AI basket");
+
+        // Words do not confirm; Pilot is told which cards wait and where their buttons are.
+        _model.EnqueueText("Please press Create portfolio.");
+        await SayAsync(c.Id, "I confirm, create the portfolio");
+        var waiting = Assert.Single(_model.Requests[^1].Messages, t => t.Role == ChatRole.System && t.Content!.StartsWith("Matrix: cards waiting"));
+        Assert.Contains("“Create portfolio”", waiting.Content);
+        Assert.Contains(c.Actions[1].Id.ToString(), waiting.Content);
+        Assert.DoesNotContain(first.Id.ToString(), waiting.Content);
+        Assert.Equal(["Superseded", "Pending", "Pending"], (await (await _admin.GetAsync($"/api/v1/pilot/conversations/{c.Id}")).ReadAsync<PilotConversationDto>()).Actions.Select(a => a.Status));
+    }
+
+    [Fact]
+    public async Task UnknownSymbols_AreLeftOutAndShownOnTheCard_NeverSilently()
+    {
+        _model.EnqueueToolCall("create_portfolio", new { name = "Pilot mixed list", symbols = new[] { "AAPL", "NOPE.XX", "MSFT", "ALSO.NOPE", "NVDA" } });
+        _model.EnqueueText("Prepared without two.");
+        var c = await SayAsync(null, "Create it");
+        var card = Assert.Single(c.Actions);
+        Assert.Equal("Pending", card.Status);
+        var universe = card.Details.Facts.Single(f => f.Label == "Universe").Value;
+        Assert.StartsWith("3 stocks:", universe);
+        Assert.Contains("(AAPL)", universe);
+        Assert.Equal("NOPE.XX, ALSO.NOPE", card.Details.Facts.Single(f => f.Label == "Left out (not in Matrix)").Value);
+        var told = LastResult(c);
+        Assert.Equal(["NOPE.XX", "ALSO.NOPE"], told.GetProperty("leftOut").EnumerateArray().Select(x => x.GetString()));
+        // Short history comes from Matrix's stored prices: Nvidia has none in this test database, Apple and Microsoft three years.
+        Assert.Equal("Nvidia (NVDA) 0 days", card.Details.Facts.Single(f => f.Label.StartsWith("Short history")).Value);
+        Assert.Equal(["Nvidia (NVDA) 0 days"], told.GetProperty("shortHistory").EnumerateArray().Select(x => x.GetString()));
+
+        // What the owner confirms is what the card shows.
+        await (await DecideAsync(card.Id, true)).EnsureStatus(HttpStatusCode.OK).ReadAsync<PilotConversationDto>();
+        var created = (await (await _admin.GetAsync("/api/v1/portfolios")).ReadAsync<List<PortfolioSummaryDto>>()).Single(p => p.Name == "Pilot mixed list");
+        var portfolio = await (await _admin.GetAsync($"/api/v1/portfolios/{created.Id}")).ReadAsync<PortfolioDto>();
+        Assert.Equal(["AAPL", "MSFT", "NVDA"], portfolio.Settings.Universe.Order());
+    }
 }
