@@ -31,15 +31,15 @@ Wording rules (enforced in reviews): never "beat the market", "guaranteed", "ris
 ## Matrix Pilot (language model) – launch blockers (EU)
 
 Recorded, not resolved:
-* **Advice boundary:** a model that takes the owner's mandate (risk limits, horizon) and decides a portfolio
+* **Advice boundary:** the new Pilot (D-88) chooses stocks, runs optimizations and proposes portfolios and trades for the user, which
   is close to a "personal recommendation" (MiFID II Art. 4(1)(4); KWG/WpIG in Germany) even with disclaimers and without
   orders. Needs a legal opinion before real users; options include generic-only outputs or operating under a licence.
-* **Suitability-like questions:** asking for a mandate with loss limits resembles a suitability assessment without the obligations
+* **Suitability-like questions:** asking the user for goals or loss limits in the chat resembles a suitability assessment without the obligations
   that come with it; wording and purpose need review.
 * **EU AI Act:** likely limited-risk (transparency obligations: users must know they interact with AI and which text is
-  model-generated – implemented as labels); confirm classification and documentation duties.
-* **GDPR:** with a model enabled, the pilot portfolio's figures and mandate (personal financial information) go to a
-  processor in a third country → privacy notice, DPA/SCCs, retention rules for the journal (no automatic deletion yet).
+  model-generated – to be labelled in the chat); confirm classification and documentation duties.
+* **GDPR:** with a model enabled, the chat and the portfolio figures Pilot reads (personal financial information) go to a
+  processor in a third country → privacy notice, DPA/SCCs, retention rules for chat history.
 * **Consumer protection / unfair practices:** no performance claims; explanations labelled as estimates – keep enforced.
 
 ## Questions for qualified legal and regulatory review (not answered here)

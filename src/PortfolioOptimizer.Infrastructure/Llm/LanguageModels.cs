@@ -29,7 +29,7 @@ public sealed class LanguageModelOptions
     public int MaxRetries { get; set; } = 3;
     /// <summary>Wait before retry n (0-based) when the provider names none: base × 3ⁿ (5 s, 15 s, 45 s by default).</summary>
     public double RetryBaseSeconds { get; set; } = 5;
-    /// <summary>A provider that asks for a longer wait (e.g. a daily quota) is not retried; Matrix Pilot moves to its next model.</summary>
+    /// <summary>A provider that asks for a longer wait (e.g. a daily quota) is not retried; the caller decides what to do.</summary>
     public double MaxRetryWaitSeconds { get; set; } = 60;
 }
 
@@ -175,8 +175,6 @@ public sealed class MockLanguageModel(string model = "mock-model") : ILanguageMo
         }
         if (!IsAvailable) throw new LanguageModelException(LlmFailure.Unavailable, "Mock model disabled.");
         if (next is not null) return Task.FromResult(next(request));
-        // Matrix Pilot in tests and the e2e stack: a deterministic script (labelled as a test model), never an AI.
-        if (MockPilotScript.Respond(request) is { } pilot) return Task.FromResult(Ok(pilot));
         // Default: an empty proposal (forces validation paths; never fabricates content).
         return Task.FromResult(Ok(JsonSerializer.SerializeToElement(new { })));
     }
@@ -184,13 +182,3 @@ public sealed class MockLanguageModel(string model = "mock-model") : ILanguageMo
     private LlmResponse Ok(JsonElement json) => new(json, Model, 100, 50, 1);
 }
 
-/// <summary>Matrix Pilot's models (see <see cref="IPilotLanguageModel"/>): the primary instance plus the ordered fallbacks.</summary>
-public sealed class PilotLanguageModel(ILanguageModel inner, IReadOnlyList<ILanguageModel>? fallbacks = null) : IPilotLanguageModel
-{
-    public string Provider => inner.Provider;
-    public string Model => inner.Model;
-    /// <summary>The primary's own availability (whether a cycle can run at all is decided over the whole list).</summary>
-    public bool IsAvailable => inner.IsAvailable;
-    public IReadOnlyList<ILanguageModel> Fallbacks { get; } = fallbacks ?? [];
-    public Task<LlmResponse> GenerateAsync(LlmRequest request, CancellationToken ct) => inner.GenerateAsync(request, ct);
-}

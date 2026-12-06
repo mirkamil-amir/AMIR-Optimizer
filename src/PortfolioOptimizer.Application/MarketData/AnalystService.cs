@@ -46,7 +46,7 @@ public sealed record StockAnalystDto(
 /// (<see cref="IFundamentalsRefreshScheduler"/>), which calls <see cref="RefreshAsync"/>. Refreshed daily (after
 /// <see cref="AvailableTtl"/>, the scheduled refresh queues every company), "not found" after 7 days, errors after 15
 /// minutes. Only the latest snapshot is kept; rating changes are inserted once and never rewritten. Nothing here feeds an
-/// optimization, an ML Optimization or Matrix Pilot.
+/// optimization or an ML Optimization.
 /// </summary>
 public sealed class AnalystService(
     IApplicationDbContext db,
@@ -64,7 +64,7 @@ public sealed class AnalystService(
 
     public const string Disclaimer =
         "Opinions of third-party analysts as published by the data source – not a recommendation by Matrix and not investment advice. " +
-        "Matrix does not use them in any optimization, ML Optimization or Matrix Pilot.";
+        "Matrix does not use them in any optimization or ML Optimization.";
 
     private IAnalystDataProvider? Provider => providers.FirstOrDefault(p => p.IsConfigured);
 

@@ -1,7 +1,7 @@
 namespace PortfolioOptimizer.Application.Common;
 
 /// <summary>
-/// Identity of a background job that acts for one user (Matrix Pilot acting for the owner of its portfolio). Set once per
+/// Identity of a background job that acts for one user. Set once per
 /// job scope from the stored owner id – never from a request or model output – so every owner-scoped service applies the
 /// same checks as for a request of that user. A web request can never set it (the HTTP identity always wins and
 /// <see cref="ActAs"/> refuses inside a request).

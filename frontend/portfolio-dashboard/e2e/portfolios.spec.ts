@@ -214,7 +214,7 @@ test('overview and workspace fit narrow screens', async ({ page }) => {
     }
     // Every section of the workspace is reachable (the tab bar scrolls when narrow).
     await page.goto(`/portfolios/${id}`)
-    for (const name of ['View', 'Solver', 'Pattern', 'Pilot', 'Ledger']) {
+    for (const name of ['View', 'Solver', 'Pattern', 'Ledger']) {
       const link = sections(page).getByRole('link', { name, exact: true })
       await link.scrollIntoViewIfNeeded()
       await expect(link).toBeInViewport()

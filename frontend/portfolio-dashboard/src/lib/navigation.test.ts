@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
-  adminSection, crossPortfolioPages, navPath, optimizerSections, PILOT_SECTIONS, portfolioIdOfPath, portfolioSectionOfPath, sidebarName, sidebarPortfolios, pilotPath, primaryForPath, primaryNav, sidebarEntryForPath, sidebarSections,
+  adminSection, crossPortfolioPages, navPath, optimizerSections, portfolioIdOfPath, portfolioSectionOfPath, sidebarName, sidebarPortfolios, primaryForPath, primaryNav, sidebarEntryForPath, sidebarSections,
 } from './navigation'
 
 const sidebarPaths = (admin: boolean) => sidebarSections(admin).flatMap((s) => s.items.map((i) => i.to))
 
 describe('navigation model', () => {
-  it('has exactly seven primary destinations in the required order (Pilot is a View section, D-67)', () => {
+  it('has exactly seven primary destinations in the required order', () => {
     expect(primaryNav.map((p) => p.label)).toEqual([
       'Core', 'Wire', 'Radar', 'Atlas', 'Codex', 'Lexicon', 'Settings',
     ])
@@ -55,7 +55,7 @@ describe('navigation model', () => {
   it.each([
     ['/', 'optimizer'], ['/stocks', 'optimizer'], ['/stocks/AAPL', 'optimizer'], ['/optimize/12', 'optimizer'],
     ['/history', 'optimizer'], ['/reality-check/7', 'optimizer'], ['/machine-learning/3', 'optimizer'],
-    ['/holdings', 'optimizer'], ['/portfolios/p1', 'optimizer'], ['/portfolios/p1/transactions', 'optimizer'], ['/pilot', 'optimizer'], ['/portfolios/p1/pilot/decisions', 'optimizer'], ['/news', 'news'],
+    ['/holdings', 'optimizer'], ['/portfolios/p1', 'optimizer'], ['/portfolios/p1/transactions', 'optimizer'], ['/news', 'news'],
     ['/watchlist', 'watchlist'], ['/market-data', 'market-data'], ['/market-data/currencies', 'market-data'], ['/learn', 'strategy-guide'], ['/learn/max-sharpe', 'strategy-guide'],
     ['/learn/glossary', 'glossary'], ['/settings', 'settings'], ['/settings/', 'settings'],
   ])('assigns %s to the %s area', (path, id) => {
@@ -79,23 +79,6 @@ describe('navigation model', () => {
     expect(sidebarEntryForPath('/admin/settings', true)?.label).toBe('Admin settings')
     expect(sidebarEntryForPath('/admin', true)?.label).toBe('Admin overview')
     expect(sidebarEntryForPath('/admin/settings', false)).toBeUndefined()
-  })
-})
-
-describe('Pilot in View (D-67)', () => {
-  it('is a portfolio tab, not a sidebar entry; /pilot still belongs to View (D-74)', () => {
-    expect(optimizerSections.flatMap((s) => s.items.map((i) => i.label))).not.toContain('Pilot')
-    expect(primaryForPath('/pilot')?.id).toBe('optimizer')
-    expect(portfolioIdOfPath('/portfolios/p1/pilot/audit')).toBe('p1')
-  })
-
-  it('has the sub-tabs Performance, Decisions, Mandate and Audit inside the portfolio', () => {
-    expect(PILOT_SECTIONS.map((s) => s.label)).toEqual(['Performance', 'Decisions', 'Mandate', 'Audit'])
-    expect(PILOT_SECTIONS.map((s) => pilotPath(s.path, 'p1'))).toEqual([
-      '/portfolios/p1/pilot/performance', '/portfolios/p1/pilot/decisions', '/portfolios/p1/pilot/mandate', '/portfolios/p1/pilot/audit',
-    ])
-    // Without a portfolio in the URL the sub-tab opens the current portfolio (resolved by the page, like View).
-    expect(pilotPath('decisions')).toBe('/pilot/decisions')
   })
 })
 

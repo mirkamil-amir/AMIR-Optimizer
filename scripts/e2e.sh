@@ -23,12 +23,8 @@ export NEWS_STATISTICS_ENABLED=false NEWS_SEC_CONTACT= NEWS_SCHEDULE_ENABLED=fal
 export PROFILES_WIKIPEDIA_ENABLED=false PROFILES_YAHOO_ENABLED=false PROFILES_MOCK_ENABLED=true
 export FUNDAMENTALS_YAHOO_ENABLED=false FUNDAMENTALS_MOCK_ENABLED=true FUNDAMENTALS_SCHEDULED_ENABLED=false LABELS_SCHEDULED_ENABLED=false
 export ANALYST_YAHOO_ENABLED=false ANALYST_MOCK_ENABLED=true
-# Shared language model off (no key); Matrix Pilot uses its own Mock provider below.
-export AGENT_LLM_PROVIDER=None ANTHROPIC_API_KEY=
-# Matrix Pilot: the deterministic test script (provider Mock, labelled as a test model), cycles started by the specs only.
-export MATRIX_PILOT_PROVIDER=Mock MATRIX_PILOT_MODEL= MATRIX_PILOT_SCHEDULER=false
-# No fallback models and no provider keys: the disposable stack never calls a real model.
-export MATRIX_PILOT_FALLBACKS= GEMINI_API_KEY= GROQ_API_KEY= OPENROUTER_API_KEY= MISTRAL_API_KEY= CEREBRAS_API_KEY= OPENAI_API_KEY=
+# No language model and no provider keys: the disposable stack never calls a real model.
+export AGENT_LLM_PROVIDER=None ANTHROPIC_API_KEY= LLM_API_KEY= OPENAI_API_KEY=
 
 COMPOSE="${COMPOSE:-podman compose}"
 cleanup() {

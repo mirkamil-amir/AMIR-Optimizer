@@ -61,7 +61,7 @@ export type OptimizerTab = 'optimizations' | 'arena' | 'trade' | 'trace'
 
 /**
  * The sub-tabs of Solver and Pattern (D-78): Optimizations (the steps), Arena and Trade of one optimization, and Trace
- * (this tab's own runs). Styled like Pilot's sub-tabs.
+ * (this tab's own runs).
  */
 export function OptimizerTabs({ active, links, label }: { active: OptimizerTab; links: Record<OptimizerTab, string>; label: string }) {
   const tabs: { id: OptimizerTab; text: string }[] = [

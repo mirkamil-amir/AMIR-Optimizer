@@ -33,14 +33,14 @@ merge commits + 1). CI enforces it (`pr-title.yml` → `scripts/check-pr-name.sh
 | Path | What | Entry points |
 |---|---|---|
 | `src/PortfolioOptimizer.Api` | controllers, auth policies, antiforgery, rate limits, commands | `Program.cs` (`migrate`, `purge-test-data`), `Controllers/*`, `Security/*` |
-| `src/PortfolioOptimizer.Application` | use cases (owner-scoped), DTOs, validation | `Fx/` (FxService, FxTable, CurrencyConverter), `Portfolios/` (PortfolioService, PortfolioTransactionService, PortfolioValuationService), `MarketData/` (quotes, universes, discovery, `Markets.cs`, `PriceHistory.cs`), `Optimization/`, `Analytics/RealityCheckService.cs`, `Watchlists/`, `News/` (rules, service, `EventPriceComparison`), `MachineLearning/`, `Comparisons/`, `Pilot/` (Matrix Pilot: engine, tools, validators incl. `NarrativeValidator`, service), `Dtos/` |
+| `src/PortfolioOptimizer.Application` | use cases (owner-scoped), DTOs, validation | `Fx/` (FxService, FxTable, CurrencyConverter), `Portfolios/` (PortfolioService, PortfolioTransactionService, PortfolioValuationService), `MarketData/` (quotes, universes, discovery, `Markets.cs`, `PriceHistory.cs`), `Optimization/`, `Analytics/RealityCheckService.cs`, `Watchlists/`, `News/` (rules, service, `EventPriceComparison`), `MachineLearning/`, `Comparisons/`, `Dtos/` |
 | `src/PortfolioOptimizer.Domain` | entities, rules | `MarketData.cs`, `Portfolio.cs`, `PortfolioTransactions.cs`, `Runs.cs`, `MachineLearning.cs`, `Watchlist.cs`, `News.cs`, `Users.cs` (roles, audit, `TestDataPolicy`) |
 | `src/PortfolioOptimizer.Optimization` | pure math: QP solver, mean-variance, `PortfolioSimulator`, diversification diagnostics | `Portfolio/MeanVarianceOptimizer.cs`, `Portfolio/DiversificationMath.cs`, `Backtesting/*` |
 | `src/PortfolioOptimizer.MachineLearning` | pure ML (no I/O, no optimizer use) | `Training/ExperimentEngine.cs`, `Features/FeatureCatalog.cs` |
 | `src/PortfolioOptimizer.Infrastructure` | EF Core/Npgsql, Identity, providers, jobs, seeding | `Persistence/AppDbContext.cs`, `MarketData/*Provider.cs`, `News/NewsProviders.cs`, `Jobs/BackgroundJobWorker.cs`, `Persistence/UniverseSeeder.cs`, `Seed/universes/*.csv` |
 | `frontend/portfolio-dashboard/src` | React app | `main.tsx` (routes), `pages/*`, `components/*`, `pages/portfolios.tsx` (overview), `pages/portfolio-workspace.tsx`, `lib/` (navigation (top bar + sidebar model), portfolio-context (URL-scoped portfolio), markets (venues, exchange cities, region frames), world-map (background map state), map-camera (framing + camera math), api, auth, selection, queries, types, interpretation, strategy-guide, glossary, quote-status, news) |
 | `tests/*` | unit, ML, integration (real PostgreSQL) | `IntegrationTests/ApiFactory.cs` |
-| `frontend/.../e2e` | Playwright | `admin.setup.ts` (environment guard), `journeys.spec.ts`, `research.spec.ts` (watchlist, news), `pilot.spec.ts` (Matrix Pilot: set up, decide, kill switch, live record), `multi-currency.spec.ts` (EUR portfolio with four markets), `navigation.spec.ts` (top bar, sidebar, admin area, viewports), `portfolios.spec.ts` (two portfolios, two users), `missing-data.spec.ts` (download dialog), `optimizations.spec.ts` (backtest window, comparison of two runs, portfolio tabs, Overview layout, world map) |
+| `frontend/.../e2e` | Playwright | `admin.setup.ts` (environment guard), `journeys.spec.ts`, `research.spec.ts` (watchlist, news), `multi-currency.spec.ts` (EUR portfolio with four markets), `navigation.spec.ts` (top bar, sidebar, admin area, viewports), `portfolios.spec.ts` (two portfolios, two users), `missing-data.spec.ts` (download dialog), `optimizations.spec.ts` (backtest window, comparison of two runs, portfolio tabs, Overview layout, world map) |
 | `tools/` | `universe-builder` (constituent CSVs, curated index-ETF lists), `world-map` (country outlines of the background map), `PortfolioOptimizer.DataMigration` (SQLite import) | |
 | `docs/quant`, `scripts/quant` | formula reference (every formula → code, tests, status), audit and risk register, maintenance tool | `formula-reference.md`, `maintain.py`, `manifest.json` |
 
@@ -106,7 +106,7 @@ updates its entry in [docs/quant/formula-reference.md](docs/quant/formula-refere
   Reality-check findings are labelled Fact/Estimate/Interpretation/Caution with documented thresholds and never
   tell users to buy or sell.
 * **Analyst data (D-70):** third-party ratings, consensus and price targets are shown as published with the disclaimer
-  that they are not a Matrix recommendation; never use them in an optimization, ML, Matrix Pilot or a reality check.
+  that they are not a Matrix recommendation; never use them in an optimization, ML, a language model or a reality check.
 * **Benchmarks (D-86):** a benchmark is an index or an ETF of the catalogue, never a single stock – checked on the server
   (`BenchmarkRule`) wherever one is chosen; the UI uses the one picker `components/benchmark-select.tsx` (from
   `GET /api/v1/benchmarks`). An ETF states what it tracks.
@@ -120,18 +120,11 @@ updates its entry in [docs/quant/formula-reference.md](docs/quant/formula-refere
   the stored numbers support, labelled fact/estimate/interpretation/caution.
 * **Test data:** tests never run against real databases. e2e only via `scripts/e2e.sh` (guard endpoint
   `/api/v1/system/test-environment`); test accounts use the `.test` domain.
-* **Language model (only Matrix Pilot, D-63):** the research assistant was removed on 2026-11-15; no other feature calls a
-  model. Keys stay server-side; news and descriptions are never sent to a model. Details: [threat-model.md](docs/threat-model.md).
-* **Matrix Pilot (the one exception, D-60):** in a portfolio's Pilot tab (Matrix Pilot) the model decides holdings, weights and
-  rebalancing of one paper portfolio – nothing else. It gets only READ/ANALYZE/SIMULATE tools (`PilotToolRunner`; no tool
-  writes data, none takes a user or portfolio id), every number comes from platform services, every price series ends at
-  the decision date, and its structured decision passes `PilotDecisionValidator` + `AllocationValidator` and the owner's
-  versioned mandate before `TradingService` books it (simulated); breaches go back to the model until the portfolio
-  fits (≤ 5 revisions, first proposal kept), and its own unconstrained portfolio is recorded for comparison – never traded. Fail closed (no fallback to rules; a fallback *model* of the owner-confirmed list takes over only before
-  any model answered, so one model decides a cycle – D-68), one decision per period (failed attempts retried ≤ 3),
-  a lease per portfolio, kill switch and confirmed activation/resume by the owner only, journal of every step (no hidden
-  reasoning), news text never sent, forward-only live record from the baseline – never backfilled or backtested.
-  Background cycles act for the stored owner (`BackgroundActor`), never inside a request. Details: [matrix-pilot.md](docs/matrix-pilot.md).
+* **Language model (D-88):** no feature calls a model right now. The old Matrix Pilot (D-60, D-63, D-67, D-68) was
+  removed on 2026-12-06 with its data; the shared model layer (`ILanguageModel`, `Infrastructure/Llm`) stays for the new
+  Matrix Pilot – a chat copilot that uses the app's own services through tools, OpenAI, administrators first, and nothing
+  that changes data or trades without the owner's confirmation (being rebuilt in phases, AMIR-73 on). Keys stay
+  server-side. Details: [threat-model.md](docs/threat-model.md), [decisions.md](docs/decisions.md) D-88.
 * Money `decimal`, math `double`; errors via `ValidationException`/`NotFoundException`/`ConflictException`/`ForbiddenException`.
 
 ## How to …
@@ -183,7 +176,7 @@ approval is per change).
 
 * Repo in iCloud-synced `~/Desktop`: `node_modules` is a symlink to `node_modules.nosync`; after `npm ci` restore it
   (docs/testing.md). Prefer `./node_modules/.bin/<tool>` over `npx`. Use `git grep` – `grep -r` over `bin/obj` can hang.
-  iCloud can also leave byte-identical untracked copies ("PilotEngine 2.cs") after branch switches; they break the build
+  iCloud can also leave byte-identical untracked copies ("PortfolioService 2.cs") after branch switches; they break the build
   with duplicate types (CS0101) – compare with the original (`cmp`) and move them out, never commit them.
 * FX history arrives through `FxDownloader` (2-year chunks, background, contiguous per currency – D-35); never store FX rates
   that leave a hole, since coverage is judged by first/last date. ML panels use only the benchmark's stored span.
@@ -205,7 +198,7 @@ approval is per change).
 [market data](docs/market-data.md) · [quantitative strategies](docs/quantitative-strategies.md) ·
 [machine learning](docs/machine-learning.md) · [security](docs/security.md) · [testing](docs/testing.md) ·
 [deployment](docs/deployment.md) · [implementation status](docs/implementation-status.md) ·
-[Matrix Pilot](docs/matrix-pilot.md) · [threat model](docs/threat-model.md) ·
+[threat model](docs/threat-model.md) ·
 [portfolios](docs/portfolios.md) · [performance](docs/performance.md) · [decisions](docs/decisions.md) · [limitations](docs/limitations.md) · [watchlist](docs/watchlist.md) ·
 [financial news](docs/financial-news.md) · [portfolio reality check](docs/portfolio-reality-check.md) ·
 [formula reference](docs/quant/formula-reference.md) · [quant audit](docs/quant/audit-2026-10-28.md) · [subsystem inventory](docs/quant/subsystem-inventory.md) ·

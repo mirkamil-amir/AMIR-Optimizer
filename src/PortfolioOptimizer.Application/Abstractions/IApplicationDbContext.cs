@@ -49,11 +49,6 @@ public interface IApplicationDbContext
     DbSet<NewsStory> NewsStories { get; }
     DbSet<NewsStoryArticle> NewsStoryArticles { get; }
     DbSet<NewsStoryAsset> NewsStoryAssets { get; }
-    DbSet<MatrixPilot> MatrixPilots { get; }
-    DbSet<MatrixPilotMandateVersion> MatrixPilotMandates { get; }
-    DbSet<MatrixPilotCycle> MatrixPilotCycles { get; }
-    DbSet<MatrixPilotStep> MatrixPilotSteps { get; }
-    DbSet<MatrixPilotEvent> MatrixPilotEvents { get; }
 
     DatabaseFacade Database { get; }
 

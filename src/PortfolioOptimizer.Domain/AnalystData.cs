@@ -2,7 +2,7 @@ namespace PortfolioOptimizer.Domain;
 
 /// <summary>
 /// The latest analyst data of a listing as published by the source (AMIR-59, D-70): third-party opinion, never a Matrix
-/// recommendation, and never an input of an optimization, an ML Optimization or Matrix Pilot. One row per listing, replaced
+/// recommendation, and never an input of an optimization or an ML Optimization. One row per listing, replaced
 /// by each daily refresh – only the latest rating counts are kept (owner, 2026-12-02); the rating changes are events and
 /// kept in <see cref="AnalystRatingChange"/>. Also the fetch state (status, attempt, error) that drives the refresh.
 /// </summary>

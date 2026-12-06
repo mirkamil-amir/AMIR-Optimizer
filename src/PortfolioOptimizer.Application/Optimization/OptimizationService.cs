@@ -155,12 +155,11 @@ public sealed class OptimizationService(
 
     /// <summary>
     /// Runs the optimization for <paramref name="settings"/> and returns the complete run record WITHOUT saving it
-    /// (successful or not). <see cref="RunAsync"/> saves it; Matrix Pilot uses it as an unsaved evaluation and never saves it, as the
-    /// pilot only proposes. Without a portfolio, there are no current holdings (no turnover limit context) and
+    /// (successful or not). <see cref="RunAsync"/> saves it. Without a portfolio, there are no current holdings (no turnover limit context) and
     /// <see cref="OptimizationRun.PortfolioId"/> stays empty until the run is saved to a portfolio.
     /// </summary>
     /// <param name="analysisCurrency">Currency of the analysis when there is no portfolio (the portfolio's base currency wins).</param>
-    /// <param name="asOf">Last price date the estimate may use (Matrix Pilot's decision date); null = the latest stored prices.</param>
+    /// <param name="asOf">Last price date the estimate may use (e.g. a past decision date); null = the latest stored prices.</param>
     public async Task<(OptimizationRun Run, Dictionary<string, Asset> Assets)> EvaluateAsync(Portfolio? portfolio, Guid ownerId, PortfolioSettings settings,
         int frontierPoints, CancellationToken ct, string? analysisCurrency = null, DateOnly? asOf = null, PhaseTimer? timer = null, SetupCheckResult? check = null)
     {

@@ -64,10 +64,8 @@ public sealed class ApiFactory(string connectionString) : WebApplicationFactory<
         builder.UseSetting("MarketData:Labels:ScheduledRefresh:Enabled", "false");
         builder.UseSetting("MarketData:Analyst:Yahoo:Enabled", "false");
         builder.UseSetting("MarketData:Analyst:Mock:Enabled", "true");
-        // Shared language model off unless a test injects a scripted mock model (Matrix Pilot tests do).
+        // Shared language model off unless a test injects a scripted mock model.
         builder.UseSetting("Agent:Llm:Provider", "None");
-        // Matrix Pilot: tests start cycles themselves (no timer).
-        builder.UseSetting("MatrixPilot:SchedulerEnabled", "false");
         builder.UseSetting("Seed:Assets", "true");
         builder.UseSetting("Seed:DemoPortfolio", "false");
         builder.UseSetting("Seed:SyncOnEmptyDatabase", "false");

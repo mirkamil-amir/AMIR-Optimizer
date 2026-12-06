@@ -204,7 +204,7 @@ export function Warnings({ items, title = 'Data notes', collapsible = false }: {
 
 /**
  * A message with one of three weights (AMIR-68), so what needs the user stands out from what only informs:
- * - `action`: something stopped and waits for the user (a paused pilot, a model change to confirm) – strong edge, its
+ * - `action`: something stopped and waits for the user (e.g. a change to confirm) – strong edge, its
  *   action beside it, announced as an alert;
  * - `warning`: a result or figure is limited (stale prices, excluded stocks) – amber edge, announced as a status;
  * - `note`: background facts (methodology, data notes) – quiet. For long lists of notes use `Warnings collapsible`.

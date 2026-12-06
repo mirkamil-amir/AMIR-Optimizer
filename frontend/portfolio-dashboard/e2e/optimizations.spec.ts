@@ -52,7 +52,7 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   await page.goto('/')
   await expect(sidebar(page).getByRole('link').first()).toHaveText('Lens')
   await expect(sidebar(page).getByRole('link').last()).toHaveText('Forge')
-  for (const tab of ['Solver', 'Pattern', 'Pilot', 'Trace', 'Rewind', 'Arena']) await expect(sidebar(page).getByRole('link', { name: tab, exact: true })).toHaveCount(0)
+  for (const tab of ['Solver', 'Pattern', 'Trace', 'Rewind', 'Arena']) await expect(sidebar(page).getByRole('link', { name: tab, exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Across all portfolios' }).getByRole('link')).toHaveText(['Open Trace', 'Open Rewind', 'Open Arena'])
 
   // A portfolio with two mathematical optimizations.
@@ -252,7 +252,7 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   // No Rewind or Arena tab any more (D-77): the run's own Backtesting and Arena steps list its backtests and comparisons.
   const tabs = page.getByRole('navigation', { name: 'Portfolio sections' })
   await page.goto(`/portfolios/${portfolioId}`)
-  await expect(tabs.getByRole('link')).toHaveText(['View', 'Solver', 'Pattern', 'Pilot', 'Ledger'])
+  await expect(tabs.getByRole('link')).toHaveText(['View', 'Solver', 'Pattern', 'Ledger'])
   const runList = (await (await page.request.get(`/api/v1/portfolios/${portfolioId}/optimization-runs?pageSize=20`)).json()) as { items: { id: string; objective: string }[] }
   const minVar = runList.items.find((r) => r.objective === 'MinimumVariance')!.id
   // A saved run is a read-only record in Trace (D-81): its Backtesting step leads there – saved backtests, no Rewind.

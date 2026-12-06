@@ -98,14 +98,10 @@ these files.
   get Playwright specs with role-based locators.
 * Frontend fixtures: build typed objects; cast partial fixtures with `as unknown as T` only in tests.
 
-## Results (2026-11-13, Matrix Pilot)
+## Results (2026-11-13, Matrix Pilot – removed 2026-12-06, D-88)
 
-* `MatrixPilotTests` (integration, 20): scripted model via an injected `ILanguageModel`, shiftable `TimeProvider` for stale
-  and future-dated prices; cycles are started like the scheduler does (`PilotCycles.TryCreateAsync` + `PilotEngine` in its
-  own scope). `ApiFactory` sets `MatrixPilot:SchedulerEnabled=false`.
-* `PilotUnitTests` (37): mandate, schedule, decision validator, metrics, forward moves, argument parsing, background actor.
-* `e2e/pilot.spec.ts` on `./scripts/e2e.sh`, which now starts the stack with `MATRIX_PILOT_PROVIDER=Mock` (deterministic
-  test script, not an AI) and `MATRIX_PILOT_SCHEDULER=false`; the shared model stays on `None`.
+* The old Pilot's suites (`MatrixPilotTests`, `MatrixPilotFallbackTests`, `PilotUnitTests`, `e2e/pilot.spec.ts`) were
+  removed with it. `./scripts/e2e.sh` starts the stack without any language model or provider key.
 * `./scripts/test.sh`: integration 193/194 – `MultiPortfolioTests.Performance_RemovesDepositsAndWithdrawals_ButCountsDividends`
   fails (0.0105 vs ±0.01) identically on unmodified main: a tolerance that depends on today's simulated prices, not
   this change.

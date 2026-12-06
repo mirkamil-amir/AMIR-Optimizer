@@ -162,7 +162,7 @@ describe('portfolios in the sidebar (D-74)', () => {
 
   const portfoliosNav = () => screen.getAllByRole('navigation', { name: 'Your portfolios' })[0]
 
-  it('lists Lens with the active portfolios below it, then Forge – no Solver, Pattern, Pilot, Trace, Rewind or Arena', () => {
+  it('lists Lens with the active portfolios below it, then Forge – no Solver, Pattern, Trace, Rewind or Arena', () => {
     renderAt('/')
     expect(within(optimizerNav()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Lens', 'Growth', 'Income', 'Forge'])
     expect(within(portfoliosNav()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Growth', 'Income'])

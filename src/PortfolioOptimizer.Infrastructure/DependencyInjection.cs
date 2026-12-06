@@ -79,7 +79,7 @@ public static class DependencyInjection
         services.AddSingleton<MockFxProvider>();
         services.AddSingleton<IFxRateProvider>(sp => sp.GetRequiredService<MockFxProvider>());
 
-        // Shared language model (optional; Matrix Pilot uses it unless MatrixPilot:Provider names its own).
+        // Shared language model (optional; unused until the new Matrix Pilot, D-88).
         services.Configure<LanguageModelOptions>(configuration.GetSection(LanguageModelOptions.Section));
         services.AddSingleton<MockLanguageModel>();
         services.AddHttpClient(GeminiLanguageModel.HttpClientName, c =>
@@ -98,10 +98,8 @@ public static class DependencyInjection
                 _ => new DisabledLanguageModel(),
             };
         });
-        // Matrix Pilot: its own provider/model (MatrixPilot:Provider, MatrixPilot:Model) or, when unset, the shared model above,
-        // then the ordered fallbacks of MatrixPilot:Fallbacks (Groq, OpenRouter, Mistral, Cerebras, OpenAI, Gemini, Anthropic).
+        // OpenAI-compatible providers (OpenAI, Groq, …): kept for the new Matrix Pilot (D-88), which builds on them.
         services.AddHttpClient(OpenAiCompatibleLanguageModel.HttpClientName, c => c.Timeout = Timeout.InfiniteTimeSpan); // per-request timeout
-        services.AddSingleton<IPilotLanguageModel>(sp => PilotModelFactory.Create(sp, configuration));
 
         // Company descriptions: Wikipedia summary API (article from the catalogue), Yahoo Finance profile by ticker for
         // listings without an article (AMIR-62; shares the analyst provider's session), simulated provider for tests only.
@@ -200,9 +198,6 @@ public static class DependencyInjection
         services.AddHostedService(sp => sp.GetRequiredService<NewsRefreshWorker>());
         services.AddHostedService<NewsScheduleWorker>();
         services.AddHostedService<ScheduledMarketDataRefresh>();
-        services.Configure<PortfolioOptimizer.Application.Pilot.PilotOptions>(configuration.GetSection(PortfolioOptimizer.Application.Pilot.PilotOptions.Section));
-        services.AddSingleton<IPilotCycleQueue, ChannelPilotCycleQueue>();
-        services.AddHostedService<MatrixPilotWorker>();
 
         services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database", tags: ["ready"]);
         return services;

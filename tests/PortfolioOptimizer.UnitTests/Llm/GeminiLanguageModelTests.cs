@@ -18,7 +18,7 @@ public sealed class GeminiLanguageModelTests
         ["properties"] = JsonSerializer.SerializeToElement(new { market = new { type = new[] { "string", "null" } } }),
     };
 
-    private static LlmRequest Request => new("pilot.test", "Follow the schema.", "<user_objective>German stocks</user_objective>", Schema, 500);
+    private static LlmRequest Request => new("llm.test", "Follow the schema.", "<user_objective>German stocks</user_objective>", Schema, 500);
 
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {
@@ -151,7 +151,7 @@ public sealed class GeminiLanguageModelTests
 
 /// <summary>
 /// Opt-in (PO_LIVE_SMOKE=1 and GEMINI_API_KEY or LLM_API_KEY): a structured call against the real
-/// Gemini API (the provider Matrix Pilot can use). Costs a few hundred tokens.
+/// Gemini API. Costs a few hundred tokens.
 /// </summary>
 public sealed class LiveGeminiSmokeTests
 {

@@ -240,31 +240,6 @@ public sealed class TradingService(
     private static decimal AffordableQuantity(decimal cash, decimal price, PortfolioSettings s) =>
         TradeProposalCalculator.MaxAffordable(cash, price, s.AllowFractionalShares, s.TransactionCostBps, s.MinimumFee);
 
-    /// <summary>
-    /// The orders a set of target weights would produce right now – the same calculation as a proposal, without storing
-    /// anything (Matrix Pilot's trade estimate). <paramref name="portfolio"/> must already be loaded owner-scoped.
-    /// </summary>
-    public async Task<ProposalComputation> PreviewAsync(Portfolio portfolio, Dictionary<int, double> targets, CancellationToken ct) =>
-        (await ComputeAsync(portfolio, targets, portfolio.Settings, ct)).Computation;
-
-    /// <summary>
-    /// A pending proposal for explicit target weights by symbol (Matrix Pilot's validated decision). Same checks as a
-    /// rebalance preview; <paramref name="note"/> records where the targets came from.
-    /// </summary>
-    public async Task<TradeProposalDto> CreateForTargetsAsync(Guid portfolioId, IReadOnlyDictionary<string, double> weights, string note, CancellationToken ct)
-    {
-        var portfolio = await portfolios.LoadAsync(portfolioId, ct);
-        portfolio.EnsureActive();
-        var symbols = weights.Keys.Select(Asset.NormalizeSymbol).ToList();
-        var assets = await db.Assets.AsNoTracking().Where(a => symbols.Contains(a.Symbol)).ToDictionaryAsync(a => a.Symbol, ct);
-        var unknown = symbols.Except(assets.Keys).ToList();
-        if (unknown.Count > 0) throw new ValidationException("targetWeights", $"Unknown asset(s): {string.Join(", ", unknown)}.");
-        if (weights.Values.Any(v => v < 0 || !double.IsFinite(v)) || weights.Values.Sum() > 1 + 1e-9)
-            throw new ValidationException("targetWeights", "Weights must be non-negative and sum to at most 1.");
-        var targets = weights.ToDictionary(kv => assets[Asset.NormalizeSymbol(kv.Key)].Id, kv => kv.Value);
-        return await CreateProposalAsync(portfolioId, null, targets, portfolio.Settings, ct, note);
-    }
-
     private async Task<(ProposalComputation Computation, PortfolioValuation Valuation)> ComputeAsync(Portfolio portfolio, Dictionary<int, double> targets,
         PortfolioSettings settings, CancellationToken ct)
     {

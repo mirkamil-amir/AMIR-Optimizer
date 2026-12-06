@@ -17,7 +17,7 @@ import { date, dateTime, money, qty } from '@/lib/format'
 import { NoPortfolio } from './shared'
 
 // Ledger (D-66): three tabs. Transactions lists everything that added to or took from the portfolio – every buy and sell,
-// whether booked by hand, from a confirmed proposal or by Matrix Pilot, and every deposit, withdrawal, dividend and
+// whether booked by hand or from a confirmed proposal, and every deposit, withdrawal, dividend and
 // standalone fee – once, with where it came from. Proposals are what could be traded (with each executed proposal's
 // order outcome); Cash is the full cash ledger. Orders, executions and recorded entries are no longer separate lists.
 
@@ -69,7 +69,6 @@ export function TradesPage() {
 const sourceLabels: Record<ActivitySource, string> = {
   BookedByHand: 'By hand',
   TradeProposal: 'Trade proposal',
-  MatrixPilot: 'Matrix Pilot',
   StartingCash: 'Starting cash',
   System: 'Platform',
 }
@@ -77,7 +76,6 @@ const sourceLabels: Record<ActivitySource, string> = {
 const sourceHints: Record<ActivitySource, string> = {
   BookedByHand: 'Booked with “Record transaction”.',
   TradeProposal: 'A confirmed trade proposal from an optimization or a rebalance.',
-  MatrixPilot: 'Booked by Matrix Pilot after its decision passed validation.',
   StartingCash: 'The cash the portfolio was created with.',
   System: 'Booked by the platform.',
 }
@@ -119,7 +117,7 @@ function Activity({ currency, readOnly }: { currency: string; readOnly: boolean 
         caption="Transactions"
         rows={activity.data.items}
         rowKey={(a) => a.id}
-        empty={<EmptyState title="No transactions yet" description="Buys and sells (by hand, from a confirmed proposal or by Matrix Pilot), deposits, withdrawals, dividends and fees appear here." />}
+        empty={<EmptyState title="No transactions yet" description="Buys and sells (by hand or from a confirmed proposal), deposits, withdrawals, dividends and fees appear here." />}
         columns={[
           { key: 'date', header: 'Date', cell: (a) => <span className="text-xs tabular" title={dateTime(a.atUtc)}>{date(a.effectiveDate)}</span> },
           {

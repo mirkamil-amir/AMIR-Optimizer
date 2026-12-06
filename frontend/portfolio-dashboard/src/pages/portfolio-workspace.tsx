@@ -17,9 +17,9 @@ import { TransactionDialog } from '@/components/transaction-form'
 import { errorMessage } from '@/lib/api'
 import { PortfolioScope, portfolioPath, usePortfolioContext } from '@/lib/portfolio-context'
 import { countriesOf } from '@/lib/markets'
-import { useArchivePortfolio, useHoldings, useMlExperiment, usePilotHome, usePortfolio, useRun, useUpdatePortfolioDetails } from '@/lib/queries'
+import { useArchivePortfolio, useHoldings, useMlExperiment, usePortfolio, useRun, useUpdatePortfolioDetails } from '@/lib/queries'
 import { useMapHighlight } from '@/lib/world-map'
-import { SECTION_NAMES, pilotPath } from '@/lib/navigation'
+import { SECTION_NAMES } from '@/lib/navigation'
 import { NavHint } from '@/components/nav-hint'
 import { useScrollRow } from '@/lib/scroll-edges'
 import { SectionIndexProvider, SectionJumpBar } from '@/components/section-index'
@@ -31,14 +31,12 @@ const SECTIONS = [
   { path: '', ...SECTION_NAMES.overview },
   { path: 'optimize', ...SECTION_NAMES.math },
   { path: 'ml-optimize', ...SECTION_NAMES.ml },
-  { path: 'pilot', ...SECTION_NAMES.pilot },
   { path: 'transactions', ...SECTION_NAMES.transactions },
 ] as const
 
-/** Name of the open tab for the section index: the tab, and a Pilot sub-tab ("core", "optimize", "pilot/decisions"). */
+/** Name of the open tab for the section index ("core", "optimize", …). */
 function sectionPageKey(pathname: string) {
-  const rest = pathname.replace(/^\/portfolios\/[^/]+\/?/, '').split('/')
-  return rest[0] === 'pilot' ? `pilot/${rest[1] ?? 'performance'}` : rest[0] || 'core'
+  return pathname.replace(/^\/portfolios\/[^/]+\/?/, '').split('/')[0] || 'core'
 }
 
 /** The section of the current URL inside `/portfolios/:id/…` (run and experiment pages belong to their optimization section). */
@@ -79,9 +77,8 @@ export function PortfolioWorkspace() {
       <WorkspaceHeader portfolio={portfolio} />
       {/* Long tabs list their sections in a sticky jump bar (AMIR-68); the index starts fresh on every tab and portfolio. */}
       <SectionIndexProvider key={`${portfolio.id}:${pageKey}`} pageKey={pageKey}>
-        {/* Pilot places the bar below its own sub-tabs. */}
-        {/* Pilot, Solver and Pattern place it themselves, under their sub-tabs or step bar (D-75). */}
-        {!(pageKey.startsWith('pilot/') || pageKey === 'optimize' || pageKey === 'ml-optimize') && <SectionJumpBar />}
+        {/* Solver and Pattern place it themselves, under their step bar (D-75). */}
+        {!(pageKey === 'optimize' || pageKey === 'ml-optimize') && <SectionJumpBar />}
         <div key={portfolio.id}>
           <Suspense fallback={<LoadingBlock height="h-96" />}>
             <Outlet />
@@ -136,7 +133,6 @@ function WorkspaceHeader({ portfolio }: { portfolio: PortfolioSummary }) {
             <Badge variant="outline" className="tabular">{ccy}</Badge>
             {archived && <Badge variant="secondary">Archived</Badge>}
             {portfolio.usesSimulatedData && <DataBadge kind="simulated" />}
-            <PilotBadge portfolioId={portfolio.id} />
           </div>
           {portfolio.description && <p className="text-sm text-muted-foreground">{portfolio.description}</p>}
         </div>
@@ -310,22 +306,4 @@ export function RunRedirect() {
   }
   if (!run.data) return <LoadingBlock height="h-96" />
   return <Navigate to={portfolioPath(run.data.portfolioId, `optimize/${run.data.id}`)} replace />
-}
-
-/**
- * While a portfolio has a Matrix Pilot, every tab says so next to its name – the AI books trades on its own here – and
- * the badge leads to the Pilot tab with its kill switch (D-67).
- */
-function PilotBadge({ portfolioId }: { portfolioId: string }) {
-  const home = usePilotHome()
-  const row = home.data?.portfolios.find((p) => p.portfolioId === portfolioId)
-  if (!row?.pilotStatus) return null
-  const status = row.running ? 'RUNNING' : row.pilotStatus === 'KillSwitched' ? 'KILL SWITCH' : row.pilotStatus.toUpperCase()
-  const active = status === 'ACTIVE' || status === 'RUNNING'
-  return (
-    <Link to={pilotPath('performance', portfolioId)} title="AI-managed experimental portfolio – open its Pilot tab"
-      className={cn('rounded-md border px-2 py-0.5 text-xs font-semibold hover:bg-muted', active ? 'border-gain/50 text-gain' : status === 'DISABLED' ? 'text-muted-foreground' : 'border-warn/50 text-warn')}>
-      Matrix Pilot {status}
-    </Link>
-  )
 }
