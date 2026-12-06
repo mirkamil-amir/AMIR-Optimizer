@@ -121,7 +121,7 @@ public sealed class PortfoliosController(
 
     /// <summary>
     /// Everything that added to or took from the portfolio, newest first (Ledger › Transactions): buys and sells with their
-    /// fees – booked by hand, from a confirmed proposal or by Matrix Pilot – and deposits, withdrawals, dividends and
+    /// fees – booked by hand or from a confirmed proposal – and deposits, withdrawals, dividends and
     /// standalone fees. Orders and a trade's own cash legs are not separate rows.
     /// </summary>
     [HttpGet("{id:guid}/activity")]

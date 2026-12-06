@@ -1,5 +1,13 @@
 # Implementation status
 
+## 2026-12-06: Old Matrix Pilot removed (AMIR-72, D-88)
+
+* Removed: `Application/Pilot`, `MatrixPilotController`, `MatrixPilotWorker`, the domain types, mock script and model
+  factory; the Pilot tab, its Lens row and header badge, `ActivitySource.MatrixPilot`, docs/matrix-pilot.md and the
+  formulas F-PILOT-001 … 005. Migration `RemoveMatrixPilot` drops the five tables (backup taken first). Old `/pilot…`
+  addresses redirect. Kept for the new chat copilot: `ILanguageModel` and its providers, `LlmRetry`, `BackgroundActor`.
+* Tests: Pilot suites removed; navigation, workspace and e2e tab lists updated (View · Solver · Pattern · Ledger).
+
 ## 2026-12-04 (7): Save step – nothing stored until Save (D-80)
 
 * `UnsavedResults` (Application/Common) holds unsaved runs, ML Optimizations (models in memory) and their backtests;

@@ -2,9 +2,12 @@
 
 Prioritized follow-up work after the 2026-10-15 pass. Order reflects dependencies and risk, not effort.
 
-## 0. Pilot – user experience (next)
+## 0. Matrix Pilot – chat copilot (next, D-88)
 
-* The research assistant was removed on 2026-11-15 (D-63) ; AI Probe became Pilot with four sub-sections (D-64). Next: refine each sub-section.
+* The old Pilot (autonomous portfolio under a mandate) was removed on 2026-12-06 (AMIR-72). Next, one pull request per
+  phase: chat foundation with read-only tools, OpenAI, administrators only (AMIR-73); analysis tools – Math and ML
+  Optimizations, backtests, Arena (AMIR-74); actions with confirmation – save an optimization, create a portfolio, trade
+  proposal, trades executed only after the owner confirms (AMIR-75); hardening – limits, costs, audit (AMIR-76).
 
 ## 1. Licensed, point-in-time data (blocks any commercial use and any credible backtest claim)
 * Licensed end-of-day prices with redistribution rights; point-in-time index constituents incl. delisted securities

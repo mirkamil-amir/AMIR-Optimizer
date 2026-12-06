@@ -27,8 +27,6 @@ vi.mock('@/lib/queries', () => ({
   useRecordTransaction: () => idle,
   useRun: () => ({ data: undefined }),
   useStocks: () => ({ data: undefined }),
-  // The Matrix Pilot badge in the header (D-67): one portfolio with an active pilot.
-  usePilotHome: () => ({ data: { portfolios: [{ portfolioId: 'b', pilotStatus: 'Active', running: false }] } }),
 }))
 
 /** A section with its own transient state, standing in for e.g. the optimizer form. */
@@ -72,19 +70,6 @@ describe('portfolio workspace', () => {
     expect(within(screen.getByRole('navigation', { name: 'Portfolio sections' })).getByRole('link', { name: 'View' })).toHaveAttribute('aria-current', 'page')
   })
 
-  it('says on every tab that an AI manages the portfolio, linking to its Pilot tab (D-67)', async () => {
-    data.portfolios = [summary('a', 'Growth'), summary('b', 'Tech')]
-    renderAt('/portfolios/b')
-    expect(await screen.findByRole('link', { name: 'Matrix Pilot ACTIVE' })).toHaveAttribute('href', '/portfolios/b/pilot/performance')
-  })
-
-  it('shows no Matrix Pilot badge for a portfolio without a pilot', async () => {
-    data.portfolios = [summary('a', 'Growth')]
-    renderAt('/portfolios/a')
-    await screen.findByRole('heading', { level: 1, name: 'Growth' })
-    expect(screen.queryByRole('link', { name: /^Matrix Pilot/ })).toBeNull()
-  })
-
   it('keeps every section inside the portfolio, with short labels and no Performance or Holdings tab', async () => {
     data.portfolios = [summary('a', 'Growth')]
     renderAt('/portfolios/a')
@@ -92,7 +77,7 @@ describe('portfolio workspace', () => {
     const links = within(nav).getAllByRole('link')
     expect(links.map((l) => l.textContent)).toEqual([
       // No Rewind, Arena or Trace tab (D-77, D-79): they are sub-tabs or steps of Solver and Pattern.
-      'View', 'Solver', 'Pattern', 'Pilot', 'Ledger',
+      'View', 'Solver', 'Pattern', 'Ledger',
     ])
     for (const link of links) expect(link.getAttribute('href')).toMatch(/^\/portfolios\/a(\/|$)/)
     // The branded names keep their plain term for screen readers (and as tooltip).

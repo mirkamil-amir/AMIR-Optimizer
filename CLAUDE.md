@@ -8,15 +8,11 @@
   (run ML Optimizations through the API, backtest/compare them within a portfolio, report honestly); subsystem skills
   `/quant-formulas`, `/optimization-backtesting`, `/market-data-fx`, `/ml-pipeline`, `/portfolio-accounting`,
   `/platform-architecture`, `/maintain-knowledge` (see AGENTS.md › Skills).
-- Pilot (Matrix Pilot) is a portfolio tab in Core, right after Pattern (D-67; top bar "AI Probe" → "Pilot" → none; no
-  sidebar entry since D-74). The tab (`/portfolios/:id/pilot/<sub-tab>`) has sub-tabs (`PILOT_SECTIONS`, "Pilot
-  sections") **Performance** (default; reporting-currency box like the View tab), **Decisions**, **Mandate**, **Audit**,
-  with the Matrix Pilot status and controls on the right (kill switch always reachable); the workspace header names the portfolio (the sidebar switches it, D-74) and shows a "Matrix Pilot <STATUS>" badge on every tab while a pilot exists. Every portfolio's pilot
-  status is a row on its Lens card (no Pilot Status page). `/pilot`, `/pilot/<sub-tab>` open the current portfolio's
-  Pilot (its own pilot first); old `/pilot/…`, `/research…` URLs redirect; the live record is also in the Arena tab (D-63).
-  Matrix Pilot is the only place a model is used and decides a portfolio (D-60, docs/matrix-pilot.md); label it "AI-managed
-  experimental portfolio" (the Pilot hint; no visible title since 2026-11-15, owner), never claim results, and show
-  test-model decisions as "test script – not an AI".
+- Matrix Pilot is being rebuilt as a chat copilot for the whole app (D-88, owner 2026-12-06): it talks with the user and
+  uses Solver, Pattern, backtests, Arena and portfolios through tools; OpenAI; administrators only at first; it may read
+  news; nothing is saved and no trade is executed without the owner's confirmation. The old Pilot tab (mandate, kill
+  switch, autonomous cycles) and its data were removed in AMIR-72; `…/pilot` addresses open the portfolio's View, `/pilot`
+  opens Lens.
 - UI names: "Math Optimization" (`/portfolios/:id/optimize`, an `OptimizationRun`) and "ML Optimization"
   (`/portfolios/:id/ml-optimize`, an `MlExperiment` linked to that portfolio) – two tabs of a portfolio with one shared
   layout (D-79, D-80): sub-tabs Optimizations · Arena · Trade · Trace (`OptimizerTabs`). Optimizations has a step bar (Model
@@ -39,8 +35,8 @@
   tests; navigation uses the branded labels below (owner's choice, 2026-10-27, D-47).
 - Navigation labels (`SECTION_NAMES` in `lib/navigation.ts`, shared by sidebar and tabs): top bar Core · Wire · Radar · Atlas · Codex · Lexicon · Settings; sidebar
   Lens (the user's portfolios as its sublist: indented, smaller Geist) · Forge (D-74: one navigation layer per scope – a portfolio's sections are only its tabs;
-  Trace, Rewind and Arena across portfolios open from Lens). Portfolio tabs: View · Solver · Pattern · Pilot ·
-  Ledger (Backtesting, Arena, Trade and Trace belong to Solver and Pattern since D-77/D-79; Ledger's and Pilot's sub-tabs keep plain names). Each entry's `hint` gives the plain name (Backtesting, …) as tooltip and
+  Trace, Rewind and Arena across portfolios open from Lens). Portfolio tabs: View · Solver · Pattern ·
+  Ledger (Backtesting, Arena, Trade and Trace belong to Solver and Pattern since D-77/D-79; Ledger's sub-tabs keep plain names). Each entry's `hint` gives the plain name (Backtesting, …) as tooltip and
   `aria-description`; page titles, docs and explanatory text keep the plain names. Buttons: a section's main action
   echoes its tab (Forge portfolio, Solve, Learn patterns, Rewind, Face off) and section links say "Open <tab>"; money,
   deletion, data, account and admin actions stay literal (D-47). Every tab stays under `/portfolios/:id/…` (no

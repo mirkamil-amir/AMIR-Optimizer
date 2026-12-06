@@ -2,6 +2,22 @@
 
 Short records of decisions that are not obvious from the code. Newest first. Format: context → decision → consequences.
 
+## D-88 Matrix Pilot is rebuilt as a chat copilot; the old Pilot is removed (2026-12-06)
+**Context:** the old Matrix Pilot (D-60, D-63, D-67, D-68) let a model manage one paper portfolio on its own, in cycles
+under a mandate, with a kill switch. The owner wants a copilot for the whole app instead: a chat in which the user talks
+with Pilot and Pilot uses Solver, Pattern, backtests, Arena and portfolios – choose stocks, run and backtest
+optimizations, pick one and create a portfolio.
+**Decision (owner):** remove the old Pilot completely – code, tab, Lens row, header badge, worker, tests, docs and its
+five tables with their data (`MatrixPilots`, `…Mandates`, `…Cycles`, `…Steps`, `…Events`; 2 pilots, both paused, no
+bookings; backup `../PortfolioOptimizer-backups/matrix-pilot-tables-before-removal-2026-12-06.sql`) – and build the new
+one from scratch in phases (AMIR-73 on): OpenAI model; administrators only at first; Pilot may read news; it calls the
+platform's own services (owner-scoped, the same validation as the UI) and never computes figures itself; anything that
+saves, creates or trades waits for the owner's confirmation in the chat, and a trade is executed only after it.
+**Consequences:** migration `RemoveMatrixPilot`; `ActivitySource.MatrixPilot` is gone; the shared model layer
+(`ILanguageModel`, `Infrastructure/Llm`, `BackgroundActor`) stays for the new Pilot. Old `/pilot…` and
+`/portfolios/:id/pilot…` addresses open Lens or the portfolio's View. D-60, D-63, D-67 and D-68 describe the removed
+Pilot and are kept as history only; the formulas F-PILOT-001 … 005 are retired.
+
 ## D-87 ETFs and indexes have their own page and can be watched (2026-12-06)
 **Context:** Atlas listed ETFs and indexes but nothing showed their price development; the instrument page
 (`/stocks/:symbol`) opened only from Radar and stock lists, and Radar's search left indexes out.

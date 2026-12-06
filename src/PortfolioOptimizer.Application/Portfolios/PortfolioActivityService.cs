@@ -8,7 +8,7 @@ namespace PortfolioOptimizer.Application.Portfolios;
 
 /// <summary>
 /// Ledger › Transactions (D-66): one list of everything that added to or took from the portfolio, newest first – every
-/// buy and sell (each <see cref="TradeExecution"/>, whether booked by hand, from a confirmed proposal or by Matrix Pilot)
+/// buy and sell (each <see cref="TradeExecution"/>, whether booked by hand or from a confirmed proposal)
 /// and every cash flow from outside or income (deposits, withdrawals, dividends, standalone fees). A trade's own
 /// settlement and commission are part of its row, never separate rows; orders are the intermediate step of a proposal
 /// (their fills are the executions) and a rejected order changed nothing, so neither is listed. Read only.
@@ -48,12 +48,9 @@ public sealed class PortfolioActivityService(IApplicationDbContext db, Portfolio
             .ToListAsync(ct);
         var byExecution = journal.Where(t => t.ExecutionId is not null).ToDictionary(t => t.ExecutionId!.Value);
         var byCash = journal.Where(t => t.CashEntryId is not null).ToDictionary(t => t.CashEntryId!.Value);
-        // Proposal behind each executed order, and which proposals Matrix Pilot booked.
+        // Proposal behind each executed order.
         var orderIds = executions.Values.Select(e => e.OrderId).Distinct().ToList();
         var proposalOf = await db.Orders.AsNoTracking().Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.ProposalId, ct);
-        var proposalIds = proposalOf.Values.Distinct().ToList();
-        var pilotProposals = (await db.MatrixPilotCycles.AsNoTracking()
-            .Where(c => c.ProposalId != null && proposalIds.Contains(c.ProposalId.Value)).Select(c => c.ProposalId!.Value).ToListAsync(ct)).ToHashSet();
 
         var items = rows.Select(r =>
         {
@@ -62,8 +59,7 @@ public sealed class PortfolioActivityService(IApplicationDbContext db, Portfolio
                 var e = executions[r.Id];
                 var hand = byExecution.GetValueOrDefault(e.Id);
                 Guid? proposal = hand is null && proposalOf.TryGetValue(e.OrderId, out var p) ? p : null;
-                var source = hand is not null ? ActivitySource.BookedByHand
-                    : proposal is { } pid && pilotProposals.Contains(pid) ? ActivitySource.MatrixPilot : ActivitySource.TradeProposal;
+                var source = hand is not null ? ActivitySource.BookedByHand : ActivitySource.TradeProposal;
                 return new PortfolioActivityDto(e.Id, e.Side == OrderSide.Buy ? "Buy" : "Sell", e.ExecutedAtUtc, e.PriceDate, e.Symbol,
                     e.Quantity, e.Price, e.Currency, e.FxRate, e.NetCashFlow, e.Fees, e.RealizedPnl, source, proposal,
                     hand?.Id, CanReverse: false, Reversed: false, Reversal: false, hand?.Note);

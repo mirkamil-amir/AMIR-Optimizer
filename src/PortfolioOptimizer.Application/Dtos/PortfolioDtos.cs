@@ -352,7 +352,7 @@ public sealed record OrderDto(
     decimal? FxRate = null);
 
 /// <summary>Where a Ledger › Transactions row came from (D-66).</summary>
-public enum ActivitySource { BookedByHand, TradeProposal, MatrixPilot, StartingCash, System }
+public enum ActivitySource { BookedByHand, TradeProposal, StartingCash, System }
 
 /// <summary>
 /// One row of Ledger › Transactions: a buy or sell (with its own fees and settlement) or a cash flow from outside or

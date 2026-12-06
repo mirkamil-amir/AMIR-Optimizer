@@ -31,7 +31,6 @@ export const SECTION_NAMES = {
   overview: { label: 'View', hint: 'Overview: value, performance, holdings and positions of this portfolio' },
   math: { label: 'Solver', hint: 'Math Optimization: weights from a mean-variance optimizer' },
   ml: { label: 'Pattern', hint: 'ML Optimization: weights from a model that ranks stocks by patterns in past prices' },
-  pilot: { label: 'Pilot', hint: 'Matrix Pilot: AI-managed experimental portfolio – an AI model manages this paper portfolio under your mandate' },
   history: { label: 'Trace', hint: 'History: every Math and ML Optimization run so far' },
   backtest: { label: 'Rewind', hint: 'Backtesting: replay an optimization on past prices' },
   comparison: { label: 'Arena', hint: 'Comparison: several optimizations side by side over the same period' },
@@ -39,33 +38,13 @@ export const SECTION_NAMES = {
 } as const
 
 /**
- * Sub-tabs of a portfolio's Pilot tab (Matrix Pilot, docs/matrix-pilot.md, D-67), left to right, at
- * `/portfolios/:id/pilot/<path>`. Every portfolio's Matrix Pilot status is a column on Lens (no separate status page).
- */
-export const PILOT_SECTIONS = [
-  { path: 'performance', label: 'Performance', hint: 'The live record, its comparison with another portfolio and the scorecard of each decision' },
-  { path: 'decisions', label: 'Decisions', hint: 'What the AI decided, its unconstrained idea, every step it took and the timeline of decisions' },
-  { path: 'mandate', label: 'Mandate', hint: 'The limits the AI works within, their versions and the model connection' },
-  { path: 'audit', label: 'Audit', hint: 'Every switch-on, kill switch, pause, resume, mandate change and decision outcome, with who caused it and why' },
-] as const
-
-export type PilotSectionPath = (typeof PILOT_SECTIONS)[number]['path']
-/** The sub-tabs (each shows one portfolio). */
-export type PilotPortfolioSection = PilotSectionPath
-
-/** URL of a portfolio's Pilot sub-tab; without an id the current portfolio's (resolved by the page, like View). */
-export function pilotPath(section: PilotSectionPath, portfolioId?: string): string {
-  return portfolioId ? `/portfolios/${portfolioId}/pilot/${section}` : `/pilot/${section}`
-}
-
-/**
  * Pages of View that list or open work across portfolios (all runs, backtests, comparisons) or lead into the current
- * portfolio (`/optimize`, `/pilot`, …). They belong to Lens: one navigation layer per scope (AMIR-68, D-74) – inside a
+ * portfolio (`/optimize`, `/ml-optimize`, …). They belong to Lens: one navigation layer per scope (AMIR-68, D-74) – inside a
  * portfolio its sections are the portfolio's tabs, never sidebar entries as well.
  */
 const LENS_PATHS = [
   '/portfolios', '/history', '/reality-check', '/backtest', '/strategy-comparison',
-  '/optimize', '/ml-optimize', '/machine-learning', '/pilot', '/research', '/holdings', '/trades', '/analytics',
+  '/optimize', '/ml-optimize', '/machine-learning', '/holdings', '/trades', '/analytics',
 ]
 
 /**

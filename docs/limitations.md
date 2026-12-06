@@ -157,47 +157,9 @@
 
 ## Matrix Pilot
 
-* **No real model has run a cycle yet.** All automated tests use a scripted model; the e2e stack uses a deterministic
-  test script (labelled "test script – not an AI"). The quality of real model decisions, cost per cycle and latency are
-  unmeasured until a provider key is configured (`MatrixPilot:Provider`/`Model` or `Agent:Llm`).
-* **Providers:** the Anthropic provider has not been exercised against the live API (no key available; it compiles
-  against the official SDK and is covered by mock-based tests). The Gemini provider answered live with `gemini-3.8-flash`
-  on a free-tier key in 9–36 s and the free tier rate-limits bursts (HTTP 429) – for a pilot a failed call fails the
-  cycle unless a fallback model takes over (D-68), so a paid tier is still the reliable choice. The weekly live smoke
-  test checks one structured Gemini answer.
-* **OpenAI-compatible providers:** OpenAI answered one structured call live with `gpt-5.4-mini` on 2026-11-21
-  (`LiveOpenAiSmokeTests`, opt-in); a full Pilot cycle on it has not run yet. Groq, OpenRouter, Mistral and Cerebras are
-  untested against the live APIs (no keys; covered by tests on synthetic payloads in the documented shape). Whether a given free model follows the JSON
-  schema, and whether its free quota fits a cycle of ~280 000 input tokens, is unknown until it runs – the model check
-  only proves that the key and model id are accepted. Endpoints are fixed in `OpenAiCompatibleLanguageModel.Endpoints`.
-* **Fallback attribution:** one model decides each cycle, but a pilot's live record can mix decisions of several models;
-  the Decisions table names the model of each, the scorecard does not split by model.
-* **Data the AI does not have:** fundamentals, valuation ratios, earnings, factor exposures, macro series and transaction
-  cost models beyond the portfolio's bps + minimum fee do not exist in the platform; the tools say so rather than
-  approximate. News reaches the model only as counts by event type (no text, by design).
-* **Tool errors do not end a cycle:** a tool the model called with bad arguments returns its error to the model, which
-  may decide on the remaining evidence (journaled). Failures of the platform's own steps (observation, the decision's
-  risk and trade calculation, validation, booking) end the cycle without a trade.
-* **Fit loop:** a proposal is sent back at most five times; the model may still not find a fitting portfolio (BLOCKED,
-  nothing traded). Revisions cost model calls (about 6–20 per cycle).
-* **Unconstrained portfolio:** hypothetical only – never traded, compared with fixed weights and no costs (F-PILOT-005);
-  its catalogue is every listing with stored prices in the last 10 days (no FX check in the screen; series without a rate
-  are left out of its risk figures).
-* **Execution differences:** the portfolio's drift threshold and whole-share setting apply as for any proposal, so held
-  weights can differ from the AI's proposal by rounding; both are stored and shown.
-* **Drawdown pause** is checked at the start of each cycle (not intraday) and was not exercised end-to-end (needs a real
-  loss in the live record); the check itself is a single comparison with the mandate threshold.
-* **Point in time:** prices and news are filtered by date; fundamentals and revised macro data do not exist, so their
-  revisions are not an issue yet. Provider history revisions (a corrected past close) are stored over the old value, so a
-  decision's inputs are reproducible from the journal (results as given to the model, hash of the full result), not by
-  re-querying the price table.
-* **No notifications:** the platform has no notification channel; status changes, failures and pauses are visible in
-  a portfolio's Pilot tab (Decisions timeline, Audit) and on Lens only.
-* **No model comparison view yet:** two pilots on two portfolios with different models are recorded apart (model per
-  cycle) and can be compared through the live record, but there is no side-by-side "Model A vs Model B" page.
-* **Redis / caching:** none (by design, see performance.md); a cycle reads at most ~500 listings × 253 prices per screen.
-* A cycle holds one worker; cycles of different pilots run one after another (fine for a few pilots; a busy multi-user
-  deployment would need parallel workers with the same lease rules).
+* **Removed, being rebuilt (D-88):** the old Pilot (a model managing one paper portfolio on its own) and its records were
+  removed on 2026-12-06. Until the new chat copilot arrives (AMIR-73 on), no feature calls a language model. Its limits –
+  model quality, costs, latency, provider terms – are recorded here when it is built.
 
 ## Quant & ML
 - Ranges per sector, market, currency and label (AMIR-66): the form's live check covers each kind alone (exact); the setup

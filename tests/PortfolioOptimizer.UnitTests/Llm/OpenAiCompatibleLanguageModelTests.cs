@@ -4,7 +4,6 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using PortfolioOptimizer.Application.Abstractions;
-using PortfolioOptimizer.Application.Pilot;
 using PortfolioOptimizer.Infrastructure.Llm;
 
 namespace PortfolioOptimizer.UnitTests.Llm;
@@ -19,7 +18,7 @@ public sealed class OpenAiCompatibleLanguageModelTests
         ["properties"] = JsonSerializer.SerializeToElement(new { ok = new { type = "boolean" } }),
     };
 
-    private static LlmRequest Request(string effort = "high") => new("pilot.test", "Follow the schema.", "ping", Schema, 1000, effort);
+    private static LlmRequest Request(string effort = "high") => new("llm.test", "Follow the schema.", "ping", Schema, 1000, effort);
 
     private sealed class StubHandler(Func<int, HttpResponseMessage> respond) : HttpMessageHandler
     {
@@ -123,32 +122,6 @@ public sealed class OpenAiCompatibleLanguageModelTests
     [InlineData("<think>a</think>```\n{\"ok\":true}```")]
     public void AReasoningBlockOrCodeFence_AroundTheJson_IsRemoved(string content) =>
         Assert.Equal("{\"ok\":true}", OpenAiCompatibleLanguageModel.StripWrapping(content));
-
-    [Fact]
-    public void ModelList_ParsesProviderAndModel_KeepingColonsInTheModelId()
-    {
-        Assert.Empty(PilotModelFactory.ParseList(null));
-        Assert.Equal([("Groq", "llama-3"), ("OpenRouter", "meta/llama:free"), ("Mistral", "")],
-            PilotModelFactory.ParseList(" Groq:llama-3 ; OpenRouter:meta/llama:free,Mistral "));
-    }
-
-    [Fact]
-    public void Keys_ArePerProvider_AndNeverBorrowedFromAnother()
-    {
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["MatrixPilot:Keys:Groq"] = " g " }).Build();
-        Assert.Equal("g", PilotModelFactory.Key(config, "Groq"));
-        Assert.Null(PilotModelFactory.Key(config, "Cerebras_unit_test_provider"));
-    }
-
-    [Fact]
-    public void StoredList_RoundTrips_AndDescribesTheOrder()
-    {
-        var key = PilotModelChain.Key([new MockLanguageModel("a:free"), new MockLanguageModel("b")]);
-        Assert.Equal("Mock:a:free;Mock:b", key);
-        Assert.Equal([("Mock", "a:free"), ("Mock", "b")], PilotModelChain.Parse(key));
-        Assert.Equal("Gemini g, then Mock a:free, then Mock b", PilotModelChain.Describe("Gemini", "g", key));
-        Assert.Equal("Gemini g", PilotModelChain.Describe("Gemini", "g", ""));
-    }
 }
 
 /// <summary>
@@ -172,7 +145,7 @@ public sealed class LiveOpenAiSmokeTests
             ["properties"] = JsonSerializer.SerializeToElement(new { currency = new { type = "string" } }),
             ["required"] = JsonSerializer.SerializeToElement(new[] { "currency" }),
         };
-        var r = await model.GenerateAsync(new LlmRequest("pilot.live", "Name the ISO 4217 code of the currency asked for.", "The currency of Japan.",
+        var r = await model.GenerateAsync(new LlmRequest("llm.live", "Name the ISO 4217 code of the currency asked for.", "The currency of Japan.",
             schema, 1000, "high", TimeSpan.FromSeconds(120)), CancellationToken.None);
         Assert.Equal("JPY", r.Output.GetProperty("currency").GetString());
         Assert.True(r.InputTokens > 0);

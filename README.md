@@ -5,9 +5,9 @@ The logo is a 3 × 3 grid of dots – the front of a cube of 27 balls; while the
 tumbles like a puzzle cube being solved, then closes back into the grid. The name is set in Sora
 (`frontend/…/src/components/brand.tsx`, `src/lib/cube.ts`, `src/lib/thinking-mark.ts`, `public/favicon.svg`).
 
-An educational portfolio-research platform. In **Pilot** (Matrix Pilot) a language model manages one experimental
-paper portfolio under the owner's mandate while the platform calculates, validates, books and measures every decision
-(optional; see [Matrix Pilot](docs/matrix-pilot.md)). Students browse ~2,250 stocks and index ETFs from thirty-six markets (S&P 500, DAX 40 and the
+An educational portfolio-research platform. **Matrix Pilot** is being rebuilt as a chat copilot that uses the app for
+you – choose stocks, run and backtest optimizations, create a portfolio – with nothing saved or traded without your
+confirmation (D-88; administrators first). Students browse ~2,250 stocks and index ETFs from thirty-six markets (S&P 500, DAX 40 and the
 historical DAX 30, CAC 40, FTSE 100, Nikkei 225, SMI, IBEX 35, FTSE MIB, OMX Stockholm 30, OMX Copenhagen 25, S&P/TSX 60,
 S&P/ASX 50, Hang Seng, NIFTY 50, Straits Times, OBX, OMX Helsinki 25, BEL 20, PSI, ISEQ 20, ATX, WIG20, BUX, FTSE/Athex
 Large Cap, OMX Iceland 15, TA-35, KOSPI 200, SSE 50, FTSE Bursa Malaysia KLCI, SET50, Ibovespa, LQ45, S&P/BMV IPC, FTSE/JSE
@@ -31,13 +31,13 @@ an interpretation generated from its own numbers.
 | Backend | .NET 10, ASP.NET Core Web API, EF Core 10 + **PostgreSQL 17** (Npgsql), ASP.NET Core Identity (cookie sessions), Swagger UI |
 | Quant engine | Custom ADMM QP solver, Ledoit–Wolf covariance, efficient frontier, shared portfolio simulator |
 | ML engine | Ridge and logistic regression (in-house, closed form / IRLS), random forest and gradient boosting (ML.NET FastForest / FastTree) |
-| Matrix Pilot | Fixed decision state machine + READ/ANALYZE/SIMULATE tools; Claude (official Anthropic C# SDK) or Gemini (REST), validated before any booking |
+| Language model | Shared layer for the new Matrix Pilot (D-88): OpenAI-compatible, Anthropic (official C# SDK) or Gemini (REST); off by default |
 | Frontend | React 19 + TypeScript, Vite 8, Tailwind CSS v4, shadcn/ui on Base UI, TanStack Query, Recharts |
 | Market data | Yahoo Finance (default; quotes in batches of 20), Alpha Vantage (optional, free key), Mock (simulated, tests) |
 | Tests | xUnit: 195 unit + 40 ML + 89 integration (real PostgreSQL) · Vitest: 65 · Playwright: 21 on a disposable stack · opt-in live provider smoke tests |
 
 Documentation: [AGENTS.md](AGENTS.md) (start here when changing code) · [architecture](docs/architecture.md) ·
-[Matrix Pilot](docs/matrix-pilot.md) · [threat model](docs/threat-model.md) ·
+[threat model](docs/threat-model.md) ·
 [database](docs/database.md) · [market data](docs/market-data.md) · [quantitative strategies](docs/quantitative-strategies.md) ·
 [machine learning & strategy comparison](docs/machine-learning.md) · [security](docs/security.md) ·
 [testing](docs/testing.md) · [deployment, backup & restore](docs/deployment.md) ·
@@ -100,8 +100,8 @@ Navigation: the top bar holds **Core · Wire · Radar · Atlas · Codex · Lexic
 workspace, financial news, watchlist, market data, strategy guide, glossary, settings); the left sidebar
 holds **Lens** (your portfolios; it also opens all runs, backtests and comparisons across them), **Forge** (new portfolio)
 and your portfolios – the place to switch between them – and, for administrators, **Administration** with **Admin
-settings**. A portfolio's tabs are View · Solver · Pattern · Pilot · Ledger (Solver and Pattern each have the sub-tabs Optimizations · Arena · Trade · Trace, with the steps Model Selection → Stock Review → Mandate → Solve/Learn → Result → Backtesting → Save under Optimizations, D-79; nothing is stored until Save, D-80) (Math and ML
-Optimization, Matrix Pilot, history, backtesting, comparison, transactions); long tabs list their sections in a bar that
+settings**. A portfolio's tabs are View · Solver · Pattern · Ledger (Solver and Pattern each have the sub-tabs Optimizations · Arena · Trade · Trace, with the steps Model Selection → Stock Review → Mandate → Solve/Learn → Result → Backtesting → Save under Optimizations, D-79; nothing is stored until Save, D-80) (Math and ML
+Optimization, history, backtesting, comparison, transactions); long tabs list their sections in a bar that
 stays on screen, with secondary sections folded until opened. Every branded name shows its plain name on hover or focus.
 
 **Portfolios.** You can keep several independent portfolios. **Overview** (`/`) lists all of yours with value, cash,
@@ -118,9 +118,6 @@ on several continents open up a world view. Selecting a stock ripples its city, 
 in the header lists the markets in view and offers "Fit selected markets" and "World view". Headlines use Sora, text and
 figures Geist (both bundled with the app). Details: [portfolios.md](docs/portfolios.md).
 
-0. **Matrix Pilot** (a portfolio's **Pilot** tab, after Pattern). Set up an AI-managed paper portfolio with a mandate,
-   confirm it, and follow it in **Decisions** (each decision, the tools the model used, the validation), **Performance** (the
-   forward-only live record, the scorecard, in any currency), **Mandate** and **Audit**; Lens shows every portfolio's pilot status. Paper money only; see [matrix-pilot.md](docs/matrix-pilot.md).
 0c. **Currency converter and themes.** The overview (My portfolios) has a currency converter: reference rates of the major currencies (plus any of the 29 published ones you add; BGN as history only since the euro changeover) against
    a selectable base (“1 USD =”, any published currency, default the currency of the totals) with 1-day changes, a 1M–5Y chart of
    the selected pair and a calculator (ECB daily reference rates, dated, never “live”; simulated with simulated prices).
@@ -204,7 +201,7 @@ in `appsettings*.json` or in git.
 | `Universes__Directory` | – | Folder with `indices.csv` / `<CODE>.csv` overriding the bundled constituent files |
 | `RateLimiting__QuotePermitPerMinute` | `60` | On-demand quote refreshes per user |
 | `Fx__Ecb__BaseUrl` / `…TimeoutSeconds` | `https://data-api.ecb.europa.eu/service/` / `30` | ECB reference-rate API (no key); simulated prices use simulated rates |
-| `Agent__Llm__Provider` | `None` | Shared language model (Matrix Pilot unless `MatrixPilot__Provider` is set): `None`, `Anthropic`, `Gemini`, `Mock` (tests) |
+| `Agent__Llm__Provider` | `None` | Shared language model (unused until the new Matrix Pilot, D-88): `None`, `Anthropic`, `Gemini`, `Mock` (tests) |
 | `Agent__Llm__Model` / `…ApiKey` / `…TimeoutSeconds` / `…MaxRetries` / `…Effort` | provider default / – / `60` / `2` / `low` | Model settings; the key (**secret**; compose reads `LLM_API_KEY`) stays on the server |
 
 ## API overview (`/api/v1`)

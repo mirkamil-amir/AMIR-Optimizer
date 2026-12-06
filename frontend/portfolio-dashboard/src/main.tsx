@@ -15,9 +15,6 @@ import { ThemeProvider } from '@/lib/theme'
 import './index.css'
 
 // Route-level code splitting keeps the initial bundle small.
-const PilotToCurrent = lazy(() => import('@/pages/pilot').then((m) => ({ default: m.PilotToCurrent })))
-const PilotPortfolioPage = lazy(() => import('@/pages/pilot').then((m) => ({ default: m.PilotPortfolioPage })))
-const PilotPortfolioRedirect = lazy(() => import('@/pages/pilot').then((m) => ({ default: m.PilotPortfolioRedirect })))
 const OverviewPage = lazy(() => import('@/pages/overview').then((m) => ({ default: m.OverviewPage })))
 const PortfoliosPage = lazy(() => import('@/pages/portfolios').then((m) => ({ default: m.PortfoliosPage })))
 const PortfolioWorkspace = lazy(() => import('@/pages/portfolio-workspace').then((m) => ({ default: m.PortfolioWorkspace })))
@@ -105,12 +102,9 @@ const router = createBrowserRouter([
               { path: 'ml-optimize/:experimentId/save', element: <MlOptimizePage stage="save" /> },
               { path: 'ml-optimize/:experimentId/arena', element: <MlOptimizePage stage="arena" /> },
               { path: 'ml-optimize/:experimentId/trade', element: <MlOptimizePage stage="trade" /> },
-              // Matrix Pilot of this portfolio (D-67): Performance, Decisions, Mandate and Audit as sub-tabs.
-              { path: 'pilot', element: <Navigate to="performance" replace /> },
-              { path: 'pilot/performance', element: <PilotPortfolioPage section="performance" key="performance" /> },
-              { path: 'pilot/decisions', element: <PilotPortfolioPage section="decisions" key="decisions" /> },
-              { path: 'pilot/mandate', element: <PilotPortfolioPage section="mandate" key="mandate" /> },
-              { path: 'pilot/audit', element: <PilotPortfolioPage section="audit" key="audit" /> },
+              // The old Matrix Pilot tab was removed (D-88): its addresses open the portfolio's View.
+              { path: 'pilot', element: <Navigate to=".." relative="path" replace /> },
+              { path: 'pilot/:section', element: <Navigate to="../.." relative="path" replace /> },
               { path: 'transactions', element: <TradesPage /> },
               // Trace moved under Solver and Pattern (D-79).
               { path: 'runs', element: <Navigate to="../optimize/trace" relative="path" replace /> },
@@ -124,20 +118,10 @@ const router = createBrowserRouter([
               { path: 'holdings', element: <Navigate to=".." relative="path" replace /> },
             ],
           },
-          // Matrix Pilot is a portfolio tab in View (D-67): /pilot opens the current portfolio's Pilot (its own pilot first);
-          // earlier Pilot and AI Probe URLs redirect there; the status of every portfolio's pilot is a column on Lens.
-          { path: '/pilot', element: <PilotToCurrent section="performance" /> },
-          { path: '/pilot/status', element: <Navigate to="/" replace /> },
-          { path: '/pilot/performance', element: <PilotToCurrent section="performance" /> },
-          { path: '/pilot/decisions', element: <PilotToCurrent section="decisions" /> },
-          { path: '/pilot/mandate', element: <PilotToCurrent section="mandate" /> },
-          { path: '/pilot/audit', element: <PilotToCurrent section="audit" /> },
-          { path: '/pilot/:portfolioId', element: <PilotPortfolioRedirect /> },
-          { path: '/pilot/:portfolioId/:section', element: <PilotPortfolioRedirect /> },
-          { path: '/research', element: <Navigate to="/pilot" replace /> },
-          { path: '/research/pilot', element: <Navigate to="/pilot" replace /> },
-          { path: '/research/pilot/:portfolioId', element: <PilotPortfolioRedirect /> },
-          { path: '/research/:sessionId', element: <Navigate to="/pilot" replace /> },
+          // The old Matrix Pilot pages were removed (D-88); their addresses open Lens.
+          { path: '/pilot', element: <Navigate to="/" replace /> },
+          { path: '/pilot/*', element: <Navigate to="/" replace /> },
+          { path: '/research/*', element: <Navigate to="/" replace /> },
           { path: '/stocks', element: <StocksPage /> },
           { path: '/stocks/:symbol', element: <StockPage /> },
           { path: '/watchlist', element: <WatchlistPage /> },

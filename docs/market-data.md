@@ -490,14 +490,14 @@ and `StockLabelService` (inputs, freshness, storage).
   like a dashboard: it says how many stocks the list would show with that entry ticked as well; entries with none are
   dimmed. Each label dimension is its own group. A region adds up its markets (a stock listed in one market and in an
   index of another counts in both).
-* Labels describe the past and are not recommendations; they are not used by optimizations, ML Optimizations, Matrix
-  Pilot or the reality check (style limits in Math Optimization follow in AMIR-66).
+* Labels describe the past and are not recommendations; they are not used by optimizations, ML Optimizations or
+  the reality check (style limits in Math Optimization follow in AMIR-66).
 
 ## Analyst data
 
 Third tab of the stock card (AMIR-59, owner's decision D-70): what analysts think of a company, **as published by the
 source – not a recommendation by Matrix and not investment advice**. The disclaimer is shown above the figures and comes
-from the API (`StockAnalystDto.Disclaimer`). Nothing here feeds an optimization, an ML Optimization or Matrix Pilot.
+from the API (`StockAnalystDto.Disclaimer`). Nothing here feeds an optimization, an ML Optimization or a language model.
 
 * **Source:** Yahoo Finance quote summary (`/v10/finance/quoteSummary/{symbol}`, modules `recommendationTrend`,
   `financialData`, `upgradeDowngradeHistory`, `price`; `YahooAnalystProvider`), unofficial and for personal,
