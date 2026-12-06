@@ -16,7 +16,8 @@ saves, creates or trades waits for the owner's confirmation in the chat, and a t
 **Consequences:** migration `RemoveMatrixPilot`; `ActivitySource.MatrixPilot` is gone; the shared model layer
 (`ILanguageModel`, `Infrastructure/Llm`, `BackgroundActor`) stays for the new Pilot. Old `/pilot…` and
 `/portfolios/:id/pilot…` addresses open Lens or the portfolio's View. D-60, D-63, D-67 and D-68 describe the removed
-Pilot and are kept as history only; the formulas F-PILOT-001 … 005 are retired.
+Pilot and are kept as history only; the formulas F-PILOT-001 … 005 are retired. Confirmation (AMIR-76) is a card in the
+chat whose button sends the owner's own request; the model only prepares an action and has no way to confirm it.
 
 ## D-87 ETFs and indexes have their own page and can be watched (2026-12-06)
 **Context:** Atlas listed ETFs and indexes but nothing showed their price development; the instrument page

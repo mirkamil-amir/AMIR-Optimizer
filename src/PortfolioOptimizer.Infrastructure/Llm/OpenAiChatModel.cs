@@ -225,6 +225,11 @@ public sealed class MockChatModel : IChatModel
         var last = request.Messages[^1];
         if (last.Role == ChatRole.User && request.Tools.Count > 0)
         {
+            // "Create the portfolio <name>" prepares that action (e2e: the confirmation card, AMIR-76).
+            const string create = "Create the portfolio ";
+            if (last.Content is { } said && said.StartsWith(create, StringComparison.Ordinal) && request.Tools.Any(t => t.Name == "create_portfolio"))
+                return Task.FromResult(Answer(null, [new ChatToolCall($"call_{Guid.NewGuid():N}", "create_portfolio",
+                    JsonSerializer.Serialize(new { name = said[create.Length..].Trim() }))]));
             var tool = request.Tools.FirstOrDefault(t => t.Name == "list_portfolios") ?? request.Tools[0];
             return Task.FromResult(Answer(null, [new ChatToolCall($"call_{Guid.NewGuid():N}", tool.Name, "{}")]));
         }

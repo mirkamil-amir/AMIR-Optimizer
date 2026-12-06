@@ -16,7 +16,8 @@ public class PilotConversation
     public List<PilotMessage> Messages { get; set; } = [];
 }
 
-public enum PilotMessageRole { User, Assistant, Tool }
+/// <summary>Event: a note written by Matrix, not the model – the owner confirmed or declined an action, and what came of it (AMIR-76).</summary>
+public enum PilotMessageRole { User, Assistant, Tool, Event }
 
 /// <summary>
 /// One entry of a conversation, in order (<see cref="Sequence"/>): the user's text, the model's text and the tool calls it
@@ -45,4 +46,36 @@ public class PilotMessage
     public int InputTokens { get; set; }
     public int OutputTokens { get; set; }
     public DateTime CreatedAtUtc { get; set; }
+}
+
+public enum PilotActionKind { SaveOptimization, CreatePortfolio, CompareOptimizations, CreateTradeProposal, ExecuteTrades }
+
+public enum PilotActionStatus { Pending, Running, Done, Declined, Failed, Expired }
+
+/// <summary>
+/// Something Matrix Pilot prepared that changes data (AMIR-76): save an optimization, create a portfolio, start a comparison,
+/// create a trade proposal or execute simulated trades. The model only prepares it; nothing happens until the owner confirms
+/// it in the chat with a request of their own, and then it runs once, through the same service as the app's own button.
+/// <see cref="Title"/> and <see cref="DetailsJson"/> are written by Matrix from the stored data, never by the model.
+/// </summary>
+public class PilotAction
+{
+    public Guid Id { get; set; }
+    public Guid OwnerId { get; set; }
+    public Guid ConversationId { get; set; }
+    /// <summary>The tool call that prepared it (the chat shows the action under that call).</summary>
+    public string ToolCallId { get; set; } = "";
+    public PilotActionKind Kind { get; set; }
+    public string Title { get; set; } = "";
+    /// <summary>What will happen, for the confirmation card: facts and, for trades, every order.</summary>
+    public string DetailsJson { get; set; } = "{}";
+    /// <summary>The exact request that runs on confirmation (ids, names, settings).</summary>
+    public string PayloadJson { get; set; } = "{}";
+    public PilotActionStatus Status { get; set; }
+    /// <summary>Done: what was created (ids, a link into the app). Failed: why.</summary>
+    public string? ResultJson { get; set; }
+    public string? Error { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+    public DateTime ExpiresAtUtc { get; set; }
+    public DateTime? DecidedAtUtc { get; set; }
 }

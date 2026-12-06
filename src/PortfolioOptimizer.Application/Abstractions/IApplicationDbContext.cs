@@ -36,6 +36,7 @@ public interface IApplicationDbContext
     DbSet<WatchlistEntry> WatchlistEntries { get; }
     DbSet<PilotConversation> PilotConversations { get; }
     DbSet<PilotMessage> PilotMessages { get; }
+    DbSet<PilotAction> PilotActions { get; }
     DbSet<CompanyProfile> CompanyProfiles { get; }
     DbSet<FundamentalFact> FundamentalFacts { get; }
     DbSet<FundamentalsFetchState> FundamentalsFetchStates { get; }

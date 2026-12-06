@@ -157,10 +157,14 @@
 
 ## Matrix Pilot
 
-* **Administrators only; nothing saved (AMIR-74):** Pilot reads, and runs Math and ML Optimizations, backtests and
-  comparisons of backtests – always as unsaved drafts (D-80: held 24 hours in memory, lost on restart). It cannot save,
-  change a portfolio's settings, create portfolios or trade yet (AMIR-76); the Arena's stored comparisons need saved
-  optimizations, so Pilot compares draft backtests side by side instead.
+* **Administrators only; changes only after confirmation (AMIR-74, AMIR-76):** Pilot reads, and runs Math and ML
+  Optimizations, backtests and comparisons of backtests as unsaved drafts (D-80: held 24 hours in memory, lost on restart).
+  Saving, creating a portfolio, Arena comparisons, trade proposals and simulated trades are only prepared and run when the
+  owner confirms the card; a prepared action expires after 24 hours, and a draft lost in a restart makes its save fail. Pilot
+  cannot change a portfolio's settings, delete anything or record deposits. The card's orders are estimates at the
+  proposal's prices; execution uses the latest stored prices at the moment of confirming. An action interrupted by an API
+  restart while running stays "Running" (not retried; simulated trades carry an idempotency key, so the app's own Execute
+  cannot book them twice).
 * **Waiting inside the answer:** ML training (up to 75 s) and backtests (up to 40 s) are awaited within the answer's
   160 s; a longer job is reported as still running and read again later. ML runs count towards the two active ML
   Optimizations per user (409 beyond).

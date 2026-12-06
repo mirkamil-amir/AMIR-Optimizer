@@ -10,8 +10,9 @@
   `/platform-architecture`, `/maintain-knowledge` (see AGENTS.md › Skills).
 - Matrix Pilot is a chat copilot for the whole app (D-88, owner 2026-12-06; docs/matrix-pilot.md): a panel docked on the
   right, opened with the header button "Pilot" (administrators only for now), that stays open while the user moves
-  through the app. It reads through tools (AMIR-73) and runs optimizations and backtests as unsaved drafts (AMIR-74); actions with
-  confirmation (AMIR-76: nothing saved, created or traded without the owner's confirmation) follow. Label answers as
+  through the app. It reads through tools (AMIR-73) and runs optimizations and backtests as unsaved drafts (AMIR-74); it prepares actions – save, create a
+  portfolio, Arena comparison, trade proposal, simulated trades – that run only when the owner presses the card's button
+  (AMIR-76: nothing saved, created or traded without that confirmation). Label answers as
   AI-written, show the tools used, show the test script as "Test script – not an AI". The old Pilot tab was removed in
   AMIR-72; `…/pilot` addresses open the portfolio's View, `/pilot` opens Lens.
 - UI names: "Math Optimization" (`/portfolios/:id/optimize`, an `OptimizationRun`) and "ML Optimization"

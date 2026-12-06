@@ -1188,6 +1188,23 @@ export function useSendPilotMessage() {
   })
 }
 
+/**
+ * The owner confirms or declines an action Pilot prepared (AMIR-76). A confirmed action may have saved, created or traded, so
+ * everything shown is refetched.
+ */
+export function useDecidePilotAction() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ actionId, confirm }: { actionId: string; confirm: boolean }) =>
+      api.post<PilotConversation>(`${V1}/pilot/actions/${actionId}/${confirm ? 'confirm' : 'decline'}`, {}),
+    onSuccess: (c, { confirm }) => {
+      qc.setQueryData(pilotKeys.conversation(c.id), c)
+      void qc.invalidateQueries({ queryKey: pilotKeys.list })
+      if (confirm) void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'pilot' })
+    },
+  })
+}
+
 export function useDeletePilotConversation() {
   const qc = useQueryClient()
   return useMutation({

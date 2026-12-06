@@ -9,7 +9,8 @@ namespace PortfolioOptimizer.Api.Controllers;
 
 /// <summary>
 /// Matrix Pilot, the chat copilot (D-88). Administrators only for now (owner, 2026-12-06). Conversations are private to
-/// their owner; another user's conversation id answers 404. In this phase Pilot only reads.
+/// their owner; another user's conversation id answers 404. Pilot reads, runs unsaved drafts and prepares actions; an action
+/// runs only when the owner confirms it here (AMIR-76) – the model has no way to call these endpoints.
 /// </summary>
 [ApiController]
 [Route("api/v1/pilot")]
@@ -45,6 +46,18 @@ public sealed class PilotController(PilotChatService pilot) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public Task<PilotConversationDto> Send(Guid id, SendPilotMessageRequest request, CancellationToken ct) => pilot.SendAsync(id, request.Text, ct);
+
+    /// <summary>The owner confirms an action Pilot prepared; it runs once and the conversation is returned with the outcome.</summary>
+    [HttpPost("actions/{actionId:guid}/confirm")]
+    [EnableRateLimiting(RateLimitPolicies.Expensive)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public Task<PilotConversationDto> Confirm(Guid actionId, CancellationToken ct) => pilot.DecideAsync(actionId, confirm: true, ct);
+
+    /// <summary>The owner declines an action Pilot prepared; nothing runs.</summary>
+    [HttpPost("actions/{actionId:guid}/decline")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<PilotConversationDto> Decline(Guid actionId, CancellationToken ct) => pilot.DecideAsync(actionId, confirm: false, ct);
 
     [HttpDelete("conversations/{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

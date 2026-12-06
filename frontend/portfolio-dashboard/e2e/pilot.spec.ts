@@ -38,6 +38,30 @@ test.describe('administrator', () => {
     await panel.getByRole('button', { name: 'Close' }).click()
     await expect(panel).toHaveCount(0)
   })
+
+  // AMIR-76: Pilot only prepares a change; it happens when the owner presses the card's button.
+  test('prepares a portfolio that is created only when the owner confirms it', async ({ page }) => {
+    const name = `Pilot e2e ${Date.now()}`
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Pilot' }).click()
+    const panel = page.getByRole('complementary', { name: 'Matrix Pilot' })
+    await panel.getByLabel('Message to Pilot').fill(`Create the portfolio ${name}`)
+    await panel.getByLabel('Message to Pilot').press('Enter')
+
+    const card = panel.getByRole('region', { name: `Action: Create the portfolio “${name}” in USD with 100,000 USD simulated cash` })
+    await expect(card.getByText('Waiting for your confirmation')).toBeVisible({ timeout: 30_000 })
+    const listed = async () => ((await (await page.request.get('/api/v1/portfolios')).json()) as { name: string }[]).some((p) => p.name === name)
+    expect(await listed()).toBe(false)
+
+    await card.getByRole('button', { name: 'Create portfolio' }).click()
+    await expect(card.getByText(`Created the portfolio “${name}”.`)).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Create portfolio' })).toHaveCount(0)
+    await expect(panel.getByText(`Matrix: the owner confirmed “Create the portfolio “${name}”`, { exact: false })).toBeVisible()
+    expect(await listed()).toBe(true)
+
+    await card.getByRole('link', { name: 'Open in Matrix' }).click()
+    await expect(page).toHaveURL(/\/portfolios\/[0-9a-f-]{36}$/)
+  })
 })
 
 test('a student sees no Pilot and the API refuses it', async ({ page }) => {
