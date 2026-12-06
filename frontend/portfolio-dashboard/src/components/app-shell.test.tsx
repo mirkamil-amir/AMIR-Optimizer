@@ -8,7 +8,7 @@ import { useStockLink } from '@/lib/stock-link'
 import type { CurrentUser } from '@/lib/types'
 import { AppShell } from './app-shell'
 
-const auth = vi.hoisted(() => ({ current: { user: null as CurrentUser | null, isAdministrator: false, logout: async () => {} } }))
+const auth = vi.hoisted(() => ({ current: { user: null as CurrentUser | null, isAdministrator: false, canUsePilot: false, logout: async () => {} } }))
 vi.mock('@/lib/auth', () => ({ useAuth: () => auth.current }))
 const ctx = vi.hoisted(() => ({ current: { portfolios: [] as { id: string; name: string; status: string }[], portfolioId: undefined as string | undefined } }))
 vi.mock('@/lib/portfolio-context', () => ({
@@ -16,7 +16,10 @@ vi.mock('@/lib/portfolio-context', () => ({
   portfolioPath: (id: string, section?: string) => (section ? `/portfolios/${id}/${section}` : `/portfolios/${id}`),
 }))
 const summary = vi.hoisted(() => ({ current: undefined as undefined | Record<string, unknown> }))
-const pilotStatus = { available: true, provider: 'Mock', model: 'test-script', reason: null, isTestScript: true, tools: [] }
+const pilotStatus = {
+  available: true, provider: 'Mock', model: 'test-script', reason: null, isTestScript: true, tools: [], access: 'Administrators', retentionDays: 180,
+  usage: { date: '2026-12-06', messages: 3, messageLimit: 100, tokens: 1000, tokenLimit: 2000000, estimatedCost: null, costCurrency: 'USD' },
+}
 vi.mock('@/lib/queries', () => ({
   useMarketSummary: () => ({ data: summary.current }),
   usePilotStatus: () => ({ data: pilotStatus }),
@@ -49,7 +52,7 @@ const link = (nav: HTMLElement, name: string) => within(nav).getByRole('link', {
 
 describe('application shell navigation', () => {
   beforeEach(() => {
-    auth.current = { user: user(false), isAdministrator: false, logout: async () => {} }
+    auth.current = { user: user(false), isAdministrator: false, canUsePilot: false, logout: async () => {} }
   })
 
   it('shows the seven primary destinations in order and marks the current one', () => {
@@ -113,7 +116,7 @@ describe('application shell navigation', () => {
   })
 
   it('keeps Admin settings in the sidebar administration area for administrators, not in the top bar', () => {
-    auth.current = { user: user(true), isAdministrator: true, logout: async () => {} }
+    auth.current = { user: user(true), isAdministrator: true, canUsePilot: true, logout: async () => {} }
     renderAt('/admin/settings')
     const admin = screen.getAllByRole('navigation', { name: 'Administration' })[0]
     expect(link(admin, 'Admin settings')).toHaveAttribute('aria-current', 'page')
@@ -125,7 +128,7 @@ describe('application shell navigation', () => {
 
 describe('a stock page highlights the area it was opened from (AMIR-55)', () => {
   beforeEach(() => {
-    auth.current = { user: user(false), isAdministrator: false, logout: async () => {} }
+    auth.current = { user: user(false), isAdministrator: false, canUsePilot: false, logout: async () => {} }
   })
 
   function StockLinkPage({ label }: { label: string }) {
@@ -160,7 +163,7 @@ describe('a stock page highlights the area it was opened from (AMIR-55)', () => 
 
 describe('portfolios in the sidebar (D-74)', () => {
   beforeEach(() => {
-    auth.current = { user: user(false), isAdministrator: false, logout: async () => {} }
+    auth.current = { user: user(false), isAdministrator: false, canUsePilot: false, logout: async () => {} }
     ctx.current = {
       portfolios: [{ id: 'a', name: 'Growth', status: 'Active' }, { id: 'b', name: 'Income', status: 'Active' }, { id: 'z', name: 'Old', status: 'Archived' }],
       portfolioId: 'a',
@@ -196,7 +199,7 @@ describe('market data status in the sidebar', () => {
   afterEach(() => { summary.current = undefined })
 
   it('counts stale and no-data instruments apart, with the words of Atlas', () => {
-    auth.current = { ...auth.current, user: user(false), isAdministrator: false }
+    auth.current = { ...auth.current, user: user(false), isAdministrator: false, canUsePilot: false }
     summary.current = { activeProvider: 'Yahoo', activeProviderIsSimulated: false, fresh: 2300, stale: 4, missing: 1, lastRetrievedAtUtc: null, syncRunning: false, stalePriceDays: 5 }
     renderAt('/')
     expect(screen.getByText('4 stale')).toBeInTheDocument()
@@ -209,19 +212,21 @@ describe('Matrix Pilot panel (D-88)', () => {
   afterEach(() => sessionStorage.clear())
 
   it('is offered to administrators only', () => {
-    auth.current = { user: user(false), isAdministrator: false, logout: async () => {} }
+    auth.current = { user: user(false), isAdministrator: false, canUsePilot: false, logout: async () => {} }
     renderAt('/')
     expect(screen.queryByRole('button', { name: 'Pilot' })).toBeNull()
   })
 
   it('opens beside the page, says it is a test script, and closes with Close or Escape', async () => {
-    auth.current = { user: user(true), isAdministrator: true, logout: async () => {} }
+    auth.current = { user: user(true), isAdministrator: true, canUsePilot: true, logout: async () => {} }
     renderAt('/')
     const button = screen.getByRole('button', { name: 'Pilot' })
     expect(button).toHaveAttribute('aria-expanded', 'false')
     await userEvent.click(button)
     const panel = screen.getByRole('complementary', { name: 'Matrix Pilot' })
     expect(within(panel).getByText(/Test script – not an AI/)).toBeInTheDocument()
+    // Today's use against the daily limits (AMIR-77); no cost without configured prices.
+    expect(await within(panel).findByText('Today (UTC): 3 of 100 messages · 0 % of the daily budget')).toBeInTheDocument()
     expect(within(panel).getByRole('button', { name: 'What is in my portfolios?' })).toBeEnabled()
     expect(within(panel).getByLabelText('Message to Pilot')).toBeInTheDocument()
     expect(screen.getByText('page /')).toBeInTheDocument() // the page stays

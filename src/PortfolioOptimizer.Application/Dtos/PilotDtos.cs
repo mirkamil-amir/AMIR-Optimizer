@@ -3,7 +3,24 @@ using System.ComponentModel.DataAnnotations;
 namespace PortfolioOptimizer.Application.Dtos;
 
 /// <summary>Whether Matrix Pilot can answer, with which model, and the tools it may use (D-88).</summary>
-public sealed record PilotStatusDto(bool Available, string Provider, string Model, string? Reason, bool IsTestScript, IReadOnlyList<PilotToolInfoDto> Tools);
+public sealed record PilotStatusDto(bool Available, string Provider, string Model, string? Reason, bool IsTestScript, IReadOnlyList<PilotToolInfoDto> Tools,
+    PilotUsageTodayDto Usage, string Access, int RetentionDays);
+
+/// <summary>
+/// The caller's use today (UTC) against the daily limits (0 = no limit), AMIR-77. <paramref name="EstimatedCost"/> only when the
+/// administrator configured the model's prices; never guessed.
+/// </summary>
+public sealed record PilotUsageTodayDto(DateOnly Date, int Messages, int MessageLimit, long Tokens, long TokenLimit, decimal? EstimatedCost, string CostCurrency);
+
+/// <summary>Pilot use of all users on one UTC day (administrators, AMIR-77).</summary>
+public sealed record PilotUsageDayDto(DateOnly Date, int Users, int Messages, int ModelCalls, long InputTokens, long OutputTokens, decimal? EstimatedCost);
+
+public sealed record PilotUsageReportDto(IReadOnlyList<PilotUsageDayDto> Days, decimal? TotalEstimatedCost, string CostCurrency, string? Note);
+
+/// <summary>The caller's answer in progress (AMIR-77): its chat and the steps so far; null when Pilot is not answering.</summary>
+public sealed record PilotProgressDto(Guid? ConversationId, DateTime StartedAtUtc, IReadOnlyList<PilotStepDto> Steps, bool StopRequested);
+
+public sealed record PilotStepDto(string Label, DateTime StartedAtUtc);
 
 /// <summary><paramref name="Kind"/>: "Read" (looks data up), "Analyze" (computes an unsaved draft – nothing is stored, D-80) or
 /// "Act" (prepares a change that runs only after the owner confirms it, AMIR-76).</summary>

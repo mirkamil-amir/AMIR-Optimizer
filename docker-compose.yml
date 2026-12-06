@@ -68,11 +68,19 @@ services:
       MarketData__Labels__ScheduledRefresh__Enabled: ${LABELS_SCHEDULED_ENABLED:-true}
       MarketData__Analyst__Yahoo__Enabled: ${ANALYST_YAHOO_ENABLED:-true}
       MarketData__Analyst__Mock__Enabled: ${ANALYST_MOCK_ENABLED:-false}
-      # Matrix Pilot (D-88): OpenAI chat model with tools, administrators only. Without OPENAI_API_KEY Pilot says it is
+      # Matrix Pilot (D-88): OpenAI chat model with tools. Without OPENAI_API_KEY Pilot says it is
       # not configured. Mock = deterministic test script (e2e stack only).
       Pilot__Provider: ${PILOT_PROVIDER:-OpenAI}
       Pilot__Model: ${PILOT_MODEL:-gpt-5.4-mini}
       Pilot__ApiKey: ${OPENAI_API_KEY:-}
+      # AMIR-77: who may use Pilot (Administrators | ApprovedUsers), daily limits per user (0 = none), chat retention in days
+      # (0 = keep), and the model's prices per million tokens for a cost estimate (empty = no estimate; never guessed).
+      Pilot__Access: ${PILOT_ACCESS:-Administrators}
+      Pilot__DailyMessageLimit: ${PILOT_DAILY_MESSAGE_LIMIT:-100}
+      Pilot__DailyTokenLimit: ${PILOT_DAILY_TOKEN_LIMIT:-2000000}
+      Pilot__RetentionDays: ${PILOT_RETENTION_DAYS:-180}
+      Pilot__InputPricePerMillionTokens: ${PILOT_INPUT_PRICE_PER_MILLION:-}
+      Pilot__OutputPricePerMillionTokens: ${PILOT_OUTPUT_PRICE_PER_MILLION:-}
       # Shared language model (no feature uses it right now). None = no model.
       Agent__Llm__Provider: ${AGENT_LLM_PROVIDER:-None}
       # Empty model = the provider's default. The key comes from LLM_API_KEY (any provider) or ANTHROPIC_API_KEY.

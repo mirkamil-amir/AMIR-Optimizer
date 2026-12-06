@@ -79,3 +79,17 @@ public class PilotAction
     public DateTime ExpiresAtUtc { get; set; }
     public DateTime? DecidedAtUtc { get; set; }
 }
+
+/// <summary>
+/// One user's Matrix Pilot use on one UTC day (AMIR-77): messages sent and the model's tokens. Kept apart from the chats, so
+/// deleting a chat does not reset the daily limit and administrators can see what Pilot costs.
+/// </summary>
+public class PilotUsage
+{
+    public Guid OwnerId { get; set; }
+    public DateOnly Date { get; set; }
+    public int Messages { get; set; }
+    public int ModelCalls { get; set; }
+    public long InputTokens { get; set; }
+    public long OutputTokens { get; set; }
+}

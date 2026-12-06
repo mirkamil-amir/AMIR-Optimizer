@@ -2067,6 +2067,33 @@ namespace PortfolioOptimizer.Infrastructure.Persistence.Migrations
                     b.ToTable("PilotMessages");
                 });
 
+            modelBuilder.Entity("PortfolioOptimizer.Domain.PilotUsage", b =>
+                {
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<long>("InputTokens")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Messages")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ModelCalls")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("OutputTokens")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("OwnerId", "Date");
+
+                    b.HasIndex("Date");
+
+                    b.ToTable("PilotUsage");
+                });
+
             modelBuilder.Entity("PortfolioOptimizer.Domain.Portfolio", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3265,6 +3292,15 @@ namespace PortfolioOptimizer.Infrastructure.Persistence.Migrations
                     b.HasOne("PortfolioOptimizer.Domain.PilotConversation", null)
                         .WithMany("Messages")
                         .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PortfolioOptimizer.Domain.PilotUsage", b =>
+                {
+                    b.HasOne("PortfolioOptimizer.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

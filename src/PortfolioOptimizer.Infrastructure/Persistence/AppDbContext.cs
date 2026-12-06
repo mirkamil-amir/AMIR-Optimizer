@@ -47,6 +47,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<PilotConversation> PilotConversations => Set<PilotConversation>();
     public DbSet<PilotMessage> PilotMessages => Set<PilotMessage>();
     public DbSet<PilotAction> PilotActions => Set<PilotAction>();
+    public DbSet<PilotUsage> PilotUsage => Set<PilotUsage>();
     public DbSet<CompanyProfile> CompanyProfiles => Set<CompanyProfile>();
     public DbSet<FundamentalFact> FundamentalFacts => Set<FundamentalFact>();
     public DbSet<StockClassification> StockClassifications => Set<StockClassification>();
@@ -192,6 +193,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasIndex(x => new { x.OwnerId, x.Status });
             e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<PilotConversation>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Pilot use per user and UTC day (AMIR-77): the daily limit and the cost overview; deleted with the account.
+        b.Entity<PilotUsage>(e =>
+        {
+            e.HasKey(x => new { x.OwnerId, x.Date });
+            e.HasIndex(x => x.Date);
+            e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
         });
 
 

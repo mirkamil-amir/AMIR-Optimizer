@@ -213,6 +213,7 @@ public sealed class MockChatModel : IChatModel
 
     public Task<ChatResponse> CompleteAsync(ChatRequest request, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested(); // like a real call: a stopped or timed-out answer gets no further reply
         Func<ChatRequest, ChatResponse>? next;
         lock (_gate)
         {

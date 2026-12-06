@@ -9,7 +9,7 @@
   `/quant-formulas`, `/optimization-backtesting`, `/market-data-fx`, `/ml-pipeline`, `/portfolio-accounting`,
   `/platform-architecture`, `/maintain-knowledge` (see AGENTS.md › Skills).
 - Matrix Pilot is a chat copilot for the whole app (D-88, owner 2026-12-06; docs/matrix-pilot.md): a panel docked on the
-  right, opened with the header button "Pilot" (administrators only for now), that stays open while the user moves
+  right, opened with the header button "Pilot" (administrators until the owner sets `Pilot__Access=ApprovedUsers`, AMIR-77), that stays open while the user moves
   through the app. It reads through tools (AMIR-73) and runs optimizations and backtests as unsaved drafts (AMIR-74); it prepares actions – save, create a
   portfolio, Arena comparison, trade proposal, simulated trades – that run only when the owner presses the card's button
   (AMIR-76: nothing saved, created or traded without that confirmation). Label answers as

@@ -1,5 +1,17 @@
 # Implementation status
 
+## 2026-12-06 (5): Matrix Pilot hardening (AMIR-77, D-88)
+
+* One answer per user at a time (`PilotRuns`); `GET /api/v1/pilot/progress` (steps) and `POST /api/v1/pilot/stop`; the
+  panel shows the steps and a Stop button. Stopped, failed or timed-out answers close every open tool call with a result.
+* Daily message and token limits per user in `PilotUsage` (migration `PilotUsage`), today's use in status and under the
+  input, `GET /api/v1/pilot/usage` for administrators with a cost estimate only from configured prices.
+* `PilotMaintenance` + `PilotMaintenanceWorker`: retention (180 days), expired actions, usage kept 400 days; at start-up
+  interrupted actions are marked failed with a note.
+* `Pilot__Access` (`Administrators` default, `ApprovedUsers`) through the policy `PilotUser`; `/auth/me` → `canUsePilot`.
+  Settings pass through compose (`PILOT_ACCESS`, `PILOT_DAILY_*`, `PILOT_RETENTION_DAYS`, `PILOT_*_PRICE_PER_MILLION`).
+* Tests: `PilotHardeningTests` (4), `app-shell.test.tsx` (usage line), `e2e/pilot.spec.ts`.
+
 ## 2026-12-06 (4): Matrix Pilot acts after the owner's confirmation (AMIR-76, D-88)
 
 * Five Act tools (`Application/Pilot/PilotActionTools.cs`) prepare – never perform – saving an optimization, creating a

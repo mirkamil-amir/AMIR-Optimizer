@@ -13,7 +13,7 @@ import type {
   FxInfo, FxRate, FxHistory, FxBoard,
   PortfolioActivity, PortfolioOverview, PortfolioTransaction, RecordTransactionRequest, MarketDataSummary, DataCheck, DataCheckRequest, DataDownload,
   PortfolioStrategy, StrategyBacktestRequest,
-  PilotConversation, PilotConversationSummary, PilotStatus,
+  PilotConversation, PilotConversationSummary, PilotProgress, PilotStatus,
 } from './types'
 
 const V1 = '/api/v1'
@@ -1185,7 +1185,24 @@ export function useSendPilotMessage() {
       qc.setQueryData(pilotKeys.conversation(c.id), c)
       void qc.invalidateQueries({ queryKey: pilotKeys.list })
     },
+    onSettled: () => { void qc.invalidateQueries({ queryKey: pilotKeys.status }) }, // today's use (AMIR-77)
   })
+}
+
+/** Pilot's answer in progress (AMIR-77), polled every second while a message is being answered; null when none runs. */
+export function usePilotProgress(active: boolean) {
+  return useQuery({
+    queryKey: ['pilot', 'progress'] as const,
+    queryFn: () => api.get<PilotProgress | undefined>(`${V1}/pilot/progress`).then((p) => p ?? null),
+    enabled: active,
+    refetchInterval: active ? 1000 : false,
+    gcTime: 0,
+  })
+}
+
+/** Stops Pilot's answer in progress; the pending send then returns with what was found so far. */
+export function useStopPilot() {
+  return useMutation({ mutationFn: () => api.post<void>(`${V1}/pilot/stop`, {}) })
 }
 
 /**

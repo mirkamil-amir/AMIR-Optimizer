@@ -17,11 +17,15 @@ public static class Policies
     /// <summary>Approved administrator.</summary>
     public const string Administrator = "Administrator";
 
+    /// <summary>Matrix Pilot (AMIR-77): approved, and an administrator unless `Pilot:Access` is ApprovedUsers.</summary>
+    public const string PilotUser = "PilotUser";
+
     public static void Configure(AuthorizationOptions o)
     {
         o.AddPolicy(Authenticated, p => p.RequireAuthenticatedUser());
         o.AddPolicy(ApprovedUser, p => p.RequireAuthenticatedUser().AddRequirements(new ApprovedAccountRequirement()));
         o.AddPolicy(Administrator, p => p.RequireAuthenticatedUser().AddRequirements(new ApprovedAccountRequirement()).RequireRole(Roles.Administrator));
+        o.AddPolicy(PilotUser, p => p.RequireAuthenticatedUser().AddRequirements(new ApprovedAccountRequirement(), new PilotAccessRequirement()));
         o.FallbackPolicy = o.GetPolicy(ApprovedUser);
     }
 }
@@ -72,4 +76,18 @@ public sealed class ActorAwareCurrentUser(HttpCurrentUser http, PortfolioOptimiz
     public bool IsAdministrator => http.UserId is not null && http.IsAdministrator;
     public string? IpAddress => http.IpAddress;
     public Guid RequireUserId() => UserId ?? throw new ForbiddenException("An authenticated user is required.");
+}
+
+/// <summary>Who may use Matrix Pilot (AMIR-77): administrators, or every approved user when `Pilot:Access` says so.</summary>
+public sealed class PilotAccessRequirement : IAuthorizationRequirement;
+
+public sealed class PilotAccessHandler(Microsoft.Extensions.Options.IOptionsMonitor<PortfolioOptimizer.Application.Pilot.PilotOptions> options)
+    : AuthorizationHandler<PilotAccessRequirement>
+{
+    protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, PilotAccessRequirement requirement)
+    {
+        if (context.User.IsInRole(Roles.Administrator) || options.CurrentValue.Access == PortfolioOptimizer.Application.Pilot.PilotAccess.ApprovedUsers)
+            context.Succeed(requirement);
+        return Task.CompletedTask;
+    }
 }

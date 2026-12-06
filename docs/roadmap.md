@@ -2,14 +2,14 @@
 
 Prioritized follow-up work after the 2026-10-15 pass. Order reflects dependencies and risk, not effort.
 
-## 0. Matrix Pilot – chat copilot (next, D-88)
+## 0. Matrix Pilot – chat copilot (D-88)
 
 * Done: old Pilot removed (AMIR-72); chat panel with read-only tools, OpenAI, administrators only (AMIR-73); analysis tools –
   check and run Math Optimizations, ML Optimizations, backtests and their comparison, as unsaved drafts (AMIR-74);
   actions with confirmation – save an optimization, create a portfolio, Arena comparisons, trade proposal, simulated trades
-  executed only after the owner confirms (AMIR-76).
-* Next: hardening – streaming or progress, cancel,
-  usage limits and costs, retention, access beyond administrators (AMIR-77).
+  executed only after the owner confirms (AMIR-76); hardening – progress and Stop, daily limits, usage report and cost
+  estimate, retention, an access setting for every approved user (AMIR-77).
+* Open: streamed text, opening Pilot to students (owner's decision: `Pilot__Access`), answer-quality measurement.
 
 ## 1. Licensed, point-in-time data (blocks any commercial use and any credible backtest claim)
 * Licensed end-of-day prices with redistribution rights; point-in-time index constituents incl. delisted securities
