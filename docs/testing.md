@@ -102,6 +102,9 @@ these files.
 
 * The old Pilot's suites (`MatrixPilotTests`, `MatrixPilotFallbackTests`, `PilotUnitTests`, `e2e/pilot.spec.ts`) were
   removed with it. `./scripts/e2e.sh` starts the stack without any language model or provider key.
+* Matrix Pilot chat (AMIR-73): `PilotChatTests` script the model through the singleton `MockChatModel`
+  (`Factory.Services`; `ApiFactory` sets `Pilot:Provider=Mock`); `./scripts/e2e.sh` runs the stack with `PILOT_PROVIDER=Mock`
+  (a test script that calls one tool, then answers with a fixed sentence) and no provider keys.
 * `./scripts/test.sh`: integration 193/194 – `MultiPortfolioTests.Performance_RemovesDepositsAndWithdrawals_ButCountsDividends`
   fails (0.0105 vs ±0.01) identically on unmodified main: a tolerance that depends on today's simulated prices, not
   this change.

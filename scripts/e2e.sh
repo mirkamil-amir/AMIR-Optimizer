@@ -23,8 +23,8 @@ export NEWS_STATISTICS_ENABLED=false NEWS_SEC_CONTACT= NEWS_SCHEDULE_ENABLED=fal
 export PROFILES_WIKIPEDIA_ENABLED=false PROFILES_YAHOO_ENABLED=false PROFILES_MOCK_ENABLED=true
 export FUNDAMENTALS_YAHOO_ENABLED=false FUNDAMENTALS_MOCK_ENABLED=true FUNDAMENTALS_SCHEDULED_ENABLED=false LABELS_SCHEDULED_ENABLED=false
 export ANALYST_YAHOO_ENABLED=false ANALYST_MOCK_ENABLED=true
-# No language model and no provider keys: the disposable stack never calls a real model.
-export AGENT_LLM_PROVIDER=None ANTHROPIC_API_KEY= LLM_API_KEY= OPENAI_API_KEY=
+# No provider keys: the disposable stack never calls a real model; Matrix Pilot runs its test script (not an AI).
+export AGENT_LLM_PROVIDER=None ANTHROPIC_API_KEY= LLM_API_KEY= OPENAI_API_KEY= PILOT_PROVIDER=Mock
 
 COMPOSE="${COMPOSE:-podman compose}"
 cleanup() {

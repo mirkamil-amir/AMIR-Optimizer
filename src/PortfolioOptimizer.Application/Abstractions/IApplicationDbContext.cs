@@ -34,6 +34,8 @@ public interface IApplicationDbContext
     DbSet<MlPredictionSet> MlPredictionSets { get; }
     DbSet<StrategyComparison> StrategyComparisons { get; }
     DbSet<WatchlistEntry> WatchlistEntries { get; }
+    DbSet<PilotConversation> PilotConversations { get; }
+    DbSet<PilotMessage> PilotMessages { get; }
     DbSet<CompanyProfile> CompanyProfiles { get; }
     DbSet<FundamentalFact> FundamentalFacts { get; }
     DbSet<FundamentalsFetchState> FundamentalsFetchStates { get; }

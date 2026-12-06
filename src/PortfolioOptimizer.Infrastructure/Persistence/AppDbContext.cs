@@ -44,6 +44,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<MlPredictionSet> MlPredictionSets => Set<MlPredictionSet>();
     public DbSet<StrategyComparison> StrategyComparisons => Set<StrategyComparison>();
     public DbSet<WatchlistEntry> WatchlistEntries => Set<WatchlistEntry>();
+    public DbSet<PilotConversation> PilotConversations => Set<PilotConversation>();
+    public DbSet<PilotMessage> PilotMessages => Set<PilotMessage>();
     public DbSet<CompanyProfile> CompanyProfiles => Set<CompanyProfile>();
     public DbSet<FundamentalFact> FundamentalFacts => Set<FundamentalFact>();
     public DbSet<StockClassification> StockClassifications => Set<StockClassification>();
@@ -155,6 +157,26 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
             // Catalogue assets referenced by a watchlist cannot be deleted silently.
             e.HasOne(x => x.Asset).WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Matrix Pilot chats (D-88): private to the owner, deleted with the account.
+        b.Entity<PilotConversation>(e =>
+        {
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Title).HasMaxLength(100);
+            e.HasIndex(x => new { x.OwnerId, x.UpdatedAtUtc });
+            e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Messages).WithOne().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<PilotMessage>(e =>
+        {
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Role).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ToolCallId).HasMaxLength(100);
+            e.Property(x => x.ToolName).HasMaxLength(64);
+            e.Property(x => x.Model).HasMaxLength(120);
+            // One entry per place; two answers written at once into one conversation conflict instead of interleaving.
+            e.HasIndex(x => new { x.ConversationId, x.Sequence }).IsUnique();
         });
 
 

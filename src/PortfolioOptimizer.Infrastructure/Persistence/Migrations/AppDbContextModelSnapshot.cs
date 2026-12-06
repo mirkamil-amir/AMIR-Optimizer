@@ -1923,6 +1923,86 @@ namespace PortfolioOptimizer.Infrastructure.Persistence.Migrations
                     b.ToTable("PaperTradeBatches");
                 });
 
+            modelBuilder.Entity("PortfolioOptimizer.Domain.PilotConversation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerId", "UpdatedAtUtc");
+
+                    b.ToTable("PilotConversations");
+                });
+
+            modelBuilder.Entity("PortfolioOptimizer.Domain.PilotMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Failed")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("InputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("OutputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ToolCallId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ToolCallsJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ToolName")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversationId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("PilotMessages");
+                });
+
             modelBuilder.Entity("PortfolioOptimizer.Domain.Portfolio", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3092,6 +3172,24 @@ namespace PortfolioOptimizer.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("PortfolioOptimizer.Domain.PilotConversation", b =>
+                {
+                    b.HasOne("PortfolioOptimizer.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PortfolioOptimizer.Domain.PilotMessage", b =>
+                {
+                    b.HasOne("PortfolioOptimizer.Domain.PilotConversation", null)
+                        .WithMany("Messages")
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("PortfolioOptimizer.Domain.Portfolio", b =>
                 {
                     b.HasOne("PortfolioOptimizer.Infrastructure.Identity.ApplicationUser", null)
@@ -3268,6 +3366,11 @@ namespace PortfolioOptimizer.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("PortfolioOptimizer.Domain.PaperTradeBatch", b =>
                 {
                     b.Navigation("Orders");
+                });
+
+            modelBuilder.Entity("PortfolioOptimizer.Domain.PilotConversation", b =>
+                {
+                    b.Navigation("Messages");
                 });
 
             modelBuilder.Entity("PortfolioOptimizer.Domain.Portfolio", b =>

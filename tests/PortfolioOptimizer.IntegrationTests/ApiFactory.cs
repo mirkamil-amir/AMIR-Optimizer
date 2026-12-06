@@ -66,6 +66,8 @@ public sealed class ApiFactory(string connectionString) : WebApplicationFactory<
         builder.UseSetting("MarketData:Analyst:Mock:Enabled", "true");
         // Shared language model off unless a test injects a scripted mock model.
         builder.UseSetting("Agent:Llm:Provider", "None");
+        // Matrix Pilot runs its scripted test model (MockChatModel, a singleton tests can script); never a real provider.
+        builder.UseSetting("Pilot:Provider", "Mock");
         builder.UseSetting("Seed:Assets", "true");
         builder.UseSetting("Seed:DemoPortfolio", "false");
         builder.UseSetting("Seed:SyncOnEmptyDatabase", "false");

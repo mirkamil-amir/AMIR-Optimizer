@@ -1,0 +1,294 @@
+using System.Text.Json;
+using PortfolioOptimizer.Application.Abstractions;
+using PortfolioOptimizer.Application.Analytics;
+using PortfolioOptimizer.Application.Common;
+using PortfolioOptimizer.Application.MachineLearning;
+using PortfolioOptimizer.Application.MarketData;
+using PortfolioOptimizer.Application.News;
+using PortfolioOptimizer.Application.Optimization;
+using PortfolioOptimizer.Application.Portfolios;
+using PortfolioOptimizer.Application.Watchlists;
+using PortfolioOptimizer.Domain;
+
+namespace PortfolioOptimizer.Application.Pilot;
+
+/// <summary>
+/// One tool of Matrix Pilot: its name for the model, a plain label for the chat ("Read your portfolios"), what it does,
+/// a JSON schema of its arguments, and whether it only reads. Tools call the platform's own services as the signed-in
+/// user – the same owner scoping and validation as the app – and never compute figures themselves.
+/// </summary>
+public sealed record PilotTool(string Name, string Label, string Description, JsonElement Parameters, bool ReadOnly,
+    Func<JsonElement, CancellationToken, Task<object>> Run)
+{
+    public ChatToolDefinition Definition => new(Name, Description, Parameters);
+}
+
+/// <summary>
+/// The tools of Matrix Pilot (D-88). Phase AMIR-73: read only – portfolios and their holdings, saved optimizations, the
+/// catalogue (stocks, ETFs, indexes, markets, benchmarks), prices, the watchlist and news. No tool takes a user id;
+/// another user's portfolio or optimization id answers "not found" like the API.
+/// </summary>
+public sealed class PilotToolbox(
+    PortfolioService portfolios,
+    PortfolioAnalyticsService analytics,
+    StockDiscoveryService stocks,
+    BenchmarkService benchmarks,
+    OptimizationService optimizations,
+    MlExperimentService experiments,
+    WatchlistService watchlist,
+    NewsService news,
+    TimeProvider clock)
+{
+    private static readonly string[] Ranges = ["1M", "3M", "6M", "1Y", "5Y"];
+
+    public IReadOnlyList<PilotTool> Tools => _tools ??= Build();
+    private IReadOnlyList<PilotTool>? _tools;
+
+    public PilotTool? Find(string name) => Tools.FirstOrDefault(t => t.Name == name);
+
+    private List<PilotTool> Build() =>
+    [
+        new("list_portfolios", "Read your portfolios",
+            "Lists the user's portfolios with id, name, base currency, status, value, cash, number of holdings and profit or loss. Call it first when the user refers to a portfolio by name.",
+            Schema(new { type = "object", properties = new { }, additionalProperties = false }), true, ListPortfoliosAsync),
+        new("get_portfolio", "Read a portfolio",
+            "One portfolio: its settings (benchmark, limits, universe size), valuation summary and every holding with quantity, weight, value, unrealized return and price date.",
+            Schema(new
+            {
+                type = "object", required = new[] { "portfolioId" }, additionalProperties = false,
+                properties = new { portfolioId = new { type = "string", description = "Portfolio id from list_portfolios." } },
+            }), true, GetPortfolioAsync),
+        new("search_instruments", "Search the catalogue",
+            "Searches the catalogue of stocks, ETFs and indexes by name or ticker and/or filters by market (country code such as US, DE), index code and sector. Returns at most 25 matches with latest stored price and price coverage.",
+            Schema(new
+            {
+                type = "object", additionalProperties = false,
+                properties = new
+                {
+                    query = new { type = "string", description = "Name or ticker text, e.g. 'Siemens' or 'SAP'." },
+                    country = new { type = "string", description = "Market code from list_markets, e.g. US, DE, JP." },
+                    index = new { type = "string", description = "Index code from list_markets, e.g. SP500, DAX40." },
+                    sector = new { type = "string", description = "Sector name, e.g. 'Information Technology'." },
+                    kind = new { type = "string", @enum = new[] { "stock", "etf", "index" }, description = "Only this kind of instrument." },
+                    limit = new { type = "integer", minimum = 1, maximum = 25 },
+                },
+            }), true, SearchAsync),
+        new("get_instrument", "Read an instrument and its prices",
+            "One stock, ETF or index by its exact symbol: metadata, latest stored price with date and kind, and the price change over a range with a few points of its history.",
+            Schema(new
+            {
+                type = "object", required = new[] { "symbol" }, additionalProperties = false,
+                properties = new
+                {
+                    symbol = new { type = "string", description = "Exact symbol incl. venue suffix, e.g. AAPL, SAP.DE, ^GDAXI." },
+                    range = new { type = "string", @enum = Ranges, description = "History range, default 1Y." },
+                },
+            }), true, GetInstrumentAsync),
+        new("list_markets", "Read the markets",
+            "The markets (country codes) of the catalogue with their indexes and number of instruments.",
+            Schema(new { type = "object", properties = new { }, additionalProperties = false }), true, async (_, c) => await stocks.GetMarketsAsync(c)),
+        new("list_benchmarks", "Read the benchmarks",
+            "Indexes and ETFs that can serve as a portfolio's benchmark, with what they track and whether prices are stored.",
+            Schema(new { type = "object", properties = new { }, additionalProperties = false }), true, ListBenchmarksAsync),
+        new("list_optimizations", "Read saved optimizations",
+            "The saved Math Optimizations (Solver) and ML Optimizations (Pattern) of one portfolio, newest first, with their headline figures.",
+            Schema(new
+            {
+                type = "object", required = new[] { "portfolioId" }, additionalProperties = false,
+                properties = new { portfolioId = new { type = "string", description = "Portfolio id from list_portfolios." } },
+            }), true, ListOptimizationsAsync),
+        new("get_optimization", "Read a Math Optimization",
+            "One saved Math Optimization by id: objective, period, settings, expected return, volatility and Sharpe ratio (in-sample estimates) and its allocation.",
+            Schema(new
+            {
+                type = "object", required = new[] { "optimizationId" }, additionalProperties = false,
+                properties = new { optimizationId = new { type = "string", description = "Id from list_optimizations (kind 'math')." } },
+            }), true, GetOptimizationAsync),
+        new("get_watchlist", "Read your watchlist",
+            "The user's watchlist: each instrument with its latest stored price and the change over one month.",
+            Schema(new { type = "object", properties = new { }, additionalProperties = false }), true, GetWatchlistAsync),
+        new("get_news", "Read the news",
+            "Recent financial news stored by Matrix: headline, publisher, date, the provider's short summary and link. Optionally for one symbol or matching a text. News is information, not a prediction.",
+            Schema(new
+            {
+                type = "object", additionalProperties = false,
+                properties = new
+                {
+                    symbol = new { type = "string", description = "Only news tagged with this symbol." },
+                    query = new { type = "string", description = "Text in the headline or summary." },
+                    days = new { type = "integer", minimum = 1, maximum = 90, description = "How many days back, default 14." },
+                    limit = new { type = "integer", minimum = 1, maximum = 20 },
+                },
+            }), true, GetNewsAsync),
+    ];
+
+    // ------------------------------------------------------------------ tools
+
+    private async Task<object> ListPortfoliosAsync(JsonElement _, CancellationToken ct)
+    {
+        var list = await portfolios.ListAsync(ct);
+        return list.Select(p => new
+        {
+            p.Id, p.Name, p.BaseCurrency, p.Status, p.TotalValue, p.MarketValue, cash = p.CashBalance, p.Holdings, p.NetContributions,
+            p.ProfitLoss, p.ValuationDate, p.StalePositions, p.UsesSimulatedData, p.LatestOptimizationAtUtc, p.LastTradeAtUtc,
+            p.ValuationProblems,
+        }).ToList();
+    }
+
+    private async Task<object> GetPortfolioAsync(JsonElement args, CancellationToken ct)
+    {
+        var id = RequireGuid(args, "portfolioId");
+        var p = await portfolios.GetAsync(id, ct);
+        var h = await analytics.GetHoldingsAsync(id, ct);
+        var s = p.Settings;
+        return new
+        {
+            p.Id, p.Name, p.BaseCurrency, p.Status, p.Description, p.InitialInvestment,
+            settings = new
+            {
+                benchmark = s.BenchmarkSymbol, universeSize = s.Universe.Count, universe = s.Universe.Take(60), s.Objective, s.LookbackDays,
+                s.RiskFreeRate, s.MinWeight, s.MaxWeight, s.MaxHoldings, s.CashReserve, s.MaxTurnover, s.SectorLimits, s.CountryLimits, s.CurrencyLimits,
+            },
+            valuation = h.Summary,
+            // Open positions only; closed ones (quantity 0, kept for their realized P&L) are counted.
+            closedPositions = h.Holdings.Count(x => x.Quantity == 0),
+            holdings = h.Holdings.Where(x => x.Quantity != 0).Select(x => new
+            {
+                x.Symbol, x.Name, x.Sector, x.Currency, x.Quantity, x.AverageCost, x.LatestPrice, x.PriceDate, x.PriceIsStale, x.MarketValue,
+                x.Weight, x.UnrealizedPnl, x.UnrealizedReturn, x.RealizedPnl, x.TargetWeight,
+            }),
+        };
+    }
+
+    private async Task<object> SearchAsync(JsonElement args, CancellationToken ct)
+    {
+        var kind = Str(args, "kind");
+        var limit = Math.Clamp(Int(args, "limit") ?? 15, 1, 25);
+        var sector = Str(args, "sector");
+        var query = new StockQuery(
+            Country: Str(args, "country")?.ToUpperInvariant(), Index: Str(args, "index"),
+            Sectors: sector is null ? null : [sector], Search: Str(args, "query"),
+            PageSize: kind is null ? limit : 200, IncludeIndexes: kind is null or "index");
+        var page = await stocks.SearchAsync(query, ct);
+        var items = page.Items.Where(i => kind switch
+        {
+            "stock" => i.AssetType == AssetType.Equity,
+            "etf" => i.AssetType == AssetType.Etf,
+            "index" => i.AssetType == AssetType.Index,
+            _ => true,
+        }).Take(limit);
+        return new
+        {
+            matches = page.TotalCount,
+            items = items.Select(i => new
+            {
+                i.Symbol, i.Name, kind = Kind(i.AssetType), i.Sector, i.Exchange, i.Country, i.Currency, i.Indices, i.Tracks, i.IsTracked,
+                price = i.Quote.Price, priceDate = i.Quote.PriceDate, priceKind = i.Quote.Kind.ToString(), stale = i.Quote.IsStale,
+                simulated = i.Quote.IsSimulated, storedDays = i.Observations, i.FirstDate, i.LastDate,
+            }),
+        };
+    }
+
+    private async Task<object> GetInstrumentAsync(JsonElement args, CancellationToken ct)
+    {
+        var symbol = RequireStr(args, "symbol");
+        var range = Str(args, "range")?.ToUpperInvariant() ?? "1Y";
+        if (!Ranges.Contains(range)) throw new ValidationException("range", $"range must be one of {string.Join(", ", Ranges)}.");
+        var detail = await stocks.GetAsync(symbol, ct);
+        var history = await stocks.GetHistoryAsync(symbol, range, ct);
+        var i = detail.Stock;
+        var step = Math.Max(1, history.Points.Count / 12);
+        return new
+        {
+            i.Symbol, i.Name, kind = Kind(i.AssetType), i.Sector, i.Industry, i.Exchange, i.Country, i.Currency, i.Indices, i.Tracks, i.Labels,
+            latest = new { i.Quote.Price, i.Quote.PriceDate, kind = i.Quote.Kind.ToString(), i.Quote.IsStale, i.Quote.IsSimulated, i.Quote.ChangePercent },
+            history = new
+            {
+                history.Range, history.Basis, history.BaseDate, history.BasePrice, history.EndDate, history.EndPrice, change = history.Change,
+                history.Limitation, history.IsSimulated, history.AvailableFrom,
+                points = history.Points.Where((_, n) => n % step == 0 || n == history.Points.Count - 1),
+            },
+        };
+    }
+
+    private async Task<object> ListBenchmarksAsync(JsonElement _, CancellationToken ct) =>
+        (await benchmarks.ListAsync(ct)).Select(b => new { b.Symbol, b.Name, kind = Kind(b.AssetType), b.Currency, b.Country, b.Tracks, b.IsDefault, b.HasPrices }).ToList();
+
+    private async Task<object> ListOptimizationsAsync(JsonElement args, CancellationToken ct)
+    {
+        var id = RequireGuid(args, "portfolioId");
+        await portfolios.GetAsync(id, ct); // owner check first: another user's id → not found
+        var math = await optimizations.ListAsync(id, 1, 20, ct);
+        var ml = await experiments.ListAsync(1, 20, ct, portfolioId: id);
+        return new
+        {
+            note = "Expected return, volatility and Sharpe ratio of a Math Optimization are in-sample estimates from past prices, not forecasts. ML test figures are out-of-sample.",
+            math = math.Items.Select(r => new
+            {
+                kind = "math", r.Id, r.CreatedAtUtc, r.Objective, r.Status, r.Message, r.AssetCount, r.ExpectedReturn, r.Volatility, r.SharpeRatio,
+                r.PeriodStart, r.PeriodEnd, r.Currency, r.UsesSimulatedData,
+            }),
+            ml = ml.Items.Select(e => new
+            {
+                kind = "ml", e.Id, e.Name, e.CreatedAtUtc, e.Status, e.ModelFamily, e.Target, e.HorizonDays, e.UniverseSize, e.TopK,
+                e.TestRankCorrelation, e.TestOutOfSampleR2, e.TestRocAuc, e.BacktestAnnualizedReturn, e.Currency, e.UsesSimulatedData,
+            }),
+        };
+    }
+
+    private async Task<object> GetOptimizationAsync(JsonElement args, CancellationToken ct)
+    {
+        var r = await optimizations.GetAsync(RequireGuid(args, "optimizationId"), ct);
+        return new
+        {
+            r.Id, r.PortfolioId, r.CreatedAtUtc, r.Objective, r.Status, r.Message, r.IsSaved, r.Currency, r.PeriodStart, r.PeriodEnd, r.Observations,
+            r.UsesSimulatedData, estimates = new { r.ExpectedReturn, r.Volatility, r.SharpeRatio, basis = "in-sample, annualized, from past prices" },
+            settings = new { benchmark = r.Settings.BenchmarkSymbol, r.Settings.CovarianceMethod, r.Settings.LookbackDays, r.Settings.RiskFreeRate, r.Settings.MaxWeight },
+            allocation = r.Allocation.Where(a => a.Weight > 0.0001).OrderByDescending(a => a.Weight)
+                .Select(a => new { a.Symbol, a.Name, a.Sector, a.Currency, a.Weight, a.ExpectedReturn, a.Volatility, a.RiskContribution }),
+            r.Diagnostics, r.CurrencyExposure,
+        };
+    }
+
+    private async Task<object> GetWatchlistAsync(JsonElement _, CancellationToken ct)
+    {
+        var w = await watchlist.GetAsync("1M", ct);
+        return w.Items.Select(x => new
+        {
+            x.Stock.Symbol, x.Stock.Name, kind = Kind(x.Stock.AssetType), x.Stock.Currency, price = x.Stock.Quote.Price,
+            priceDate = x.Stock.Quote.PriceDate, change1M = x.Period.Change, x.Period.Limitation,
+        }).ToList();
+    }
+
+    private async Task<object> GetNewsAsync(JsonElement args, CancellationToken ct)
+    {
+        var days = Math.Clamp(Int(args, "days") ?? 14, 1, 90);
+        var limit = Math.Clamp(Int(args, "limit") ?? 10, 1, 20);
+        var from = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).AddDays(-days);
+        var feed = await news.GetFeedAsync(new NewsQuery(Symbol: Str(args, "symbol"), Search: Str(args, "query"), From: from, PageSize: limit), ct);
+        return new
+        {
+            note = "Headlines and provider summaries as published; Matrix does not write or rewrite them.",
+            articles = feed.Items.Select(a => new { a.Headline, a.Publisher, a.PublishedAtUtc, a.Summary, a.Url, a.Category, a.Region, a.IsSimulated }),
+        };
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private static string Kind(AssetType t) => t switch { AssetType.Etf => "ETF", AssetType.Index => "index", _ => "stock" };
+
+    private static JsonElement Schema(object o) => JsonSerializer.SerializeToElement(o);
+
+    public static string? Str(JsonElement args, string name) =>
+        args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String &&
+        v.GetString() is { } s && !string.IsNullOrWhiteSpace(s) ? s.Trim() : null;
+
+    public static int? Int(JsonElement args, string name) =>
+        args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null;
+
+    public static string RequireStr(JsonElement args, string name) =>
+        Str(args, name) ?? throw new ValidationException(name, $"{name} is required.");
+
+    public static Guid RequireGuid(JsonElement args, string name) =>
+        Guid.TryParse(RequireStr(args, name), out var g) ? g : throw new ValidationException(name, $"{name} must be an id from an earlier tool result.");
+}

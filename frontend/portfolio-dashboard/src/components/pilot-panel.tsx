@@ -1,0 +1,287 @@
+import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { cn } from 'cn'
+import { Button } from '@/components/ui/button'
+import { Notice } from '@/components/common'
+import { WorkingPanel } from '@/components/matrix-loader'
+import { useAuth } from '@/lib/auth'
+import { errorMessage } from '@/lib/api'
+import { relativeTime } from '@/lib/format'
+import { pilotBlocks, prettyToolResult, type Inline } from '@/lib/pilot-text'
+import {
+  useDeletePilotConversation, usePilotConversation, usePilotConversations, usePilotStatus, useSendPilotMessage,
+} from '@/lib/queries'
+import type { PilotMessage } from '@/lib/types'
+
+/**
+ * Matrix Pilot, the chat copilot (D-88): a panel docked on the right that stays open while the user moves through the app.
+ * Administrators only for now (the API enforces it). Pilot reads the app's data through tools; every answer is AI-written.
+ */
+interface PilotState {
+  open: boolean
+  setOpen: (open: boolean) => void
+  conversationId: string | null
+  setConversationId: (id: string | null) => void
+}
+
+const PilotContext = createContext<PilotState | null>(null)
+const STORE = 'matrix.pilot'
+
+function stored(): { open: boolean; conversationId: string | null } {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(STORE) ?? '{}') as { open?: boolean; conversationId?: string | null }
+    return { open: !!v.open, conversationId: v.conversationId ?? null }
+  } catch {
+    return { open: false, conversationId: null }
+  }
+}
+
+export function PilotProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState(stored)
+  useEffect(() => { sessionStorage.setItem(STORE, JSON.stringify(state)) }, [state])
+  const value: PilotState = {
+    open: state.open,
+    conversationId: state.conversationId,
+    setOpen: (open) => setState((s) => ({ ...s, open })),
+    setConversationId: (conversationId) => setState((s) => ({ ...s, conversationId })),
+  }
+  return <PilotContext.Provider value={value}>{children}</PilotContext.Provider>
+}
+
+export function usePilot(): PilotState {
+  const ctx = useContext(PilotContext)
+  if (!ctx) throw new Error('usePilot outside PilotProvider')
+  return ctx
+}
+
+/** Header control: opens and closes the panel (administrators only). */
+export function PilotButton() {
+  const { isAdministrator } = useAuth()
+  const { open, setOpen } = usePilot()
+  if (!isAdministrator) return null
+  return (
+    <Button size="sm" variant={open ? 'default' : 'outline'} aria-expanded={open} aria-controls="pilot-panel"
+      title="Matrix Pilot: chat with an AI copilot that reads the app's data for you" onClick={() => setOpen(!open)}>
+      Pilot
+    </Button>
+  )
+}
+
+/** Leaves room for the open panel on wide screens, so the page stays usable next to it. */
+export function PilotContentShift({ className, children }: { className?: string; children: ReactNode }) {
+  const { isAdministrator } = useAuth()
+  const { open } = usePilot()
+  return <div className={cn(className, isAdministrator && open && 'xl:pr-[26rem]')}>{children}</div>
+}
+
+const EXAMPLES = [
+  'What is in my portfolios?',
+  'Find large European technology stocks with stored prices',
+  'How did Apple’s price develop over the last year?',
+  'What are the latest news about my watchlist?',
+]
+
+export function PilotPanel() {
+  const { isAdministrator } = useAuth()
+  const { open, setOpen, setConversationId } = usePilot()
+  const [showChats, setShowChats] = useState(false)
+  const status = usePilotStatus(isAdministrator && open)
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) setOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, setOpen])
+
+  if (!isAdministrator || !open) return null
+  const s = status.data
+  return (
+    <aside id="pilot-panel" aria-label="Matrix Pilot"
+      className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l bg-background shadow-xl sm:w-[26rem]">
+      <div className="flex items-start gap-2 border-b px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="heading-display text-lg">Matrix Pilot</h2>
+          <p className="text-xs text-muted-foreground">
+            {!s ? 'Checking the model…' : s.isTestScript ? 'Test script – not an AI' : s.available ? `AI copilot · ${s.model}` : 'Not configured'}
+            {' · reads only, never trades'}
+          </p>
+        </div>
+        <Button size="sm" variant="ghost" onClick={() => { setConversationId(null); setShowChats(false) }}>New chat</Button>
+        <Button size="sm" variant={showChats ? 'secondary' : 'ghost'} aria-pressed={showChats} onClick={() => setShowChats(!showChats)}>Chats</Button>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Close</Button>
+      </div>
+      {showChats
+        ? <ChatList onOpen={(id) => { setConversationId(id); setShowChats(false) }} />
+        : <Chat available={!!s?.available} reason={s?.reason ?? null} />}
+    </aside>
+  )
+}
+
+function ChatList({ onOpen }: { onOpen: (id: string) => void }) {
+  const { conversationId, setConversationId } = usePilot()
+  const list = usePilotConversations()
+  const remove = useDeletePilotConversation()
+  if (list.isLoading) return <p className="p-4 text-sm text-muted-foreground">Loading chats…</p>
+  if (!list.data?.length) return <p className="p-4 text-sm text-muted-foreground">No chats yet.</p>
+  return (
+    <ul className="flex-1 divide-y overflow-y-auto" aria-label="Your Pilot chats">
+      {list.data.map((c) => (
+        <li key={c.id} className={cn('flex items-center gap-2 px-4 py-2', c.id === conversationId && 'bg-muted/60')}>
+          <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onOpen(c.id)}>
+            <span className="block truncate text-sm font-medium">{c.title}</span>
+            <span className="text-xs text-muted-foreground">{relativeTime(c.updatedAtUtc)} · {c.messages} message{c.messages === 1 ? '' : 's'}</span>
+          </button>
+          <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" aria-label={`Delete chat ${c.title}`}
+            disabled={remove.isPending}
+            onClick={() => remove.mutate(c.id, { onSuccess: () => { if (c.id === conversationId) setConversationId(null) } })}>
+            Delete
+          </Button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Chat({ available, reason }: { available: boolean; reason: string | null }) {
+  const { conversationId, setConversationId } = usePilot()
+  const conversation = usePilotConversation(conversationId)
+  const send = useSendPilotMessage()
+  const [text, setText] = useState('')
+  const [pending, setPending] = useState<string | null>(null)
+  const end = useRef<HTMLDivElement>(null)
+  const messages = conversation.data?.messages ?? []
+
+  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [messages.length, pending])
+
+  const submit = (value: string) => {
+    const t = value.trim()
+    if (!t || send.isPending) return
+    setPending(t)
+    setText('')
+    send.mutate({ conversationId, text: t }, {
+      onSuccess: (c) => setConversationId(c.id),
+      onError: () => setText(t),
+      onSettled: () => setPending(null),
+    })
+  }
+  const onSubmit = (e: FormEvent) => { e.preventDefault(); submit(text) }
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(text) }
+  }
+
+  return (
+    <>
+      <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3" aria-live="polite">
+        {!available && reason && <Notice level="warning" title="Pilot is not available">{reason}</Notice>}
+        {!conversationId && !pending && (
+          <div className="space-y-3 text-sm">
+            <p>Ask about your portfolios, saved optimizations, stocks, ETFs, indexes, prices and news. Pilot looks the figures up in Matrix and
+              shows which tools it used.</p>
+            <p className="text-xs text-muted-foreground">Answers are written by an AI and can be wrong – check the figures in the app. Not investment advice.
+              Pilot cannot run optimizations, create portfolios or trade yet.</p>
+            <div className="flex flex-col items-start gap-1.5">
+              {EXAMPLES.map((q) => (
+                <Button key={q} size="sm" variant="outline" className="h-auto whitespace-normal py-1.5 text-left" disabled={!available || send.isPending}
+                  onClick={() => submit(q)}>{q}</Button>
+              ))}
+            </div>
+          </div>
+        )}
+        {conversationId && conversation.isLoading && <p className="text-sm text-muted-foreground">Loading the chat…</p>}
+        {conversation.isError && <Notice level="warning" title="This chat could not be loaded">{errorMessage(conversation.error)}</Notice>}
+        <Messages messages={messages} />
+        {pending && <UserBubble text={pending} />}
+        {send.isPending && <WorkingPanel title="Pilot is working" detail="Looking things up in Matrix – this can take up to a minute." />}
+        {send.isError && <Notice level="warning" title="The message was not sent">{errorMessage(send.error)}</Notice>}
+        <div ref={end} />
+      </div>
+      <form onSubmit={onSubmit} className="flex items-end gap-2 border-t p-3">
+        <label htmlFor="pilot-input" className="sr-only">Message to Pilot</label>
+        <textarea id="pilot-input" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKeyDown} rows={2} maxLength={4000}
+          placeholder={available ? 'Ask Pilot… (Enter sends, Shift+Enter for a new line)' : 'Pilot is not available'} disabled={!available}
+          className="min-h-[2.75rem] flex-1 resize-none rounded-md border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+        <Button type="submit" disabled={!available || send.isPending || !text.trim()}>Send</Button>
+      </form>
+    </>
+  )
+}
+
+function Messages({ messages }: { messages: PilotMessage[] }) {
+  const results = new Map(messages.filter((m) => m.role === 'tool').map((m) => [m.toolCallId, m]))
+  return (
+    <>
+      {messages.map((m) => {
+        if (m.role === 'user') return <UserBubble key={m.id} text={m.content ?? ''} />
+        if (m.role === 'tool') return null
+        if (m.failed) return <Notice key={m.id} level="warning" title="No answer">{m.content}</Notice>
+        return (
+          <div key={m.id} className="space-y-1.5">
+            {m.content && (
+              <div className="rounded-lg border bg-card px-3 py-2 text-sm">
+                <PilotText text={m.content} />
+                <p className="mt-1.5 text-[11px] text-muted-foreground">
+                  {m.model?.startsWith('Mock/') ? 'Test script – not an AI' : `AI-written${m.model ? ` · ${m.model.split('/').pop()}` : ''} – check the figures`}
+                </p>
+              </div>
+            )}
+            {m.toolCalls.length > 0 && (
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer select-none">
+                  Used: {[...new Set(m.toolCalls.map((c) => c.label))].join(', ')}
+                  {(() => {
+                    const failed = m.toolCalls.filter((c) => results.get(c.id)?.failed).length
+                    return failed > 0 ? ` – ${failed} failed` : ''
+                  })()}
+                </summary>
+                <div className="mt-1.5 space-y-2">
+                  {m.toolCalls.map((c) => {
+                    const r = results.get(c.id)
+                    return (
+                      <div key={c.id} className="rounded-md border bg-muted/40 p-2">
+                        <p className="font-medium text-foreground">{c.label}{r?.failed ? ' – failed' : ''}</p>
+                        {c.arguments && c.arguments !== '{}' && <p className="break-all font-mono">{c.arguments}</p>}
+                        {r && <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px]">{prettyToolResult(r.content)}</pre>}
+                      </div>
+                    )
+                  })}
+                </div>
+              </details>
+            )}
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+function UserBubble({ text }: { text: string }) {
+  return (
+    <div className="flex justify-end">
+      <p className="max-w-[85%] whitespace-pre-wrap rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground">{text}</p>
+    </div>
+  )
+}
+
+function Line({ parts }: { parts: Inline[] }) {
+  return <>{parts.map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>
+}
+
+/** Pilot's text as React elements (never HTML). */
+export function PilotText({ text }: { text: string }) {
+  return (
+    <div className="space-y-2">
+      {pilotBlocks(text).map((b, i) => {
+        if (b.kind === 'heading') return <p key={i} className="font-semibold"><Line parts={b.text} /></p>
+        if (b.kind === 'list') {
+          const List = b.ordered ? 'ol' : 'ul'
+          return (
+            <List key={i} className={cn('space-y-0.5 pl-5', b.ordered ? 'list-decimal' : 'list-disc')}>
+              {b.items.map((item, j) => <li key={j}><Line parts={item} /></li>)}
+            </List>
+          )
+        }
+        return <p key={i}>{b.lines.map((l, j) => <span key={j}>{j > 0 && <br />}<Line parts={l} /></span>)}</p>
+      })}
+    </div>
+  )
+}

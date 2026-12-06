@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Polly;
 using PortfolioOptimizer.Application.Abstractions;
@@ -79,7 +80,23 @@ public static class DependencyInjection
         services.AddSingleton<MockFxProvider>();
         services.AddSingleton<IFxRateProvider>(sp => sp.GetRequiredService<MockFxProvider>());
 
-        // Shared language model (optional; unused until the new Matrix Pilot, D-88).
+        // Matrix Pilot's chat model (D-88): OpenAI with tool calling; Mock = test script; anything else = unavailable.
+        services.Configure<PilotModelOptions>(configuration.GetSection(PilotModelOptions.Section));
+        services.AddSingleton<MockChatModel>();
+        services.AddHttpClient("pilot-openai", c => c.Timeout = Timeout.InfiniteTimeSpan); // per-request timeout in OpenAiChatModel
+        services.AddSingleton<IChatModel>(sp =>
+        {
+            var o = sp.GetRequiredService<IOptions<PilotModelOptions>>().Value;
+            return o.Provider switch
+            {
+                "OpenAI" => new OpenAiChatModel(sp.GetRequiredService<IHttpClientFactory>().CreateClient("pilot-openai"), o,
+                    sp.GetRequiredService<ILogger<OpenAiChatModel>>()),
+                "Mock" => sp.GetRequiredService<MockChatModel>(),
+                _ => new DisabledChatModel(),
+            };
+        });
+
+        // Shared language model (optional; not used by any feature right now, D-88).
         services.Configure<LanguageModelOptions>(configuration.GetSection(LanguageModelOptions.Section));
         services.AddSingleton<MockLanguageModel>();
         services.AddHttpClient(GeminiLanguageModel.HttpClientName, c =>

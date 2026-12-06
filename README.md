@@ -5,9 +5,9 @@ The logo is a 3 × 3 grid of dots – the front of a cube of 27 balls; while the
 tumbles like a puzzle cube being solved, then closes back into the grid. The name is set in Sora
 (`frontend/…/src/components/brand.tsx`, `src/lib/cube.ts`, `src/lib/thinking-mark.ts`, `public/favicon.svg`).
 
-An educational portfolio-research platform. **Matrix Pilot** is being rebuilt as a chat copilot that uses the app for
-you – choose stocks, run and backtest optimizations, create a portfolio – with nothing saved or traded without your
-confirmation (D-88; administrators first). Students browse ~2,250 stocks and index ETFs from thirty-six markets (S&P 500, DAX 40 and the
+An educational portfolio-research platform. **Matrix Pilot** is a chat copilot beside every page (administrators first):
+it looks up portfolios, optimizations, stocks, prices and news in Matrix for you and shows the tools it used; running
+optimizations and creating portfolios follow, with nothing saved or traded without your confirmation ([Matrix Pilot](docs/matrix-pilot.md), D-88). Students browse ~2,250 stocks and index ETFs from thirty-six markets (S&P 500, DAX 40 and the
 historical DAX 30, CAC 40, FTSE 100, Nikkei 225, SMI, IBEX 35, FTSE MIB, OMX Stockholm 30, OMX Copenhagen 25, S&P/TSX 60,
 S&P/ASX 50, Hang Seng, NIFTY 50, Straits Times, OBX, OMX Helsinki 25, BEL 20, PSI, ISEQ 20, ATX, WIG20, BUX, FTSE/Athex
 Large Cap, OMX Iceland 15, TA-35, KOSPI 200, SSE 50, FTSE Bursa Malaysia KLCI, SET50, Ibovespa, LQ45, S&P/BMV IPC, FTSE/JSE
@@ -31,13 +31,13 @@ an interpretation generated from its own numbers.
 | Backend | .NET 10, ASP.NET Core Web API, EF Core 10 + **PostgreSQL 17** (Npgsql), ASP.NET Core Identity (cookie sessions), Swagger UI |
 | Quant engine | Custom ADMM QP solver, Ledoit–Wolf covariance, efficient frontier, shared portfolio simulator |
 | ML engine | Ridge and logistic regression (in-house, closed form / IRLS), random forest and gradient boosting (ML.NET FastForest / FastTree) |
-| Language model | Shared layer for the new Matrix Pilot (D-88): OpenAI-compatible, Anthropic (official C# SDK) or Gemini (REST); off by default |
+| Matrix Pilot | Chat copilot: OpenAI chat completions with function tools over the owner-scoped services (`PilotToolbox`); shared model layer (Anthropic, Gemini, OpenAI-compatible) off by default |
 | Frontend | React 19 + TypeScript, Vite 8, Tailwind CSS v4, shadcn/ui on Base UI, TanStack Query, Recharts |
 | Market data | Yahoo Finance (default; quotes in batches of 20), Alpha Vantage (optional, free key), Mock (simulated, tests) |
 | Tests | xUnit: 195 unit + 40 ML + 89 integration (real PostgreSQL) · Vitest: 65 · Playwright: 21 on a disposable stack · opt-in live provider smoke tests |
 
 Documentation: [AGENTS.md](AGENTS.md) (start here when changing code) · [architecture](docs/architecture.md) ·
-[threat model](docs/threat-model.md) ·
+[Matrix Pilot](docs/matrix-pilot.md) · [threat model](docs/threat-model.md) ·
 [database](docs/database.md) · [market data](docs/market-data.md) · [quantitative strategies](docs/quantitative-strategies.md) ·
 [machine learning & strategy comparison](docs/machine-learning.md) · [security](docs/security.md) ·
 [testing](docs/testing.md) · [deployment, backup & restore](docs/deployment.md) ·
@@ -201,7 +201,8 @@ in `appsettings*.json` or in git.
 | `Universes__Directory` | – | Folder with `indices.csv` / `<CODE>.csv` overriding the bundled constituent files |
 | `RateLimiting__QuotePermitPerMinute` | `60` | On-demand quote refreshes per user |
 | `Fx__Ecb__BaseUrl` / `…TimeoutSeconds` | `https://data-api.ecb.europa.eu/service/` / `30` | ECB reference-rate API (no key); simulated prices use simulated rates |
-| `Agent__Llm__Provider` | `None` | Shared language model (unused until the new Matrix Pilot, D-88): `None`, `Anthropic`, `Gemini`, `Mock` (tests) |
+| `Pilot__Provider` / `Pilot__Model` / `Pilot__ApiKey` | `OpenAI` / `gpt-5.4-mini` / – | Matrix Pilot's chat model (compose: `PILOT_PROVIDER`, `PILOT_MODEL`, `OPENAI_API_KEY` – **secret**); `Mock` = test script (e2e) |
+| `Agent__Llm__Provider` | `None` | Shared language model (no feature uses it right now): `None`, `Anthropic`, `Gemini`, `Mock` (tests) |
 | `Agent__Llm__Model` / `…ApiKey` / `…TimeoutSeconds` / `…MaxRetries` / `…Effort` | provider default / – / `60` / `2` / `low` | Model settings; the key (**secret**; compose reads `LLM_API_KEY`) stays on the server |
 
 ## API overview (`/api/v1`)
