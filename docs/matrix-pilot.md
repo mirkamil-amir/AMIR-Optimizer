@@ -6,7 +6,7 @@ app's own services and explains what it finds. It replaces the old autonomous Pi
 **Status (AMIR-74):** chat with read tools (AMIR-73) and analysis tools – check and run Math Optimizations, run ML
 Optimizations, backtest and compare them, always as unsaved drafts (AMIR-74); administrators only. Actions with
 confirmation – save an optimization, create a portfolio, trade proposals executed only after the owner confirms
-(AMIR-75) – and hardening (AMIR-76) follow.
+(AMIR-76) – and hardening (AMIR-77) follow.
 
 ## Using it
 
@@ -85,7 +85,7 @@ Other sites are never linked.
   comparisons report whether period, currency and costs match. An allocation lists the 40 largest positions and sums
   the rest, so a large universe stays within the result limit.
 * **Not here:** the Arena's stored comparisons (`StrategyComparisonService`) need saved optimizations and store a
-  record, so Pilot compares draft backtests instead; Arena runs from Pilot come with saving (AMIR-75).
+  record, so Pilot compares draft backtests instead; Arena runs from Pilot come with saving (AMIR-76).
 
 ## Rules in the instructions
 

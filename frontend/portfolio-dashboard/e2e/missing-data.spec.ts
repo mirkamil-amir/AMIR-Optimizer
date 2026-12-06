@@ -1,9 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_STATE } from './helpers'
+import { ADMIN_STATE, createPortfolio, openAsRecent } from './helpers'
 
 test.use({ storageState: ADMIN_STATE })
 
 test('missing prices and rates: the experiment asks, cancel starts nothing, download and continue starts it', async ({ page }) => {
+  // Its own portfolio (two workers share the database), opened until remembered, so it heads the sidebar's list (D-74).
+  const portfolioId = await createPortfolio(page, `Missing data ${Date.now()}`)
+  await openAsRecent(page, portfolioId)
   await page.goto('/stocks')
   const search = page.getByLabel('Search company name or ticker')
   for (const symbol of ['AAPL', 'MSFT', 'NVDA', 'JPM', 'SAP.DE']) {
@@ -11,7 +14,7 @@ test('missing prices and rates: the experiment asks, cancel starts nothing, down
     await page.getByRole('checkbox', { name: `Select ${symbol}` }).check()
   }
   // Client-side navigation keeps the in-memory selection.
-  // The most recently opened portfolio heads the sidebar's list (D-74); its Pattern tab.
+  // The most recently opened portfolio – this one – heads the sidebar's list (D-74); its Pattern tab.
   await page.getByRole('navigation', { name: 'Your portfolios' }).first().getByRole('link').first().click()
   await page.getByRole('navigation', { name: 'Portfolio sections' }).getByRole('link', { name: 'Pattern', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'ML Optimization', exact: true })).toBeVisible()
@@ -32,7 +35,7 @@ test('missing prices and rates: the experiment asks, cancel starts nothing, down
 
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toBeHidden()
-  await expect(page).toHaveURL(/\/portfolios\/[0-9a-f-]{36}\/ml-optimize\?step=mandate$/)  // nothing was started
+  await expect(page).toHaveURL(new RegExp(`/portfolios/${portfolioId}/ml-optimize\\?step=mandate$`))  // nothing was started
 
   await start.click()
   await expect(dialog).toBeVisible()

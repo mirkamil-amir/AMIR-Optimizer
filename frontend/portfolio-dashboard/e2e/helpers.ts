@@ -111,3 +111,29 @@ export async function saveResult(page: Page) {
   await page.getByRole('button', { name: /^Save (Math|ML) Optimization$/ }).click()
   await expect(page.getByText(/^This (Math|ML) Optimization is saved\.$/)).toBeVisible({ timeout: 30_000 })
 }
+
+/**
+ * Creates a portfolio of the signed-in user through the API and returns its id. Specs run on two workers against one
+ * database (shared administrator account): a spec that needs a portfolio makes its own instead of taking whichever one
+ * another spec left at the top of the sidebar.
+ */
+export async function createPortfolio(page: Page, name: string, baseCurrency = 'USD'): Promise<string> {
+  await page.request.get('/api/v1/auth/antiforgery')
+  const token = (await page.context().cookies()).find((c) => c.name === 'XSRF-TOKEN')?.value
+  expect(token, 'antiforgery cookie').toBeTruthy()
+  const response = await page.request.post('/api/v1/portfolios', {
+    headers: { 'X-XSRF-TOKEN': token! },
+    data: { name, baseCurrency, initialInvestment: 100_000 },
+  })
+  expect(response.status(), await response.text()).toBe(201)
+  return ((await response.json()) as { id: string }).id
+}
+
+/**
+ * Opens a portfolio and waits until this browser remembers it as the most recently opened one (the workspace stores it
+ * once the portfolio list has loaded), so it heads the sidebar's list from then on (D-74).
+ */
+export async function openAsRecent(page: Page, portfolioId: string) {
+  await page.goto(`/portfolios/${portfolioId}`)
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('po.selectedPortfolio')), { timeout: 15_000 }).toBe(portfolioId)
+}
