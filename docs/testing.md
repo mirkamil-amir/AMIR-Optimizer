@@ -61,6 +61,20 @@ E2E stack. This prevents the problem found in the 2026-10-14 audit, where e2e ru
 Test accounts use the reserved `.test` domain; see [database.md](database.md#test-data-isolation) for how they are
 hidden and purged.
 
+**Two workers (AMIR-75):** Playwright runs two spec files side by side (tests inside a file stay in order), all against
+the one e2e database and mostly with the shared administrator session. The tests took 4.1 min with one worker in CI and
+2.4 min with two in a local run. Rules for specs, so they never depend on each other:
+* Create what the spec needs: `createPortfolio` (in `e2e/helpers.ts`) makes a portfolio through the API; `openAsRecent` opens it and waits until the browser remembers it, so it heads the
+  sidebar's list in that browser.
+* Find records by their unique name, e-mail or id, never by position in a list other specs also fill (the administrator's
+  portfolios, users, runs, downloads).
+* Signing out removes only that browser's cookie, and themes are stored per browser, so neither affects the other worker.
+  Downloads share the catalogue: wait for your own stocks' prices, not for the first "downloaded" message.
+* ML training runs one job at a time on the server; a spec's ML wait may include the other worker's training (generous
+  timeouts), and one user may have two ML Optimizations training at once.
+
+`./scripts/e2e.sh --workers=1` runs them one at a time again, e.g. to rule out an interaction between specs.
+
 ## Continuous integration
 
 GitHub Actions workflows in `.github/workflows/` (added 2026-10-29). None uses the development database, and only

@@ -7,8 +7,8 @@ Prioritized follow-up work after the 2026-10-15 pass. Order reflects dependencie
 * Done: old Pilot removed (AMIR-72); chat panel with read-only tools, OpenAI, administrators only (AMIR-73); analysis tools –
   check and run Math Optimizations, ML Optimizations, backtests and their comparison, as unsaved drafts (AMIR-74).
 * Next, one pull request each: actions with confirmation – save an optimization, create a portfolio, Arena comparisons,
-  trade proposal, trades executed only after the owner confirms (AMIR-75); hardening – streaming or progress, cancel,
-  usage limits and costs, retention, access beyond administrators (AMIR-76).
+  trade proposal, trades executed only after the owner confirms (AMIR-76); hardening – streaming or progress, cancel,
+  usage limits and costs, retention, access beyond administrators (AMIR-77).
 
 ## 1. Licensed, point-in-time data (blocks any commercial use and any credible backtest claim)
 * Licensed end-of-day prices with redistribution rights; point-in-time index constituents incl. delisted securities

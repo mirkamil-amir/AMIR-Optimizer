@@ -67,7 +67,7 @@ public sealed class PilotChatTests(PilotChatTests.Shared shared) : IClassFixture
         var status = await (await _admin.GetAsync("/api/v1/pilot/status")).ReadAsync<PilotStatusDto>();
         Assert.True(status.Available);
         Assert.True(status.IsTestScript);
-        Assert.All(status.Tools, t => Assert.Contains(t.Kind, new[] { "Read", "Analyze" })); // nothing saves yet (AMIR-75)
+        Assert.All(status.Tools, t => Assert.Contains(t.Kind, new[] { "Read", "Analyze" })); // nothing saves yet (AMIR-76)
         Assert.Contains(status.Tools, t => t.Name == "run_optimization" && t.Kind == "Analyze");
         Assert.Contains(status.Tools, t => t.Name == "get_portfolio");
     }

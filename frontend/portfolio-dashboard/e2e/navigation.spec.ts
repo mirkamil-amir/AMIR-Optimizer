@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { ADMIN_STATE, admin, approve, register, requireAdminCredentials, signIn, signOut, strongPassword, uniqueEmail } from './helpers'
+import { ADMIN_STATE, admin, approve, createPortfolio, openAsRecent, register, requireAdminCredentials, signIn, signOut, strongPassword, uniqueEmail } from './helpers'
 
 // Application navigation: eight primary areas in the top bar, View sections and administration in the sidebar.
 const PRIMARY = ['Core', 'Wire', 'Radar', 'Atlas', 'Codex', 'Lexicon', 'Settings']
@@ -19,6 +19,9 @@ test.describe('as administrator', () => {
 
   test('primary areas, Core sections, admin settings, deep links and history', async ({ page }) => {
     const errors = collectErrors(page)
+    // Its own portfolio (two workers share the database), opened until remembered, so it heads the sidebar's list (D-74).
+    const portfolioId = await createPortfolio(page, `Navigation ${Date.now()}`)
+    await openAsRecent(page, portfolioId)
     await page.goto('/')
     await expect(primary(page).getByRole('link')).toHaveText(PRIMARY)
     await expect(primary(page).getByRole('link', { name: 'Core' })).toHaveAttribute('aria-current', 'page')
@@ -82,7 +85,7 @@ test.describe('as administrator', () => {
     const portfolios = page.getByRole('navigation', { name: 'Your portfolios' }).first()
     await portfolios.getByRole('link').first().click()
     await page.getByRole('navigation', { name: 'Portfolio sections' }).getByRole('link', { name: 'Pattern', exact: true }).click()
-    await expect(page).toHaveURL(/\/portfolios\/[0-9a-f-]{36}\/ml-optimize$/)
+    await expect(page).toHaveURL(new RegExp(`/portfolios/${portfolioId}/ml-optimize$`))
     await expect(portfolios.locator('[aria-current="page"]')).toHaveCount(1)
     for (const name of ['Lens', 'Forge']) await expect(optimizer(page).getByRole('link', { name, exact: true })).not.toHaveAttribute('aria-current')
     await optimizer(page).getByRole('link', { name: 'Lens', exact: true }).click()

@@ -159,7 +159,7 @@
 
 * **Administrators only; nothing saved (AMIR-74):** Pilot reads, and runs Math and ML Optimizations, backtests and
   comparisons of backtests – always as unsaved drafts (D-80: held 24 hours in memory, lost on restart). It cannot save,
-  change a portfolio's settings, create portfolios or trade yet (AMIR-75); the Arena's stored comparisons need saved
+  change a portfolio's settings, create portfolios or trade yet (AMIR-76); the Arena's stored comparisons need saved
   optimizations, so Pilot compares draft backtests side by side instead.
 * **Waiting inside the answer:** ML training (up to 75 s) and backtests (up to 40 s) are awaited within the answer's
   160 s; a longer job is reported as still running and read again later. ML runs count towards the two active ML
