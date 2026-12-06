@@ -11,7 +11,8 @@ import { appPaths, pilotBlocks, prettyToolResult, type Inline } from '@/lib/pilo
 import {
   useDeletePilotConversation, usePilotConversation, usePilotConversations, usePilotStatus, useSendPilotMessage,
 } from '@/lib/queries'
-import type { PilotMessage } from '@/lib/types'
+import type { PilotAction, PilotMessage } from '@/lib/types'
+import { PilotActionCard } from '@/components/pilot-action-card'
 
 /**
  * Matrix Pilot, the chat copilot (D-88): a panel docked on the right that stays open while the user moves through the app.
@@ -105,7 +106,7 @@ export function PilotPanel() {
           <h2 className="heading-display text-lg">Matrix Pilot</h2>
           <p className="text-xs text-muted-foreground">
             {!s ? 'Checking the model…' : s.isTestScript ? 'Test script – not an AI' : s.available ? `AI copilot · ${s.model}` : 'Not configured'}
-            {' · saves nothing, never trades'}
+            {' · changes nothing without your confirmation'}
           </p>
         </div>
         <Button size="sm" variant="ghost" onClick={() => { setConversationId(null); setShowChats(false) }}>New chat</Button>
@@ -181,7 +182,8 @@ function Chat({ available, reason }: { available: boolean; reason: string | null
               optimizations. Pilot looks the figures up in Matrix and
               shows which tools it used.</p>
             <p className="text-xs text-muted-foreground">Answers are written by an AI and can be wrong – check the figures in the app. Not investment advice.
-              What Pilot runs is an unsaved draft: open it from the answer to save it. Pilot cannot save, create portfolios or trade yet.</p>
+              What Pilot runs is an unsaved draft. Pilot can prepare saving it, a new portfolio, a comparison, a trade proposal or simulated
+              trades – each waits on a card until you confirm it; nothing happens before.</p>
             <div className="flex flex-col items-start gap-1.5">
               {EXAMPLES.map((q) => (
                 <Button key={q} size="sm" variant="outline" className="h-auto whitespace-normal py-1.5 text-left" disabled={!available || send.isPending}
@@ -192,7 +194,7 @@ function Chat({ available, reason }: { available: boolean; reason: string | null
         )}
         {conversationId && conversation.isLoading && <p className="text-sm text-muted-foreground">Loading the chat…</p>}
         {conversation.isError && <Notice level="warning" title="This chat could not be loaded">{errorMessage(conversation.error)}</Notice>}
-        <Messages messages={messages} />
+        <Messages messages={messages} actions={conversation.data?.actions ?? []} busy={send.isPending} />
         {pending && <UserBubble text={pending} />}
         {send.isPending && <WorkingPanel title="Pilot is working" detail="Looking things up in Matrix – this can take up to a minute." />}
         {send.isError && <Notice level="warning" title="The message was not sent">{errorMessage(send.error)}</Notice>}
@@ -209,7 +211,8 @@ function Chat({ available, reason }: { available: boolean; reason: string | null
   )
 }
 
-function Messages({ messages }: { messages: PilotMessage[] }) {
+function Messages({ messages, actions, busy }: { messages: PilotMessage[]; actions: PilotAction[]; busy: boolean }) {
+  const byCall = new Map(actions.map((a) => [a.toolCallId, a]))
   const results = new Map(messages.filter((m) => m.role === 'tool').map((m) => [m.toolCallId, m]))
   // Links only to results Pilot really got: a path the model wrote differently stays text.
   const known = appPaths(messages.filter((m) => m.role === 'tool' && !m.failed).map((m) => m.content))
@@ -218,6 +221,7 @@ function Messages({ messages }: { messages: PilotMessage[] }) {
       {messages.map((m) => {
         if (m.role === 'user') return <UserBubble key={m.id} text={m.content ?? ''} />
         if (m.role === 'tool') return null
+        if (m.role === 'event') return <p key={m.id} className="rounded-md border border-dashed px-3 py-1.5 text-xs text-muted-foreground">{m.content?.replace(/ Result: \{.*$/, '')}</p>
         if (m.failed) return <Notice key={m.id} level="warning" title="No answer">{m.content}</Notice>
         return (
           <div key={m.id} className="space-y-1.5">
@@ -252,6 +256,8 @@ function Messages({ messages }: { messages: PilotMessage[] }) {
                 </div>
               </details>
             )}
+            {m.toolCalls.map((c) => byCall.get(c.id)).filter((a) => a !== undefined)
+              .map((a) => <PilotActionCard key={a.id} action={a} busy={busy} />)}
           </div>
         )
       })}

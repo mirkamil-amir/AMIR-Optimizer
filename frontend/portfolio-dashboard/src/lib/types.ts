@@ -2054,14 +2054,30 @@ export interface OptimizationTrial {
 // ---------------------------------------------------------------- Matrix Pilot (chat copilot, D-88)
 
 /** kind: Read looks data up; Analyze computes an unsaved draft (AMIR-74) – nothing is stored. */
-export interface PilotToolInfo { name: string; label: string; description: string; kind: 'Read' | 'Analyze' }
+export interface PilotToolInfo { name: string; label: string; description: string; kind: 'Read' | 'Analyze' | 'Act' }
 /** Whether Pilot can answer, with which model, and its tools (administrators only for now). */
 export interface PilotStatus { available: boolean; provider: string; model: string; reason: string | null; isTestScript: boolean; tools: PilotToolInfo[] }
 export interface PilotConversationSummary { id: string; title: string; createdAtUtc: string; updatedAtUtc: string; messages: number }
 export interface PilotToolCall { id: string; name: string; label: string; arguments: string }
 /** One entry: the user's text, Pilot's text and the tools it called, or a tool result (JSON). `failed` on an assistant entry: written by Matrix because the model could not answer. */
 export interface PilotMessage {
-  id: string; sequence: number; role: 'user' | 'assistant' | 'tool'; content: string | null; toolCalls: PilotToolCall[]
+  id: string; sequence: number; role: 'user' | 'assistant' | 'tool' | 'event'; content: string | null; toolCalls: PilotToolCall[]
   toolCallId: string | null; toolName: string | null; failed: boolean; model: string | null; createdAtUtc: string
 }
-export interface PilotConversation { id: string; title: string; createdAtUtc: string; updatedAtUtc: string; messages: PilotMessage[] }
+export interface PilotConversation { id: string; title: string; createdAtUtc: string; updatedAtUtc: string; messages: PilotMessage[]; actions: PilotAction[] }
+export interface PilotActionFact { label: string; value: string }
+/** One order of a trade action, estimated at the proposal's prices; values in the portfolio currency. */
+export interface PilotOrder {
+  action: string; symbol: string; company: string | null; quantity: number; price: number | null; priceCurrency: string
+  priceDate: string | null; estimatedValue: number; estimatedCost: number; valueCurrency: string
+}
+/**
+ * A change Pilot prepared (AMIR-76): it runs only when the owner confirms it. Title, facts and orders are written by Matrix
+ * from stored data, not by the model.
+ */
+export interface PilotAction {
+  id: string; toolCallId: string; kind: string; title: string
+  details: { facts: PilotActionFact[]; orders: PilotOrder[]; note: string | null }
+  confirmLabel: string; status: 'Pending' | 'Running' | 'Done' | 'Declined' | 'Failed' | 'Expired'
+  resultText: string | null; openInApp: string | null; error: string | null; createdAtUtc: string; expiresAtUtc: string; decidedAtUtc: string | null
+}

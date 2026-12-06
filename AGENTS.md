@@ -125,10 +125,11 @@ updates its entry in [docs/quant/formula-reference.md](docs/quant/formula-refere
   (`IChatModel`: `OpenAiChatModel`, `MockChatModel` = test script) works only through `PilotToolbox` tools that call the
   owner-scoped application services as the signed-in user – no tool takes a user id, figures come from the services,
   never from the model. Limits per message (6 model calls, 12 tool calls, 160 s); a failure is recorded by Matrix in its
-  own words, never answered in the model's place; every step is stored (no hidden reasoning). Tools only read or run
-  unsaved drafts (AMIR-74: Math and ML Optimizations, backtests – D-80, nothing stored) until AMIR-76:
-  any later tool that saves, creates or trades must wait for the owner's confirmation in the chat, and a trade is executed
-  only after it. News headlines and provider summaries may be read (owner). The old autonomous Pilot (D-60 … D-68) is
+  own words, never answered in the model's place; every step is stored (no hidden reasoning). Tools read, run
+  unsaved drafts (AMIR-74: Math and ML Optimizations, backtests – D-80, nothing stored) or *prepare* an action (AMIR-76:
+  save, create a portfolio, Arena comparison, trade proposal, execute simulated trades) that runs only when the owner
+  confirms it with their own request (`POST …/pilot/actions/{id}/confirm`, `PilotActionRunner`, once, owner-scoped) – the
+  model has no tool for confirming and chat text never counts. News headlines and provider summaries may be read (owner). The old autonomous Pilot (D-60 … D-68) is
   gone. Keys stay server-side. Details: [matrix-pilot.md](docs/matrix-pilot.md), [threat-model.md](docs/threat-model.md).
 * Money `decimal`, math `double`; errors via `ValidationException`/`NotFoundException`/`ConflictException`/`ForbiddenException`.
 

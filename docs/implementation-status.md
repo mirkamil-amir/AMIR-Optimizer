@@ -1,5 +1,17 @@
 # Implementation status
 
+## 2026-12-06 (4): Matrix Pilot acts after the owner's confirmation (AMIR-76, D-88)
+
+* Five Act tools (`Application/Pilot/PilotActionTools.cs`) prepare – never perform – saving an optimization, creating a
+  portfolio, an Arena comparison, a trade proposal and executing simulated trades; `get_comparison` reads a comparison.
+  Each stores a `PilotAction` (table `PilotActions`, migration `PilotActions`) with a card written by Matrix.
+* The owner confirms or declines with `POST /api/v1/pilot/actions/{id}/confirm|decline` (`PilotChatService.DecideAsync`):
+  atomic claim, run once through `PilotActionRunner` with the app's services, Done/Failed, 24 h expiry; Matrix adds an
+  `event` note that reaches the model as a system turn. Trades need two confirmations (proposal, execution).
+* Frontend: `components/pilot-action-card.tsx` (facts, orders in a `SearchableTable`, Confirm/Decline, result link).
+* Tests: `PilotActionTests` (4), `PilotChatTests` updated, `pilot-action-card.test.tsx`, `e2e/pilot.spec.ts` (confirm creates a
+  portfolio).
+
 ## 2026-12-06 (3): Matrix Pilot runs optimizations, ML and backtests (AMIR-74, D-88)
 
 * Seven analysis tools (`Application/Pilot/PilotAnalysisTools.cs`): check and run a Math Optimization (from a portfolio's

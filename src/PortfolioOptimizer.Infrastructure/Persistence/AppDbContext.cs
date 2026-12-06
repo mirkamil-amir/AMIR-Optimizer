@@ -46,6 +46,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<WatchlistEntry> WatchlistEntries => Set<WatchlistEntry>();
     public DbSet<PilotConversation> PilotConversations => Set<PilotConversation>();
     public DbSet<PilotMessage> PilotMessages => Set<PilotMessage>();
+    public DbSet<PilotAction> PilotActions => Set<PilotAction>();
     public DbSet<CompanyProfile> CompanyProfiles => Set<CompanyProfile>();
     public DbSet<FundamentalFact> FundamentalFacts => Set<FundamentalFact>();
     public DbSet<StockClassification> StockClassifications => Set<StockClassification>();
@@ -177,6 +178,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Model).HasMaxLength(120);
             // One entry per place; two answers written at once into one conversation conflict instead of interleaving.
             e.HasIndex(x => new { x.ConversationId, x.Sequence }).IsUnique();
+        });
+        // Actions Pilot prepared (AMIR-76): run only after the owner confirms; deleted with the conversation and the account.
+        b.Entity<PilotAction>(e =>
+        {
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.ToolCallId).HasMaxLength(100);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.Error).HasMaxLength(1000);
+            e.HasIndex(x => new { x.ConversationId, x.CreatedAtUtc });
+            e.HasIndex(x => new { x.OwnerId, x.Status });
+            e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<PilotConversation>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
         });
 
 

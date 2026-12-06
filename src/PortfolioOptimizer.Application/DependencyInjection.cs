@@ -64,6 +64,7 @@ public static class DependencyInjection
         services.AddScoped<StrategyComparisonRunner>();
         services.AddScoped<WatchlistService>();
         services.AddScoped<Pilot.PilotToolbox>();
+        services.AddScoped<Pilot.PilotActionRunner>();
         services.AddScoped<Pilot.PilotChatService>();
         services.AddScoped<NewsService>();
         services.AddScoped<WireFeedService>();

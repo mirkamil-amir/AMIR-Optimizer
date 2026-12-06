@@ -2,19 +2,24 @@ using System.Text.Json;
 using PortfolioOptimizer.Application.Abstractions;
 using PortfolioOptimizer.Application.Analytics;
 using PortfolioOptimizer.Application.Backtesting;
+using PortfolioOptimizer.Application.Comparisons;
 using PortfolioOptimizer.Application.Common;
 using PortfolioOptimizer.Application.MachineLearning;
 using PortfolioOptimizer.Application.MarketData;
 using PortfolioOptimizer.Application.News;
 using PortfolioOptimizer.Application.Optimization;
 using PortfolioOptimizer.Application.Portfolios;
+using PortfolioOptimizer.Application.Trading;
 using PortfolioOptimizer.Application.Watchlists;
 using PortfolioOptimizer.Domain;
 
 namespace PortfolioOptimizer.Application.Pilot;
 
-/// <summary>Read: looks data up. Analyze: computes an unsaved draft (optimization, backtest) – nothing is stored until the owner saves it (D-80).</summary>
-public enum PilotToolKind { Read, Analyze }
+/// <summary>
+/// Read: looks data up. Analyze: computes an unsaved draft (optimization, backtest) – nothing is stored (D-80). Act: prepares a
+/// change (save, create, trade) that runs only after the owner confirms it in the chat (AMIR-76).
+/// </summary>
+public enum PilotToolKind { Read, Analyze, Act }
 
 /// <summary>
 /// One tool of Matrix Pilot: its name for the model, a plain label for the chat ("Read your portfolios"), what it does,
@@ -30,7 +35,9 @@ public sealed record PilotTool(string Name, string Label, string Description, Js
 /// <summary>
 /// The tools of Matrix Pilot (D-88). Read (AMIR-73): portfolios and their holdings, saved optimizations, the catalogue
 /// (stocks, ETFs, indexes, markets, benchmarks), prices, the watchlist and news. Analyze (AMIR-74, PilotAnalysisTools.cs):
-/// check and run Math Optimizations, run ML Optimizations, backtest and compare them – always as unsaved drafts. No tool
+/// check and run Math Optimizations, run ML Optimizations, backtest and compare them – always as unsaved drafts. Act (AMIR-76,
+/// PilotActionTools.cs): prepare saving, a new portfolio, an Arena comparison, a trade proposal or simulated trades – each runs
+/// only after the owner confirms it (PilotActionRunner). No tool
 /// takes a user id; another user's portfolio or optimization id answers "not found" like the API.
 /// </summary>
 public sealed partial class PilotToolbox(
@@ -43,13 +50,23 @@ public sealed partial class PilotToolbox(
     WatchlistService watchlist,
     NewsService news,
     BacktestService backtests,
+    StrategyComparisonService comparisons,
+    PortfolioStrategyService strategies,
+    TradingService trading,
+    IApplicationDbContext db,
+    ICurrentUser currentUser,
     TimeProvider clock)
 {
-    // The services, for the analysis tools in PilotAnalysisTools.cs (primary-constructor parameters are only in scope here).
+    // The services, for the tools in PilotAnalysisTools.cs and PilotActionTools.cs (primary-constructor parameters are only in scope here).
     private readonly PortfolioService _portfolios = portfolios;
     private readonly OptimizationService _optimizations = optimizations;
     private readonly MlExperimentService _experiments = experiments;
     private readonly BacktestService _backtests = backtests;
+    private readonly StrategyComparisonService _comparisons = comparisons;
+    private readonly PortfolioStrategyService _strategies = strategies;
+    private readonly TradingService _trading = trading;
+    private readonly IApplicationDbContext _db = db;
+    private readonly ICurrentUser _user = currentUser;
     private readonly TimeProvider _clock = clock;
 
     private static readonly string[] Ranges = ["1M", "3M", "6M", "1Y", "5Y"];
@@ -59,7 +76,7 @@ public sealed partial class PilotToolbox(
 
     public PilotTool? Find(string name) => Tools.FirstOrDefault(t => t.Name == name);
 
-    private List<PilotTool> Build() => [.. ReadTools(), .. AnalysisTools()];
+    private List<PilotTool> Build() => [.. ReadTools(), .. AnalysisTools(), .. ActionTools()];
 
     private List<PilotTool> ReadTools() =>
     [
