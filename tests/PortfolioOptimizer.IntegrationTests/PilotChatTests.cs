@@ -11,14 +11,14 @@ namespace PortfolioOptimizer.IntegrationTests;
 
 /// <summary>
 /// Matrix Pilot's chat (D-88, AMIR-73): administrators only, conversations private to their owner, the tool loop with its
-/// limits, read-only tools that use the owner-scoped services, and honest failures. The model is the scripted
+/// limits, tools that use the owner-scoped services (AMIR-74: analyses only as unsaved drafts), and honest failures. The model is the scripted
 /// <see cref="MockChatModel"/> (a test script, not an AI).
 /// </summary>
 public sealed class PilotChatTests(PilotChatTests.Shared shared) : IClassFixture<PilotChatTests.Shared>, IAsyncLifetime
 {
     public sealed class Shared : SharedApi
     {
-        protected override Task SeedAsync(HttpClient admin) => SyncAsync(admin, 2, "AAPL", "MSFT");
+        protected override Task SeedAsync(HttpClient admin) => SyncAsync(admin, 3, "AAPL", "MSFT", "SPY");
     }
 
     private readonly ApiFactory _factory = shared.Factory;
@@ -67,7 +67,8 @@ public sealed class PilotChatTests(PilotChatTests.Shared shared) : IClassFixture
         var status = await (await _admin.GetAsync("/api/v1/pilot/status")).ReadAsync<PilotStatusDto>();
         Assert.True(status.Available);
         Assert.True(status.IsTestScript);
-        Assert.All(status.Tools, t => Assert.True(t.ReadOnly)); // this phase only reads
+        Assert.All(status.Tools, t => Assert.Contains(t.Kind, new[] { "Read", "Analyze" })); // nothing saves yet (AMIR-75)
+        Assert.Contains(status.Tools, t => t.Name == "run_optimization" && t.Kind == "Analyze");
         Assert.Contains(status.Tools, t => t.Name == "get_portfolio");
     }
 
@@ -207,6 +208,92 @@ public sealed class PilotChatTests(PilotChatTests.Shared shared) : IClassFixture
         using var instrument = JsonDocument.Parse(results[1].Content!);
         Assert.Equal("AAPL", instrument.RootElement.GetProperty("symbol").GetString());
         Assert.True(instrument.RootElement.GetProperty("history").GetProperty("points").GetArrayLength() > 1);
+    }
+
+    private static JsonElement Result(PilotMessageDto tool)
+    {
+        Assert.False(tool.Failed, tool.Content);
+        return JsonDocument.Parse(tool.Content!).RootElement;
+    }
+
+    [Fact]
+    public async Task AnalysisTools_RunBacktestAndCompare_AsUnsavedDrafts_StoringNothing()
+    {
+        var p = await CreatePortfolioAsync(_admin, "Pilot analysis");
+        _model.EnqueueToolCall("check_optimization", new { portfolioId = p.Id, objective = "MinimumVariance" });
+        _model.EnqueueToolCall("run_optimization", new { portfolioId = p.Id, objective = "MinimumVariance", maxWeight = 0.7 });
+        _model.EnqueueText("Ran it.");
+        var c = await (await Start(_admin, "Optimize Pilot analysis")).EnsureStatus(HttpStatusCode.Created).ReadAsync<PilotConversationDto>();
+        var tools = c.Messages.Where(m => m.Role == "tool").ToList();
+        Assert.Equal(["Check a Math Optimization setup", "Run a Math Optimization"], tools.Select(t => t.ToolName));
+        Assert.True(Result(tools[0]).GetProperty("canRun").GetBoolean(), tools[0].Content);
+        var run = Result(tools[1]);
+        Assert.Equal("Succeeded", run.GetProperty("status").GetString());
+        Assert.False(run.GetProperty("saved").GetBoolean());
+        Assert.Contains("in-sample", run.GetProperty("estimates").GetProperty("basis").GetString());
+        Assert.Equal(0.7, run.GetProperty("settings").GetProperty("maxWeight").GetDouble());
+        var runId = run.GetProperty("optimizationId").GetGuid();
+        Assert.Equal($"/portfolios/{p.Id}/optimize/{runId}", run.GetProperty("openInApp").GetString());
+
+        // Two backtests of the draft over the same period, then compared side by side.
+        var end = DateOnly.Parse(run.GetProperty("periodEnd").GetString()!);
+        var start = end.AddYears(-1).ToString("yyyy-MM-dd");
+        _model.EnqueueToolCall("backtest_optimization", new { optimizationId = runId, kind = "math", startDate = start, rebalance = "Monthly" });
+        _model.EnqueueToolCall("backtest_optimization", new { optimizationId = runId, kind = "math", startDate = start, rebalance = "None" });
+        _model.EnqueueText("Backtested.");
+        var next = await (await _admin.PostJsonAsync($"/api/v1/pilot/conversations/{c.Id}/messages", new SendPilotMessageRequest { Text = "Backtest it" }))
+            .EnsureStatus(HttpStatusCode.OK).ReadAsync<PilotConversationDto>();
+        var backtests = next.Messages.Where(m => m.Role == "tool").TakeLast(2).Select(Result).ToList();
+        Assert.All(backtests, b => Assert.Equal("Succeeded", b.GetProperty("status").GetString()));
+        Assert.All(backtests, b => Assert.False(b.GetProperty("saved").GetBoolean()));
+        Assert.Contains(backtests[0].GetProperty("series").EnumerateArray(), s => s.GetProperty("totalReturn").ValueKind == JsonValueKind.Number);
+
+        _model.EnqueueToolCall("compare_backtests", new { backtestIds = backtests.Select(b => b.GetProperty("backtestId").GetGuid()) });
+        _model.EnqueueText("Compared.");
+        var compared = await (await _admin.PostJsonAsync($"/api/v1/pilot/conversations/{c.Id}/messages", new SendPilotMessageRequest { Text = "Compare" }))
+            .ReadAsync<PilotConversationDto>();
+        var comparison = Result(compared.Messages.Last(m => m.Role == "tool"));
+        Assert.True(comparison.GetProperty("samePeriod").GetBoolean());
+        Assert.Equal(2, comparison.GetProperty("backtests").GetArrayLength());
+
+        // Nothing was stored: no saved run, no saved backtest, the portfolio's settings unchanged.
+        Assert.Equal(0, (await (await _admin.GetAsync($"/api/v1/portfolios/{p.Id}/optimization-runs")).ReadAsync<PagedResult<OptimizationRunSummaryDto>>()).TotalCount);
+        // The list shows the drafts' backtests first, marked unsaved (D-80).
+        var listed = await (await _admin.GetAsync($"/api/v1/backtests?portfolioId={p.Id}")).ReadAsync<PagedResult<BacktestSummaryDto>>();
+        Assert.Equal(2, listed.Items.Count);
+        Assert.All(listed.Items, b => Assert.False(b.IsSaved));
+        Assert.Equal(p.Settings.MaxWeight, (await (await _admin.GetAsync($"/api/v1/portfolios/{p.Id}")).ReadAsync<PortfolioDto>()).Settings.MaxWeight);
+    }
+
+    [Fact]
+    public async Task AnalysisTools_RefuseSavedRuns_BadSettings_AndOtherUsersPortfolios()
+    {
+        var p = await CreatePortfolioAsync(_admin, "Pilot refusals");
+        var saved = await (await _admin.PostJsonAsync($"/api/v1/portfolios/{p.Id}/optimization-runs", new RunOptimizationRequest { Settings = p.Settings }))
+            .ReadAsync<OptimizationRunDto>();
+        Assert.True(saved.IsSaved);
+        var (user, _) = await _factory.CreateApprovedUserAsync(_admin);
+        using (user)
+        {
+            var foreign = await CreatePortfolioAsync(user, "Not yours");
+            _model.EnqueueToolCall("backtest_optimization", new { optimizationId = saved.Id, kind = "math" }); // saved → re-run as a draft first
+            _model.EnqueueToolCall("run_optimization", new { portfolioId = p.Id, objective = "Fastest" }); // no such objective
+            _model.EnqueueToolCall("run_optimization", new { portfolioId = p.Id, minWeight = 0.8, maxWeight = 0.5 }); // the request's own checks
+            _model.EnqueueToolCall("run_optimization", new { portfolioId = foreign.Id });
+            _model.EnqueueToolCall("run_ml_optimization", new { portfolioId = p.Id }); // two stocks: fewer than five
+            _model.EnqueueText("None of that worked.");
+            var c = await (await Start(_admin, "Try things")).ReadAsync<PilotConversationDto>();
+            var r = c.Messages.Where(m => m.Role == "tool").ToList();
+            Assert.Equal(5, r.Count);
+            Assert.All(r, x => Assert.True(x.Failed, x.Content));
+            Assert.Contains("fromOptimizationId", r[0].Content);
+            Assert.Contains("objective must be one of", r[1].Content);
+            Assert.Contains("MinWeight cannot exceed MaxWeight", r[2].Content);
+            Assert.Contains("not found", r[3].Content, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Not yours", r[3].Content);
+            Assert.Contains("5", r[4].Content);
+        }
+        Assert.Equal(1, (await (await _admin.GetAsync($"/api/v1/portfolios/{p.Id}/optimization-runs")).ReadAsync<PagedResult<OptimizationRunSummaryDto>>()).TotalCount);
     }
 
     [Fact]

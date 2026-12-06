@@ -1,4 +1,7 @@
 using System.Net;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using PortfolioOptimizer.Infrastructure.Llm;
 using PortfolioOptimizer.Application.Dtos;
 using PortfolioOptimizer.Domain;
 using PortfolioOptimizer.MachineLearning.Models;
@@ -389,5 +392,43 @@ public sealed class StrategyComparisonTests(StrategyComparisonTests.Shared share
         Assert.Equal(prices, (await (await _user.GetAsync("/api/v1/stocks/AAPL/prices")).ReadAsync<PagedResult<PriceBarDto>>()).TotalCount);
         // The other portfolio's optimizations are untouched.
         Assert.Equal(HttpStatusCode.OK, (await _user.GetAsync($"/api/v1/ml/experiments/{_experiment.Summary.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Pilot_RunsAnMlOptimization_AndBacktestsIt_AsUnsavedDrafts()
+    {
+        // Matrix Pilot (AMIR-74) through the scripted test model: the same ML service as Learn, out-of-sample metrics with
+        // baselines, a backtest of the draft – and nothing stored.
+        var model = _factory.Services.GetRequiredService<MockChatModel>();
+        model.Reset();
+        model.IsAvailable = true;
+        var p = await CreatePortfolioAsync(_admin, "Pilot ML", "USD");
+        model.EnqueueToolCall("run_ml_optimization", new { portfolioId = p.Id, historyYears = 6, topK = 4, maxWeight = 0.3 });
+        model.EnqueueText("Trained.");
+        var c = await (await _admin.PostJsonAsync("/api/v1/pilot/conversations", new SendPilotMessageRequest { Text = "Learn patterns" }))
+            .EnsureStatus(HttpStatusCode.Created).ReadAsync<PilotConversationDto>();
+        var tool = c.Messages.Single(m => m.Role == "tool");
+        Assert.False(tool.Failed, tool.Content);
+        var ml = JsonDocument.Parse(tool.Content!).RootElement;
+        Assert.Equal("Succeeded", ml.GetProperty("status").GetString());
+        Assert.False(ml.GetProperty("saved").GetBoolean());
+        Assert.Equal("out-of-sample test period, evaluated once", ml.GetProperty("test").GetProperty("basis").GetString());
+        Assert.True(ml.GetProperty("test").GetProperty("baselines").GetArrayLength() > 0);
+        Assert.InRange(ml.GetProperty("weights").GetArrayLength(), 1, 4);
+        var id = ml.GetProperty("experimentId").GetGuid();
+        Assert.Equal($"/portfolios/{p.Id}/ml-optimize/{id}", ml.GetProperty("openInApp").GetString());
+
+        model.EnqueueToolCall("backtest_optimization", new { optimizationId = id, kind = "ml" });
+        model.EnqueueText("Backtested.");
+        var next = await (await _admin.PostJsonAsync($"/api/v1/pilot/conversations/{c.Id}/messages", new SendPilotMessageRequest { Text = "Backtest it" }))
+            .ReadAsync<PilotConversationDto>();
+        var bt = next.Messages.Last(m => m.Role == "tool");
+        Assert.False(bt.Failed, bt.Content);
+        var backtest = JsonDocument.Parse(bt.Content!).RootElement;
+        Assert.Equal("Succeeded", backtest.GetProperty("status").GetString());
+        Assert.False(backtest.GetProperty("saved").GetBoolean());
+
+        Assert.Equal(0, (await (await _admin.GetAsync($"/api/v1/ml/experiments?portfolioId={p.Id}")).ReadAsync<PagedResult<MlExperimentSummaryDto>>()).TotalCount);
+        model.Reset();
     }
 }

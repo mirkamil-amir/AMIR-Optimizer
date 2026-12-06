@@ -157,8 +157,13 @@
 
 ## Matrix Pilot
 
-* **Read only, administrators only (AMIR-73):** Pilot cannot run optimizations, backtests or comparisons, save anything,
-  create portfolios or trade yet (AMIR-74, AMIR-75).
+* **Administrators only; nothing saved (AMIR-74):** Pilot reads, and runs Math and ML Optimizations, backtests and
+  comparisons of backtests – always as unsaved drafts (D-80: held 24 hours in memory, lost on restart). It cannot save,
+  change a portfolio's settings, create portfolios or trade yet (AMIR-75); the Arena's stored comparisons need saved
+  optimizations, so Pilot compares draft backtests side by side instead.
+* **Waiting inside the answer:** ML training (up to 75 s) and backtests (up to 40 s) are awaited within the answer's
+  160 s; a longer job is reported as still running and read again later. ML runs count towards the two active ML
+  Optimizations per user (409 beyond).
 * **AI-written answers:** the instructions require every number to come from a tool result, but this is not checked
   mechanically; the tool results are shown under each answer for checking. Answers can be wrong.
 * **One request per answer:** the answer arrives when it is complete (no streaming), up to 160 s; the web proxy allows

@@ -2053,7 +2053,8 @@ export interface OptimizationTrial {
 
 // ---------------------------------------------------------------- Matrix Pilot (chat copilot, D-88)
 
-export interface PilotToolInfo { name: string; label: string; description: string; readOnly: boolean }
+/** kind: Read looks data up; Analyze computes an unsaved draft (AMIR-74) – nothing is stored. */
+export interface PilotToolInfo { name: string; label: string; description: string; kind: 'Read' | 'Analyze' }
 /** Whether Pilot can answer, with which model, and its tools (administrators only for now). */
 export interface PilotStatus { available: boolean; provider: string; model: string; reason: string | null; isTestScript: boolean; tools: PilotToolInfo[] }
 export interface PilotConversationSummary { id: string; title: string; createdAtUtc: string; updatedAtUtc: string; messages: number }
