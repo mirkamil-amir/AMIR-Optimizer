@@ -8,18 +8,36 @@ using PortfolioOptimizer.Application.Pilot;
 namespace PortfolioOptimizer.Api.Controllers;
 
 /// <summary>
-/// Matrix Pilot, the chat copilot (D-88). Administrators only for now (owner, 2026-12-06). Conversations are private to
+/// Matrix Pilot, the chat copilot (D-88). Administrators, or every approved user when `Pilot:Access` is ApprovedUsers (AMIR-77;
+/// administrators until the owner opens it, 2026-12-06). Conversations are private to
 /// their owner; another user's conversation id answers 404. Pilot reads, runs unsaved drafts and prepares actions; an action
 /// runs only when the owner confirms it here (AMIR-76) – the model has no way to call these endpoints.
 /// </summary>
 [ApiController]
 [Route("api/v1/pilot")]
-[Authorize(Policy = Policies.Administrator)]
+[Authorize(Policy = Policies.PilotUser)]
 public sealed class PilotController(PilotChatService pilot) : ControllerBase
 {
     /// <summary>Whether Pilot can answer, the model, and the tools it may use.</summary>
     [HttpGet("status")]
-    public PilotStatusDto Status() => pilot.Status();
+    public Task<PilotStatusDto> Status(CancellationToken ct) => pilot.StatusAsync(ct);
+
+    /// <summary>The caller's answer in progress (204 when Pilot is not answering): the panel polls it while it waits.</summary>
+    [HttpGet("progress")]
+    [ProducesResponseType<PilotProgressDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public IActionResult Progress() => pilot.Progress() is { } p ? Ok(p) : NoContent();
+
+    /// <summary>Stops the caller's answer in progress; the answer request then returns with what was found (204; 404 when none runs).</summary>
+    [HttpPost("stop")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public IActionResult Stop() => pilot.Stop() ? NoContent() : NotFound();
+
+    /// <summary>All users' Pilot use per day, with a cost estimate when prices are configured (administrators).</summary>
+    [HttpGet("usage")]
+    [Authorize(Policy = Policies.Administrator)]
+    public Task<PilotUsageReportDto> Usage([FromQuery] int days, CancellationToken ct) => pilot.UsageReportAsync(days <= 0 ? 30 : days, ct);
 
     /// <summary>The caller's conversations, most recently used first.</summary>
     [HttpGet("conversations")]

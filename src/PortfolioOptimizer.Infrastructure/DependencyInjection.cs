@@ -82,6 +82,8 @@ public static class DependencyInjection
 
         // Matrix Pilot's chat model (D-88): OpenAI with tool calling; Mock = test script; anything else = unavailable.
         services.Configure<PilotModelOptions>(configuration.GetSection(PilotModelOptions.Section));
+        services.Configure<Application.Pilot.PilotOptions>(configuration.GetSection(Application.Pilot.PilotOptions.Section));
+        services.AddHostedService<PilotMaintenanceWorker>();
         services.AddSingleton<MockChatModel>();
         services.AddHttpClient("pilot-openai", c => c.Timeout = Timeout.InfiniteTimeSpan); // per-request timeout in OpenAiChatModel
         services.AddSingleton<IChatModel>(sp =>

@@ -11,6 +11,8 @@ interface AuthContextValue {
   isLoading: boolean
   isApproved: boolean
   isAdministrator: boolean
+  /** Shows Matrix Pilot (administrators, or everyone approved when it is opened – AMIR-77); cosmetic, the API decides. */
+  canUsePilot: boolean
   login: (email: string, password: string) => Promise<CurrentUser>
   logout: () => Promise<void>
   register: (body: { email: string; password: string; displayName: string }) => Promise<{ message: string }>
@@ -58,6 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading: me.isLoading,
       isApproved: user?.status === 'Approved' && !user.credentialResetPending,
       isAdministrator: user?.status === 'Approved' && !user.credentialResetPending && user.isAdministrator,
+      canUsePilot: user?.status === 'Approved' && !user.credentialResetPending && !!user.canUsePilot,
       login: (email, password) => loginMutation.mutateAsync({ email, password }),
       // A full page load after signing out discards everything held in memory (query cache, the stock selection, the
       // sign-in redirect target), so nothing of this session carries over to the next person using the browser. The

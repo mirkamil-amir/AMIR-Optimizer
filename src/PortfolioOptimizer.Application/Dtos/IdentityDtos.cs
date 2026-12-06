@@ -42,7 +42,9 @@ public sealed record CurrentUserDto(
     IReadOnlyList<string> Roles,
     bool IsAdministrator,
     DateTime CreatedAtUtc,
-    bool CredentialResetPending = false);
+    bool CredentialResetPending = false,
+    /// <summary>May open Matrix Pilot (AMIR-77): the same rule the server enforces (`Pilot:Access`).</summary>
+    bool CanUsePilot = false);
 
 public sealed record UserSummaryDto(
     Guid Id,
@@ -58,7 +60,9 @@ public sealed record UserSummaryDto(
     /// <summary>Automated-test account (reserved .test domain); removed by the purge-test-data command.</summary>
     bool IsTestAccount,
     // An administrator reset the password; the user has not chosen a new one yet.
-    bool CredentialResetPending = false);
+    bool CredentialResetPending = false,
+    /// <summary>May open Matrix Pilot (AMIR-77): the same rule the server enforces (`Pilot:Access`).</summary>
+    bool CanUsePilot = false);
 
 /// <summary>
 /// Result of an administrator's password reset: the one-time password, shown to the administrator once and never stored

@@ -13,6 +13,7 @@ test.describe('administrator', () => {
     await page.getByRole('button', { name: 'Pilot' }).click()
     const panel = page.getByRole('complementary', { name: 'Matrix Pilot' })
     await expect(panel.getByText(/Test script – not an AI/)).toBeVisible()
+    await expect(panel.getByText(/^Today \(UTC\): \d+ of 100 messages/)).toBeVisible() // daily limits, AMIR-77
 
     await panel.getByRole('button', { name: 'What is in my portfolios?' }).click()
     await expect(panel.getByText('What is in my portfolios?')).toBeVisible()

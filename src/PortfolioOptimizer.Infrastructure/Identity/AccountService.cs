@@ -18,6 +18,7 @@ public sealed class AccountService(
     IAuditLog audit,
     QuoteRefreshService quoteRefresh,
     Microsoft.Extensions.Options.IOptions<QuoteRefreshOptions> quoteOptions,
+    Microsoft.Extensions.Options.IOptionsMonitor<Application.Pilot.PilotOptions> pilotOptions,
     Microsoft.Extensions.Hosting.IHostEnvironment environment,
     TimeProvider clock,
     ILogger<AccountService> logger) : IAccountService
@@ -144,7 +145,9 @@ public sealed class AccountService(
     {
         var roles = (await users.GetRolesAsync(user)).OrderBy(r => r).ToList();
         return new CurrentUserDto(user.Id, user.Email ?? "", user.DisplayName, user.Status, roles,
-            roles.Contains(Roles.Administrator), user.CreatedAtUtc, user.CredentialResetPending);
+            roles.Contains(Roles.Administrator), user.CreatedAtUtc, user.CredentialResetPending,
+            CanUsePilot: user.Status == UserAccountStatus.Approved && !user.CredentialResetPending
+                && (roles.Contains(Roles.Administrator) || pilotOptions.CurrentValue.Access == Application.Pilot.PilotAccess.ApprovedUsers));
     }
 
     internal static ValidationException IdentityValidation(IdentityResult result, string field) =>

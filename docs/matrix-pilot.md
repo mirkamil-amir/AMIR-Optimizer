@@ -3,17 +3,20 @@
 Matrix Pilot is a chat with an AI copilot that uses Matrix for its user: it looks things up through tools that call the
 app's own services and explains what it finds. It replaces the old autonomous Pilot (removed 2026-12-06, AMIR-72).
 
-**Status (AMIR-76):** chat with read tools (AMIR-73), analysis tools – check and run Math Optimizations, run ML
+**Status (AMIR-77):** chat with read tools (AMIR-73), analysis tools – check and run Math Optimizations, run ML
 Optimizations, backtest and compare them, always as unsaved drafts (AMIR-74) – and actions with confirmation: save an
 optimization, create a portfolio, start an Arena comparison, create a trade proposal, execute simulated trades, each only
-after the owner confirms it on a card in the chat (AMIR-76); administrators only. Hardening (AMIR-77) follows.
+after the owner confirms it on a card in the chat (AMIR-76); hardened with progress and Stop, daily limits, a usage report,
+retention and an access setting (AMIR-77). Administrators only until the owner opens it (`Pilot:Access`).
 
 ## Using it
 
-The **Pilot** button in the header (administrators) opens a panel on the right. It stays open while you move through the
+The **Pilot** button in the header (administrators; every approved user when `Pilot:Access` is `ApprovedUsers`) opens a panel on the right. It stays open while you move through the
 app (on wide screens the page makes room for it; Escape or Close hides it). **New chat** starts over, **Chats** lists your
 earlier conversations (open or delete). Each answer can be unfolded under "Used: …" to see every tool Pilot called, with
 its arguments and the exact result it got. Answers are AI-written: check figures in the app; nothing is investment advice.
+While Pilot answers, the panel shows its steps ("Reading your message", then each tool) and a **Stop** button; under the
+input, today's use against the daily limits.
 
 ## How an answer is made
 
@@ -116,6 +119,27 @@ and rules the app uses and store a `PilotAction` (status Pending, 24 hours to de
 * **Trades take two confirmations:** the proposal first, its execution second. They are simulated paper trades at the
   latest stored prices – no real orders.
 
+## Hardening (AMIR-77)
+
+* **One answer at a time per user** (`PilotRuns`, in memory): a second message while Pilot answers → 409. The panel polls
+  `GET …/pilot/progress` every second for the steps so far.
+* **Stop:** `POST …/pilot/stop` cancels the answer; the waiting request returns with what was found and Matrix's note
+  "Stopped by you." Work already started in the background (an ML run, a backtest) may still finish as a draft.
+* **No open tool calls:** an answer stopped, failed or out of time gives every tool call it left open a result saying so,
+  because the model refuses a history in which a call has no result.
+* **Daily limits** per user and UTC day: `Pilot__DailyMessageLimit` (100) and `Pilot__DailyTokenLimit` (2,000,000 input +
+  output tokens), counted in `PilotUsage` apart from the chats (deleting a chat gives nothing back); 409 with a plain
+  message when used up. 0 = no limit.
+* **Costs:** status shows the caller's use today; administrators get every user's use per day from `GET …/pilot/usage?days=30`.
+  A cost estimate only when `Pilot__InputPricePerMillionTokens` and `Pilot__OutputPricePerMillionTokens` are set from the
+  provider's price list – Matrix never assumes a price; the provider's bill is what counts.
+* **Retention** (`PilotMaintenance`, run by `PilotMaintenanceWorker` shortly after start and every six hours): chats unused
+  for `Pilot__RetentionDays` (180; 0 = keep) are deleted with their entries and actions; pending actions past 24 hours are
+  marked expired; usage days older than 400 days are deleted. At start-up, actions a restart interrupted while running are
+  marked failed with a note in their chat and never run again by themselves.
+* **Access:** `Pilot__Access` = `Administrators` (default) or `ApprovedUsers`, enforced by the policy `PilotUser` on every
+  Pilot endpoint; `/auth/me` returns `canUsePilot` for the header button. The usage report stays administrators only.
+
 ## Rules in the instructions
 
 Every number must come from a tool result; date, currency and kind of every price; simulated, stale or missing data said
@@ -125,7 +149,7 @@ are only prepared and wait for the owner's confirmation (never claimed before Ma
 ML test metrics against their baselines; backtests compared only over the same period, currency and
 costs. The instructions are in `PilotChatService.SystemPrompt` and tested.
 
-## API (administrators only)
+## API (users who may use Pilot)
 
 | Method | Path | |
 |---|---|---|
@@ -137,8 +161,11 @@ costs. The instructions are in `PilotChatService.SystemPrompt` and tested.
 | DELETE | `/api/v1/pilot/conversations/{id}` | delete a chat |
 | POST | `/api/v1/pilot/actions/{id}/confirm` | the owner confirms a prepared action; runs it once, returns the chat (409 expired) |
 | POST | `/api/v1/pilot/actions/{id}/decline` | the owner declines it; nothing runs |
+| GET | `/api/v1/pilot/progress` | the caller's answer in progress: chat and steps (204 when none) |
+| POST | `/api/v1/pilot/stop` | stops it (204; 404 when none runs) |
+| GET | `/api/v1/pilot/usage?days=30` | every user's use per day, cost estimate if prices are set (administrators) |
 
-Sending and confirming are rate limited (`Expensive`); sending answers 409 without a configured model. Another user's chat or
+Sending and confirming are rate limited (`Expensive`); sending answers 409 without a configured model, while an answer runs, or when today's limit is used up. Another user's chat or
 action → 404.
 
 ## Configuration
@@ -149,6 +176,10 @@ action → 404.
 | `Pilot__Model` | `PILOT_MODEL` | `gpt-5.4-mini` |
 | `Pilot__ApiKey` | `OPENAI_API_KEY` | – (secret; without it Pilot says it is not configured) |
 | `Pilot__TimeoutSeconds`, `…MaxRetries` | – | 90, 2 (overload and rate limits only) |
+| `Pilot__Access` | `PILOT_ACCESS` | `Administrators` (or `ApprovedUsers`) |
+| `Pilot__DailyMessageLimit`, `…DailyTokenLimit` | `PILOT_DAILY_MESSAGE_LIMIT`, `PILOT_DAILY_TOKEN_LIMIT` | 100, 2,000,000 (0 = no limit) |
+| `Pilot__RetentionDays` | `PILOT_RETENTION_DAYS` | 180 (0 = keep forever) |
+| `Pilot__InputPricePerMillionTokens`, `…OutputPricePerMillionTokens`, `…PriceCurrency` | `PILOT_INPUT_PRICE_PER_MILLION`, `PILOT_OUTPUT_PRICE_PER_MILLION`, – | unset (no cost estimate), USD |
 
 `OpenAiChatModel` (Infrastructure/Llm) calls the chat-completions API with function tools; the key is sent only in the
 `Authorization` header and never logged. `MockChatModel` is the test script (integration tests and `./scripts/e2e.sh`).
@@ -158,8 +189,8 @@ action → 404.
 `PilotConversations`, `PilotMessages` (migration `PilotConversations`) and `PilotActions` (migration `PilotActions`: kind,
 title, Matrix's details, the payload run on confirmation, status, result or error, expiry): private to the owner, deleted with
 the account and the chat; one row per entry (user text, model text with its tool calls, tool result, Matrix's note on a
-decision). No retention limit yet (see
-[limitations](limitations.md#matrix-pilot)).
+decision). `PilotUsage` (migration `PilotUsage`): messages, model calls and tokens per user and UTC day, deleted with the
+account. Chats are kept for `Pilot__RetentionDays` after their last use (see Hardening).
 
 ## Tests
 
@@ -168,5 +199,7 @@ catalogue tools; analysis as unsaved drafts – check, run, two backtests compar
 bad settings, another user's portfolio, too few stocks for ML), `StrategyComparisonTests.Pilot_RunsAnMlOptimization_AndBacktestsIt_AsUnsavedDrafts`,
 `PilotActionTests` (prepare changes nothing; confirm runs once, also with two clicks at once; decline, expiry, another
 administrator 404, a student 403; trades need two confirmations and list every order; Arena comparison; refusals),
+`PilotHardeningTests` (one answer at a time, progress and Stop leaving no tool call open, daily limits that survive deleting
+a chat, usage report and cost estimate, access setting, retention and restart recovery),
 `OpenAiChatModelTests` (request and response shape, failures, key handling, instructions), `pilot-action-card.test.tsx`,
 `pilot-text.test.ts` (incl. links only to pages of the app), `app-shell.test.tsx` (panel), `e2e/pilot.spec.ts`.

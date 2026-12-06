@@ -39,6 +39,7 @@ builder.Services.AddScoped<HttpCurrentUser>();
 builder.Services.AddScoped<ICurrentUser>(sp => new ActorAwareCurrentUser(sp.GetRequiredService<HttpCurrentUser>(),
     sp.GetRequiredService<PortfolioOptimizer.Application.Common.BackgroundActor>()));
 builder.Services.AddScoped<IAuthorizationHandler, ApprovedAccountHandler>();
+builder.Services.AddSingleton<IAuthorizationHandler, PilotAccessHandler>();
 builder.Services.AddAuthorization(Policies.Configure);
 builder.Services.AddAntiforgery(o =>
 {

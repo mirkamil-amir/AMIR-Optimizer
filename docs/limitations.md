@@ -157,23 +157,25 @@
 
 ## Matrix Pilot
 
-* **Administrators only; changes only after confirmation (AMIR-74, AMIR-76):** Pilot reads, and runs Math and ML
+* **Administrators by default; changes only after confirmation (AMIR-74, AMIR-76, AMIR-77):** Pilot reads, and runs Math and ML
   Optimizations, backtests and comparisons of backtests as unsaved drafts (D-80: held 24 hours in memory, lost on restart).
   Saving, creating a portfolio, Arena comparisons, trade proposals and simulated trades are only prepared and run when the
   owner confirms the card; a prepared action expires after 24 hours, and a draft lost in a restart makes its save fail. Pilot
   cannot change a portfolio's settings, delete anything or record deposits. The card's orders are estimates at the
   proposal's prices; execution uses the latest stored prices at the moment of confirming. An action interrupted by an API
-  restart while running stays "Running" (not retried; simulated trades carry an idempotency key, so the app's own Execute
-  cannot book them twice).
+  restart while running is marked failed at the next start-up (not retried); check the app for what it changed.
 * **Waiting inside the answer:** ML training (up to 75 s) and backtests (up to 40 s) are awaited within the answer's
   160 s; a longer job is reported as still running and read again later. ML runs count towards the two active ML
   Optimizations per user (409 beyond).
 * **AI-written answers:** the instructions require every number to come from a tool result, but this is not checked
   mechanically; the tool results are shown under each answer for checking. Answers can be wrong.
-* **One request per answer:** the answer arrives when it is complete (no streaming), up to 160 s; the web proxy allows
-  180 s. No cancel button yet.
-* **No retention limit:** chats are kept until the user deletes them (or the account is deleted).
-* **Model:** OpenAI only (`gpt-5.4-mini` by default); costs and quality per answer are not measured yet; the model id is
+* **One request per answer:** the text arrives when it is complete (no streaming), up to 160 s; the web proxy allows 180 s.
+  The panel shows the steps meanwhile (polled once a second) and can stop the answer. One answer runs per user at a time;
+  progress and Stop live in the memory of one API instance (one instance only, see Platform).
+* **Limits and costs:** daily message and token limits per user (UTC day); costs are estimated only from prices an
+  administrator configures, not from the provider's bill.
+* **Retention:** chats unused for 180 days (`Pilot__RetentionDays`) are deleted automatically with their actions.
+* **Model:** OpenAI only (`gpt-5.4-mini` by default); answer quality is not measured; the model id is
   configuration, not checked at start-up (a wrong id fails the first answer with "not available for this key").
 * **Live check:** see [implementation-status.md](implementation-status.md) for whether a real OpenAI answer has been run.
 

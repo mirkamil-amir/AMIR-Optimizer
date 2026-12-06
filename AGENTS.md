@@ -121,7 +121,9 @@ updates its entry in [docs/quant/formula-reference.md](docs/quant/formula-refere
 * **Test data:** tests never run against real databases. e2e only via `scripts/e2e.sh` (guard endpoint
   `/api/v1/system/test-environment`); test accounts use the `.test` domain.
 * **Matrix Pilot (the only model use, D-88):** a chat copilot (`PilotChatService`, `PilotController`, header button
-  "Pilot" → `components/pilot-panel.tsx`), administrators only (`Policies.Administrator` on the server). The model
+  "Pilot" → `components/pilot-panel.tsx`), administrators by default (`Policies.PilotUser` on the server; `Pilot__Access=ApprovedUsers` opens it to every approved
+  user – the owner's decision, AMIR-77). One answer per user at a time, with Stop; daily limits; chats deleted after
+  `Pilot__RetentionDays`. The model
   (`IChatModel`: `OpenAiChatModel`, `MockChatModel` = test script) works only through `PilotToolbox` tools that call the
   owner-scoped application services as the signed-in user – no tool takes a user id, figures come from the services,
   never from the model. Limits per message (6 model calls, 12 tool calls, 160 s); a failure is recorded by Matrix in its

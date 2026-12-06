@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using PortfolioOptimizer.Application.Abstractions;
 using PortfolioOptimizer.Application.Common;
 using PortfolioOptimizer.Application.Fx;
@@ -22,9 +23,12 @@ public sealed class PilotChatService(
     IChatModel model,
     PilotToolbox toolbox,
     PilotActionRunner runner,
+    PilotRuns runs,
+    IOptionsMonitor<PilotOptions> pilotOptions,
     TimeProvider clock,
     ILogger<PilotChatService> logger)
 {
+    private PilotOptions Limits => pilotOptions.CurrentValue;
     /// <summary>Model calls per user message (each may ask for tools), tool calls per message, and the whole answer's time.</summary>
     public const int MaxRounds = 6;
     public const int MaxToolCalls = 12;
@@ -39,11 +43,62 @@ public sealed class PilotChatService(
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public PilotStatusDto Status() => new(
+    public async Task<PilotStatusDto> StatusAsync(CancellationToken ct) => new(
         model.IsAvailable, model.Provider, model.Model,
         model.IsAvailable ? null : "No language model is configured for Matrix Pilot (Pilot__Provider, OPENAI_API_KEY, PILOT_MODEL).",
         model.Provider == "Mock",
-        [.. toolbox.Tools.Select(t => new PilotToolInfoDto(t.Name, t.Label, t.Description, t.Kind.ToString()))]);
+        [.. toolbox.Tools.Select(t => new PilotToolInfoDto(t.Name, t.Label, t.Description, t.Kind.ToString()))],
+        await UsageTodayAsync(user.RequireUserId(), ct), Limits.Access.ToString(), Limits.RetentionDays);
+
+    private DateOnly Today => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+
+    private async Task<PilotUsageTodayDto> UsageTodayAsync(Guid owner, CancellationToken ct)
+    {
+        var today = Today;
+        var u = await db.PilotUsage.AsNoTracking().SingleOrDefaultAsync(x => x.OwnerId == owner && x.Date == today, ct);
+        return new PilotUsageTodayDto(today, u?.Messages ?? 0, Limits.DailyMessageLimit, (u?.InputTokens ?? 0) + (u?.OutputTokens ?? 0), Limits.DailyTokenLimit,
+            Limits.EstimateCost(u?.InputTokens ?? 0, u?.OutputTokens ?? 0), Limits.PriceCurrency);
+    }
+
+    /// <summary>Adds to the caller's use today (one answer runs per user at a time, so the row is not written concurrently).</summary>
+    private async Task CountAsync(Guid owner, int messages, int calls, long input, long output)
+    {
+        var today = Today;
+        var updated = await db.PilotUsage.Where(u => u.OwnerId == owner && u.Date == today).ExecuteUpdateAsync(s => s
+            .SetProperty(u => u.Messages, u => u.Messages + messages).SetProperty(u => u.ModelCalls, u => u.ModelCalls + calls)
+            .SetProperty(u => u.InputTokens, u => u.InputTokens + input).SetProperty(u => u.OutputTokens, u => u.OutputTokens + output), CancellationToken.None);
+        if (updated > 0) return;
+        var row = new PilotUsage { OwnerId = owner, Date = today, Messages = messages, ModelCalls = calls, InputTokens = input, OutputTokens = output };
+        db.PilotUsage.Add(row);
+        try { await db.SaveChangesAsync(CancellationToken.None); }
+        finally { db.Entry(row).State = EntityState.Detached; } // later counts update it in the database
+    }
+
+    /// <summary>The caller's answer in progress, or null.</summary>
+    public PilotProgressDto? Progress()
+    {
+        var run = runs.Current(user.RequireUserId());
+        return run is null ? null : new PilotProgressDto(run.ConversationId == Guid.Empty ? null : run.ConversationId, run.StartedAtUtc,
+            [.. run.Steps.Select(s => new PilotStepDto(s.Label, s.StartedAtUtc))], run.StopRequested);
+    }
+
+    /// <summary>Stops the caller's answer in progress; what was found so far stays in the chat. False when Pilot is not answering.</summary>
+    public bool Stop() => runs.RequestStop(user.RequireUserId());
+
+    /// <summary>All users' Pilot use per day over the last <paramref name="days"/> days (administrators).</summary>
+    public async Task<PilotUsageReportDto> UsageReportAsync(int days, CancellationToken ct)
+    {
+        days = Math.Clamp(days, 1, 400);
+        var from = Today.AddDays(1 - days);
+        var rows = await db.PilotUsage.AsNoTracking().Where(u => u.Date >= from)
+            .GroupBy(u => u.Date)
+            .Select(g => new { Date = g.Key, Users = g.Count(), Messages = g.Sum(u => u.Messages), Calls = g.Sum(u => u.ModelCalls), In = g.Sum(u => u.InputTokens), Out = g.Sum(u => u.OutputTokens) })
+            .OrderByDescending(x => x.Date).ToListAsync(ct);
+        var list = rows.Select(r => new PilotUsageDayDto(r.Date, r.Users, r.Messages, r.Calls, r.In, r.Out, Limits.EstimateCost(r.In, r.Out))).ToList();
+        var total = Limits.EstimateCost(rows.Sum(r => r.In), rows.Sum(r => r.Out));
+        return new PilotUsageReportDto(list, total, Limits.PriceCurrency,
+            total is null ? "No cost estimate: set Pilot__InputPricePerMillionTokens and Pilot__OutputPricePerMillionTokens from the provider's price list." : "Estimate from the configured prices; the provider's bill is what counts.");
+    }
 
     public async Task<IReadOnlyList<PilotConversationSummaryDto>> ListAsync(CancellationToken ct)
     {
@@ -178,6 +233,13 @@ public sealed class PilotChatService(
         if (text.Length == 0) throw new ValidationException("text", "Write a message.");
         if (!model.IsAvailable) throw new ConflictException("Matrix Pilot has no language model configured.");
         var now = clock.GetUtcNow().UtcDateTime;
+        var usage = await UsageTodayAsync(owner, ct);
+        if (usage.MessageLimit > 0 && usage.Messages >= usage.MessageLimit)
+            throw new ConflictException($"You have used today's {usage.MessageLimit} Pilot messages. The limit resets at midnight UTC.");
+        if (usage.TokenLimit > 0 && usage.Tokens >= usage.TokenLimit)
+            throw new ConflictException("You have used today's Pilot budget. The limit resets at midnight UTC.");
+        using var run = runs.TryStart(owner, now)
+                        ?? throw new ConflictException("Pilot is still answering your previous message. Wait for it, or stop it.");
 
         PilotConversation conversation;
         List<PilotMessage> history;
@@ -208,8 +270,10 @@ public sealed class PilotChatService(
         Add(new PilotMessage { Role = PilotMessageRole.User, Content = text });
         conversation.UpdatedAtUtc = now;
         await db.SaveChangesAsync(ct);
+        run.ConversationId = conversation.Id;
+        await CountAsync(owner, 1, 0, 0, 0);
 
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct, run.Stop.Token);
         budget.CancelAfter(AnswerBudget);
         toolbox.Deadline = clock.GetUtcNow() + AnswerBudget; // waits for background work end well before it
         toolbox.ConversationId = conversation.Id; // actions Pilot prepares belong to this chat
@@ -225,8 +289,10 @@ public sealed class PilotChatService(
                 if (!allowTools)
                     turns.Add(new ChatTurn(ChatRole.System, "The tool budget for this message is used up. Answer now with what the tool results show, and say what you could not check."));
 
+                run.Step(rounds == 0 ? "Reading your message" : "Reading the results", clock.GetUtcNow().UtcDateTime);
                 var response = await model.CompleteAsync(new ChatRequest("pilot.chat", turns, allowTools ? tools : [], 3000), budget.Token);
                 rounds++;
+                await CountAsync(owner, 0, 1, response.InputTokens, response.OutputTokens);
                 var calls = allowTools ? response.ToolCalls.Take(MaxToolCalls - toolCalls).ToList() : [];
                 if (calls.Count == 0 && string.IsNullOrWhiteSpace(response.Content))
                 {
@@ -244,20 +310,39 @@ public sealed class PilotChatService(
                 {
                     toolCalls++;
                     toolbox.CurrentToolCallId = call.Id;
+                    run.Step(toolbox.Find(call.Name)?.Label ?? call.Name, clock.GetUtcNow().UtcDateTime);
                     var (result, failed) = await RunToolAsync(call, budget.Token);
                     Add(new PilotMessage { Role = PilotMessageRole.Tool, ToolCallId = call.Id, ToolName = call.Name, Content = result, Failed = failed });
                 }
                 await db.SaveChangesAsync(ct);
             }
         }
+        catch (OperationCanceledException) when (run.StopRequested && !ct.IsCancellationRequested)
+        {
+            CloseOpenCalls("Stopped by the owner before it finished.");
+            Add(Failure("Stopped by you. What Pilot found so far is above; anything it started in the background (an ML run, a backtest) may still finish as a draft."));
+        }
         catch (LanguageModelException ex)
         {
             logger.LogWarning("Matrix Pilot answer failed: {Failure}", ex.Failure);
+            CloseOpenCalls("Not run: the answer failed.");
             Add(Failure($"Pilot could not answer: {ex.Message}"));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            CloseOpenCalls("Not finished: the answer ran out of time.");
             Add(Failure($"Pilot took longer than {AnswerBudget.TotalSeconds:0} seconds and stopped. Please ask again, perhaps in smaller steps."));
+        }
+
+        // A tool call must be followed by its result, or the model refuses the next request: calls left open by a stop or a
+        // failure get a result that says so.
+        void CloseOpenCalls(string why)
+        {
+            var last = history.LastOrDefault(m => m.Role == PilotMessageRole.Assistant && !m.Failed);
+            if (last is null) return;
+            var answered = history.SkipWhile(m => m != last).Where(m => m.Role == PilotMessageRole.Tool).Select(m => m.ToolCallId).ToHashSet();
+            foreach (var call in Calls(last).Where(c => !answered.Contains(c.Id)))
+                Add(new PilotMessage { Role = PilotMessageRole.Tool, ToolCallId = call.Id, ToolName = call.Name, Content = Error(why), Failed = true });
         }
 
         conversation.UpdatedAtUtc = clock.GetUtcNow().UtcDateTime;

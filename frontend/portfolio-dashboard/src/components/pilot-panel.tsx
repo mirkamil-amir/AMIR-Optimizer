@@ -6,17 +6,17 @@ import { Notice } from '@/components/common'
 import { WorkingPanel } from '@/components/matrix-loader'
 import { useAuth } from '@/lib/auth'
 import { errorMessage } from '@/lib/api'
-import { relativeTime } from '@/lib/format'
+import { money, relativeTime } from '@/lib/format'
 import { appPaths, pilotBlocks, prettyToolResult, type Inline } from '@/lib/pilot-text'
 import {
-  useDeletePilotConversation, usePilotConversation, usePilotConversations, usePilotStatus, useSendPilotMessage,
+  useDeletePilotConversation, usePilotConversation, usePilotConversations, usePilotProgress, usePilotStatus, useSendPilotMessage, useStopPilot,
 } from '@/lib/queries'
-import type { PilotAction, PilotMessage } from '@/lib/types'
+import type { PilotAction, PilotMessage, PilotUsageToday } from '@/lib/types'
 import { PilotActionCard } from '@/components/pilot-action-card'
 
 /**
  * Matrix Pilot, the chat copilot (D-88): a panel docked on the right that stays open while the user moves through the app.
- * Administrators only for now (the API enforces it). Pilot reads the app's data through tools; every answer is AI-written.
+ * Administrators, or every approved user once it is opened (`Pilot:Access`, AMIR-77; the API enforces it). Pilot reads the app's data through tools; every answer is AI-written.
  */
 interface PilotState {
   open: boolean
@@ -55,11 +55,11 @@ export function usePilot(): PilotState {
   return ctx
 }
 
-/** Header control: opens and closes the panel (administrators only). */
+/** Header control: opens and closes the panel (users who may use Pilot). */
 export function PilotButton() {
-  const { isAdministrator } = useAuth()
+  const { canUsePilot } = useAuth()
   const { open, setOpen } = usePilot()
-  if (!isAdministrator) return null
+  if (!canUsePilot) return null
   return (
     <Button size="sm" variant={open ? 'default' : 'outline'} aria-expanded={open} aria-controls="pilot-panel"
       title="Matrix Pilot: chat with an AI copilot that reads the app's data for you" onClick={() => setOpen(!open)}>
@@ -70,9 +70,9 @@ export function PilotButton() {
 
 /** Leaves room for the open panel on wide screens, so the page stays usable next to it. */
 export function PilotContentShift({ className, children }: { className?: string; children: ReactNode }) {
-  const { isAdministrator } = useAuth()
+  const { canUsePilot } = useAuth()
   const { open } = usePilot()
-  return <div className={cn(className, isAdministrator && open && 'xl:pr-[26rem]')}>{children}</div>
+  return <div className={cn(className, canUsePilot && open && 'xl:pr-[26rem]')}>{children}</div>
 }
 
 const EXAMPLES = [
@@ -84,10 +84,10 @@ const EXAMPLES = [
 ]
 
 export function PilotPanel() {
-  const { isAdministrator } = useAuth()
+  const { canUsePilot } = useAuth()
   const { open, setOpen, setConversationId } = usePilot()
   const [showChats, setShowChats] = useState(false)
-  const status = usePilotStatus(isAdministrator && open)
+  const status = usePilotStatus(canUsePilot && open)
 
   useEffect(() => {
     if (!open) return
@@ -96,7 +96,7 @@ export function PilotPanel() {
     return () => window.removeEventListener('keydown', onKey)
   }, [open, setOpen])
 
-  if (!isAdministrator || !open) return null
+  if (!canUsePilot || !open) return null
   const s = status.data
   return (
     <aside id="pilot-panel" aria-label="Matrix Pilot"
@@ -115,7 +115,7 @@ export function PilotPanel() {
       </div>
       {showChats
         ? <ChatList onOpen={(id) => { setConversationId(id); setShowChats(false) }} />
-        : <Chat available={!!s?.available} reason={s?.reason ?? null} />}
+        : <Chat available={!!s?.available} reason={s?.reason ?? null} usage={s?.usage ?? null} />}
     </aside>
   )
 }
@@ -145,7 +145,7 @@ function ChatList({ onOpen }: { onOpen: (id: string) => void }) {
   )
 }
 
-function Chat({ available, reason }: { available: boolean; reason: string | null }) {
+function Chat({ available, reason, usage }: { available: boolean; reason: string | null; usage: PilotUsageToday | null }) {
   const { conversationId, setConversationId } = usePilot()
   const conversation = usePilotConversation(conversationId)
   const send = useSendPilotMessage()
@@ -196,7 +196,7 @@ function Chat({ available, reason }: { available: boolean; reason: string | null
         {conversation.isError && <Notice level="warning" title="This chat could not be loaded">{errorMessage(conversation.error)}</Notice>}
         <Messages messages={messages} actions={conversation.data?.actions ?? []} busy={send.isPending} />
         {pending && <UserBubble text={pending} />}
-        {send.isPending && <WorkingPanel title="Pilot is working" detail="Looking things up in Matrix – this can take up to a minute." />}
+        {send.isPending && <Working />}
         {send.isError && <Notice level="warning" title="The message was not sent">{errorMessage(send.error)}</Notice>}
         <div ref={end} />
       </div>
@@ -207,8 +207,39 @@ function Chat({ available, reason }: { available: boolean; reason: string | null
           className="min-h-[2.75rem] flex-1 resize-none rounded-md border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
         <Button type="submit" disabled={!available || send.isPending || !text.trim()}>Send</Button>
       </form>
+      {usage && <UsageLine usage={usage} />}
     </>
   )
+}
+
+/** Pilot's steps while it answers (polled from the server) and a Stop button (AMIR-77). */
+function Working() {
+  const progress = usePilotProgress(true)
+  const stop = useStopPilot()
+  const steps = progress.data?.steps ?? []
+  const stopping = stop.isPending || stop.isSuccess || !!progress.data?.stopRequested
+  return (
+    <div className="space-y-2">
+      <WorkingPanel title={stopping ? 'Stopping…' : 'Pilot is working'}
+        detail={steps.length > 0 ? `Step ${steps.length}: ${steps[steps.length - 1].label}` : 'Looking things up in Matrix – this can take up to a minute.'} />
+      {steps.length > 1 && (
+        <ol className="list-decimal space-y-0.5 pl-8 text-xs text-muted-foreground" aria-label="Steps so far">
+          {steps.slice(0, -1).map((s, i) => <li key={`${i}-${s.label}`}>{s.label}</li>)}
+        </ol>
+      )}
+      <Button size="sm" variant="outline" disabled={stopping} onClick={() => stop.mutate()}>Stop</Button>
+    </div>
+  )
+}
+
+/** Today's use against the daily limits (UTC); a cost only when the administrator set the model's prices. */
+function UsageLine({ usage }: { usage: PilotUsageToday }) {
+  const parts = [
+    usage.messageLimit > 0 ? `${usage.messages} of ${usage.messageLimit} messages` : `${usage.messages} messages`,
+    usage.tokenLimit > 0 ? `${Math.min(100, Math.round((usage.tokens / usage.tokenLimit) * 100))} % of the daily budget` : null,
+    usage.estimatedCost != null ? `about ${money(usage.estimatedCost, usage.costCurrency, { decimals: 2 })}` : null,
+  ].filter(Boolean)
+  return <p className="px-3 pb-2 text-[11px] text-muted-foreground">Today (UTC): {parts.join(' · ')}</p>
 }
 
 function Messages({ messages, actions, busy }: { messages: PilotMessage[]; actions: PilotAction[]; busy: boolean }) {

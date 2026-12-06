@@ -775,6 +775,8 @@ export interface CurrentUser {
   createdAtUtc: string
   /** An administrator reset the password: the user must choose a new one before using the application. */
   credentialResetPending: boolean
+  /** May open Matrix Pilot (AMIR-77): decided by the server (`Pilot:Access`), which also enforces it. */
+  canUsePilot?: boolean
 }
 
 export interface UserSummary {
@@ -2056,7 +2058,14 @@ export interface OptimizationTrial {
 /** kind: Read looks data up; Analyze computes an unsaved draft (AMIR-74) – nothing is stored. */
 export interface PilotToolInfo { name: string; label: string; description: string; kind: 'Read' | 'Analyze' | 'Act' }
 /** Whether Pilot can answer, with which model, and its tools (administrators only for now). */
-export interface PilotStatus { available: boolean; provider: string; model: string; reason: string | null; isTestScript: boolean; tools: PilotToolInfo[] }
+export interface PilotStatus {
+  available: boolean; provider: string; model: string; reason: string | null; isTestScript: boolean; tools: PilotToolInfo[]
+  usage: PilotUsageToday; access: 'Administrators' | 'ApprovedUsers'; retentionDays: number
+}
+/** The caller's use today (UTC) against the daily limits (0 = no limit); a cost only when the administrator set the model's prices (AMIR-77). */
+export interface PilotUsageToday { date: string; messages: number; messageLimit: number; tokens: number; tokenLimit: number; estimatedCost: number | null; costCurrency: string }
+/** The caller's answer in progress: its chat and the steps so far (AMIR-77). */
+export interface PilotProgress { conversationId: string | null; startedAtUtc: string; steps: { label: string; startedAtUtc: string }[]; stopRequested: boolean }
 export interface PilotConversationSummary { id: string; title: string; createdAtUtc: string; updatedAtUtc: string; messages: number }
 export interface PilotToolCall { id: string; name: string; label: string; arguments: string }
 /** One entry: the user's text, Pilot's text and the tools it called, or a tool result (JSON). `failed` on an assistant entry: written by Matrix because the model could not answer. */
