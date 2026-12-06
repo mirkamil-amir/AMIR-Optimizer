@@ -24,6 +24,8 @@ public class UniverseAndSymbolTests
 
     /// <summary>Markets of the 2026-10-25 batch with a local index ETF the price provider covers.</summary>
     private static readonly string[] TwentyMarketEtfs = ["KR", "CN", "BR", "MX", "ZA", "NZ", "PL", "TH", "MY", "ID"];
+    /// <summary>Benchmark ETF lists added 2026-12-06: US broad, sector, thematic and world funds; DAX, EURO STOXX 50, MSCI World, FTSE 100, Nikkei 225 and TOPIX funds.</summary>
+    private static readonly string[] BenchmarkEtfMarkets = ["US", "DE", "FR", "GB", "JP"];
 
     /// <summary>No benchmark: the price provider has no history of the BUX or OMX Iceland 15 (checked 2026-10-25).</summary>
     private static readonly HashSet<string> MarketsWithoutBenchmark = ["HU", "IS"];
@@ -102,7 +104,7 @@ public class UniverseAndSymbolTests
         Assert.Equal("code,name,country,currency,benchmark,is_historical,members,source,source_url,revision,licence,verified_on,description", lines[0]);
         var codes = lines.Skip(1).Select(l => l.Split(',')[0]).ToList();
         Assert.Equal(["SP500", "DAX40", "DAX30", "CAC40", "FTSE100", "NIKKEI225", "SMI", "IBEX35", "FTSEMIB", "OMXS30", "OMXC25", "TSX60",
-            "ASX50", "HSI", "NIFTY50", "STI", .. TwentyMarketIndices, "BIST100", .. NewMarkets.Concat(TwentyMarketEtfs).Select(c => $"ETF{c}")], codes);
+            "ASX50", "HSI", "NIFTY50", "STI", .. TwentyMarketIndices, "BIST100", .. NewMarkets.Concat(TwentyMarketEtfs).Concat(BenchmarkEtfMarkets).Select(c => $"ETF{c}")], codes);
         // Constituent lists come from pinned Wikipedia revisions; the ETF lists are curated and say so.
         Assert.All(lines.Skip(1).Where(l => !l.StartsWith("ETF")), l => Assert.Contains("wikipedia.org/w/index.php?oldid=", l));
         Assert.All(lines.Skip(1).Where(l => l.StartsWith("ETF")), l => Assert.Contains("Curated list", l));
@@ -264,6 +266,11 @@ public class UniverseAndSymbolTests
         Assert.Equal("EUR", Markets.ListingCurrency("GSPARK.BD"));
         Assert.Equal("GBP", Markets.ListingCurrency("HMSO.IR"));
         Assert.Equal("HUF", Markets.ListingCurrency("OTP.BD"));
+        // London lines in their reporting currency (2026-12-06); other London stocks stay in pounds.
+        Assert.Equal("USD", Markets.ListingCurrency("CPG.L"));
+        Assert.Equal("USD", Markets.ListingCurrency("IHG.L"));
+        Assert.Equal("EUR", Markets.ListingCurrency("MTLN.L"));
+        Assert.Equal("GBP", Markets.ListingCurrency("CPI.L"));
     }
 
     [Fact]

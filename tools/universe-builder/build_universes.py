@@ -171,34 +171,92 @@ INDICES = {
 # Exchange-traded index funds of the newer markets: not on Wikipedia, so curated here. Every symbol, name, currency and
 # fund type was checked against the price provider's instrument data on VERIFIED_ETFS; re-check before changing the list.
 VERIFIED_ETFS = "2026-10-24"
+# What each fund tracks, as Atlas shows it: the index and a few words on what it holds (owner, 2026-12-06: "S&P 500
+# Communication Services sector" is enough). No commas – the text is also a CSV cell.
+SMI = "SMI – the 20 largest Swiss companies"
+IBEX = "IBEX 35 – the 35 most liquid Spanish companies"
+MIB = "FTSE MIB – 40 leading companies on Borsa Italiana"
+ASX200 = "S&P/ASX 200 – the 200 largest Australian companies"
+STI = "Straits Times Index – the 30 largest companies in Singapore"
+KOSPI200 = "KOSPI 200 – 200 large Korean companies"
+EURO_STOXX_50 = "EURO STOXX 50 – 50 large companies of the euro area"
+MSCI_WORLD = "MSCI World – large and mid-sized companies of 23 developed markets"
 ETFS = {
-    "CH": [("CSSMI", "iShares SMI ETF (CH)", "SMI"), ("CHSPI", "iShares Core SPI ETF (CH)", "Swiss Performance Index")],
-    "ES": [("LYXIB", "Amundi IBEX 35 UCITS ETF Dist", "IBEX 35"), ("BBVAI", "Acción IBEX 35 ETF", "IBEX 35")],
-    "IT": [("IMIB", "iShares FTSE MIB UCITS ETF EUR (Dist)", "FTSE MIB"), ("ETFMIB", "Amundi FTSE MIB UCITS ETF Dist", "FTSE MIB")],
-    "SE": [("XACT-OMXS30", "XACT OMXS30 ESG", "OMX Stockholm 30 (ESG screened)")],
-    "DK": [("SPIC25KL", "Sparindex INDEX OMX C25 KL", "OMX Copenhagen 25")],
-    "CA": [("XIU", "iShares S&P/TSX 60 Index ETF", "S&P/TSX 60"), ("XIC", "iShares Core S&P/TSX Capped Composite Index ETF", "S&P/TSX Capped Composite")],
-    "AU": [("STW", "SPDR S&P/ASX 200 Fund", "S&P/ASX 200"), ("IOZ", "iShares Core S&P/ASX 200 ETF", "S&P/ASX 200")],
-    "HK": [("2800", "Tracker Fund of Hong Kong", "Hang Seng Index"), ("2828", "Hang Seng China Enterprises Index ETF", "Hang Seng China Enterprises Index")],
-    "IN": [("NIFTYBEES", "Nippon India ETF Nifty 50 BeES", "NIFTY 50"), ("BANKBEES", "Nippon India ETF Nifty Bank BeES", "NIFTY Bank")],
-    "SG": [("ES3", "SPDR Straits Times Index ETF", "Straits Times Index"), ("G3B", "Nikko AM Singapore STI ETF", "Straits Times Index")],
+    "CH": [("CSSMI", "iShares SMI ETF (CH)", SMI),
+           ("CHSPI", "iShares Core SPI ETF (CH)", "Swiss Performance Index – almost all shares listed in Switzerland")],
+    "ES": [("LYXIB", "Amundi IBEX 35 UCITS ETF Dist", IBEX), ("BBVAI", "Acción IBEX 35 ETF", IBEX)],
+    "IT": [("IMIB", "iShares FTSE MIB UCITS ETF EUR (Dist)", MIB), ("ETFMIB", "Amundi FTSE MIB UCITS ETF Dist", MIB)],
+    "SE": [("XACT-OMXS30", "XACT OMXS30 ESG", "OMX Stockholm 30 – the 30 most traded Swedish companies (ESG screened)")],
+    "DK": [("SPIC25KL", "Sparindex INDEX OMX C25 KL", "OMX Copenhagen 25 – the 25 most traded Danish companies")],
+    "CA": [("XIU", "iShares S&P/TSX 60 Index ETF", "S&P/TSX 60 – 60 large Canadian companies"),
+           ("XIC", "iShares Core S&P/TSX Capped Composite Index ETF", "S&P/TSX Capped Composite – the broad Canadian market")],
+    "AU": [("STW", "SPDR S&P/ASX 200 Fund", ASX200), ("IOZ", "iShares Core S&P/ASX 200 ETF", ASX200)],
+    "HK": [("2800", "Tracker Fund of Hong Kong", "Hang Seng Index – the largest companies listed in Hong Kong"),
+           ("2828", "Hang Seng China Enterprises Index ETF", "Hang Seng China Enterprises – mainland Chinese companies listed in Hong Kong")],
+    "IN": [("NIFTYBEES", "Nippon India ETF Nifty 50 BeES", "NIFTY 50 – 50 large Indian companies"),
+           ("BANKBEES", "Nippon India ETF Nifty Bank BeES", "NIFTY Bank – the largest Indian banks")],
+    "SG": [("ES3", "SPDR Straits Times Index ETF", STI), ("G3B", "Nikko AM Singapore STI ETF", STI)],
     # Markets added 2026-10-25 (checked that day; the other new markets have no local index ETF with prices at the provider).
-    "KR": [("069500", "KODEX 200", "KOSPI 200"), ("102110", "TIGER 200", "KOSPI 200")],
-    "CN": [("510050", "China 50 ETF", "SSE 50"), ("510300", "Huatai-PineBridge CSI 300 ETF", "CSI 300")],
-    "BR": [("BOVA11", "iShares Ibovespa", "Ibovespa")],
-    "MX": [("NAFTRACISHRS", "iShares NAFTRAC", "S&P/BMV IPC")],
-    "ZA": [("STX40", "Satrix 40 ETF", "FTSE/JSE Top 40")],
-    "NZ": [("FNZ", "Smartshares NZ Top 50 ETF", "S&P/NZX 50 Portfolio"), ("TNZ", "Smartshares NZ Top 10 ETF", "S&P/NZX 10")],
-    "PL": [("ETFBW20TR", "Beta ETF WIG20TR", "WIG20TR (total return)")],
-    "TH": [("TDEX", "ThaiDEX SET50 ETF", "SET50")],
-    "MY": [("0820EA", "FTSE Bursa Malaysia KLCI ETF", "FTSE Bursa Malaysia KLCI")],
-    "ID": [("R-LQ45X", "Premier ETF LQ-45", "LQ45"), ("XIIT", "Premier ETF IDX30", "IDX30")],
+    "KR": [("069500", "KODEX 200", KOSPI200), ("102110", "TIGER 200", KOSPI200)],
+    "CN": [("510050", "China 50 ETF", "SSE 50 – the 50 largest shares on the Shanghai Stock Exchange"),
+           ("510300", "Huatai-PineBridge CSI 300 ETF", "CSI 300 – 300 large shares listed in Shanghai and Shenzhen")],
+    "BR": [("BOVA11", "iShares Ibovespa", "Ibovespa – the most traded Brazilian shares")],
+    "MX": [("NAFTRACISHRS", "iShares NAFTRAC", "S&P/BMV IPC – the largest and most liquid Mexican shares")],
+    "ZA": [("STX40", "Satrix 40 ETF", "FTSE/JSE Top 40 – the 40 largest South African companies")],
+    "NZ": [("FNZ", "Smartshares NZ Top 50 ETF", "S&P/NZX 50 Portfolio – the 50 largest New Zealand companies (weights capped)"),
+           ("TNZ", "Smartshares NZ Top 10 ETF", "S&P/NZX 10 – the 10 largest New Zealand companies")],
+    "PL": [("ETFBW20TR", "Beta ETF WIG20TR", "WIG20 total return – the 20 largest Polish companies (dividends included)")],
+    "TH": [("TDEX", "ThaiDEX SET50 ETF", "SET50 – the 50 largest Thai companies")],
+    "MY": [("0820EA", "FTSE Bursa Malaysia KLCI ETF", "FTSE Bursa Malaysia KLCI – the 30 largest Malaysian companies")],
+    "ID": [("R-LQ45X", "Premier ETF LQ-45", "LQ45 – 45 liquid large Indonesian companies"),
+           ("XIIT", "Premier ETF IDX30", "IDX30 – 30 liquid large Indonesian companies")],
+    # Added 2026-12-06 as benchmarks (owner): broad, sector, thematic and world funds. US funds carry their own venue
+    # (US_ETF_VENUES); IRBO was checked and is no longer listed.
+    "US": [("DIA", "SPDR Dow Jones Industrial Average ETF Trust", "Dow Jones Industrial Average – 30 large US companies"),
+           ("QQQ", "Invesco QQQ Trust", "NASDAQ-100 – the 100 largest non-financial companies on Nasdaq"),
+           ("IWM", "iShares Russell 2000 ETF", "Russell 2000 – 2000 small US companies"),
+           ("VTI", "Vanguard Total Stock Market ETF", "CRSP US Total Market – practically the whole US stock market"),
+           ("XLK", "Technology Select Sector SPDR ETF", "S&P 500 Information Technology sector"),
+           ("VGT", "Vanguard Information Technology ETF", "MSCI US IMI Information Technology – US technology companies of all sizes"),
+           ("SOXX", "iShares Semiconductor ETF", "NYSE Semiconductor – 30 large US-listed semiconductor companies"),
+           ("SMH", "VanEck Semiconductor ETF", "MVIS US Listed Semiconductor 25 – 25 large chip companies"),
+           ("BOTZ", "Global X Robotics & Artificial Intelligence ETF", "Robotics and artificial intelligence companies worldwide (thematic)"),
+           ("AIQ", "Global X Artificial Intelligence & Technology ETF", "Artificial intelligence and big-data companies worldwide (thematic)"),
+           ("ROBO", "ROBO Global Robotics and Automation Index ETF", "Robotics and automation companies worldwide (thematic)"),
+           ("XLF", "Financial Select Sector SPDR ETF", "S&P 500 Financials sector"),
+           ("XLV", "Health Care Select Sector SPDR ETF", "S&P 500 Health Care sector"),
+           ("XLE", "Energy Select Sector SPDR ETF", "S&P 500 Energy sector"),
+           ("XLY", "Consumer Discretionary Select Sector SPDR ETF", "S&P 500 Consumer Discretionary sector"),
+           ("XLP", "Consumer Staples Select Sector SPDR ETF", "S&P 500 Consumer Staples sector"),
+           ("XLI", "Industrial Select Sector SPDR ETF", "S&P 500 Industrials sector"),
+           ("XLU", "Utilities Select Sector SPDR ETF", "S&P 500 Utilities sector"),
+           ("XLB", "Materials Select Sector SPDR ETF", "S&P 500 Materials sector"),
+           ("XLRE", "Real Estate Select Sector SPDR ETF", "S&P 500 Real Estate sector"),
+           ("XLC", "Communication Services Select Sector SPDR ETF", "S&P 500 Communication Services sector"),
+           ("URTH", "iShares MSCI World ETF", MSCI_WORLD),
+           ("ACWI", "iShares MSCI ACWI ETF", "MSCI ACWI – large and mid-sized companies of developed and emerging markets"),
+           ("EFA", "iShares MSCI EAFE ETF", "MSCI EAFE – developed markets of Europe and Asia-Pacific (no US or Canada)"),
+           ("EEM", "iShares MSCI Emerging Markets ETF", "MSCI Emerging Markets – large and mid-sized companies of emerging markets"),
+           ("VT", "Vanguard Total World Stock ETF", "FTSE Global All Cap – shares of all sizes worldwide")],
+    "DE": [("EXS1", "iShares Core DAX UCITS ETF (DE)", "DAX – the 40 largest German companies"),
+           ("SXRT", "iShares Core EURO STOXX 50 UCITS ETF EUR (Acc)", EURO_STOXX_50),
+           ("EXW1", "iShares Core EURO STOXX 50 UCITS ETF (DE)", EURO_STOXX_50)],
+    "FR": [("CW8", "Amundi MSCI World Swap UCITS ETF EUR Acc", MSCI_WORLD)],
+    "GB": [("ISF", "iShares Core FTSE 100 UCITS ETF GBP (Dist)", "FTSE 100 – the 100 largest UK companies")],
+    "JP": [("1321", "NEXT FUNDS Nikkei 225 Exchange Traded Fund", "Nikkei 225 – 225 large Japanese companies"),
+           ("1306", "NEXT FUNDS TOPIX Exchange Traded Fund", "TOPIX – the broad Japanese market on the Tokyo Stock Exchange")],
 }
-VERIFIED_ETFS_BY_COUNTRY = {c: "2026-10-25" for c in ("KR", "CN", "BR", "MX", "ZA", "NZ", "PL", "TH", "MY", "ID")}
+# US funds have no common suffix, so each names its exchange (Nasdaq or NYSE Arca, as the price provider lists them).
+US_ETF_VENUES = {t: ("Nasdaq", "XNAS") for t in ("QQQ", "SOXX", "SMH", "BOTZ", "AIQ", "ACWI")}
+VERIFIED_ETFS_BY_COUNTRY = {c: "2026-10-25" for c in ("KR", "CN", "BR", "MX", "ZA", "NZ", "PL", "TH", "MY", "ID")} | {
+    c: "2026-12-06" for c in ("US", "DE", "FR", "GB", "JP")}
 ETF_COUNTRY_NAMES = {"CH": "Swiss", "ES": "Spanish", "IT": "Italian", "SE": "Swedish", "DK": "Danish", "CA": "Canadian",
                      "AU": "Australian", "HK": "Hong Kong", "IN": "Indian", "SG": "Singapore", "KR": "Korean", "CN": "Chinese",
                      "BR": "Brazilian", "MX": "Mexican", "ZA": "South African", "NZ": "New Zealand", "PL": "Polish", "TH": "Thai",
-                     "MY": "Malaysian", "ID": "Indonesian"}
+                     "MY": "Malaysian", "ID": "Indonesian", "US": "US", "DE": "German", "FR": "French", "GB": "UK", "JP": "Japanese"}
+ETF_DESCRIPTIONS = {"US": "US-listed exchange-traded funds used as benchmarks: broad market (Dow Jones, NASDAQ-100, Russell 2000, "
+                          "total market), S&P 500 sectors, thematic funds (AI, robotics, semiconductors) and world/regional "
+                          "indexes. Not index constituents."}
 
 MARKET = {
     "DE": dict(suffix=".DE", exchange="XETRA", mic="XETR", currency="EUR"),
@@ -630,7 +688,10 @@ def gics(label):
 # Listings whose trading currency differs from the venue's (checked against the price provider 2026-10-24): the Jardine
 # group companies trade in US dollars on the Singapore Exchange. Prices are only accepted in the instrument's currency.
 # Keep in sync with Markets.ForeignCurrencyListings (the simulated provider quotes them in the same currency).
-CURRENCY_OVERRIDES = {"D01.SI": "USD", "H78.SI": "USD", "J36.SI": "USD", "GSPARK.BD": "EUR", "HMSO.IR": "GBP"}
+CURRENCY_OVERRIDES = {"D01.SI": "USD", "H78.SI": "USD", "J36.SI": "USD", "GSPARK.BD": "EUR", "HMSO.IR": "GBP",
+                      # London lines quoted in their reporting currency (provider checked 2026-12-06): Compass since
+                      # 2026-04-01 (its own announcement), IHG (same USD price as in New York), Metlen (same EUR price as in Athens).
+                      "CPG.L": "USD", "IHG.L": "USD", "MTLN.L": "EUR"}
 
 # Members renamed or re-listed since the pinned revision (checked against the price provider 2026-10-25): prices exist only
 # under the current symbol. Source symbol -> (current ticker on the same venue, name shown).
@@ -1212,13 +1273,21 @@ def main():
                 writer = csv.DictWriter(f, fieldnames=FIELDS + ["type"], lineterminator="\n")
                 writer.writeheader()
                 for ticker, name, tracks in sorted(funds):
-                    writer.writerow({**market_row(country, ticker, name, "", f"Exchange-traded index fund ({tracks})"), "type": "Etf"})
+                    industry = f"Exchange-traded index fund ({tracks})"
+                    if country == "US":
+                        exchange, mic = US_ETF_VENUES.get(ticker, ("NYSE Arca", "ARCX"))
+                        row = dict(symbol=ticker, name=name, country="US", exchange=exchange, mic=mic, currency="USD",
+                                   sector="", industry=industry, wiki="", isin="")
+                    else:
+                        row = market_row(country, ticker, name, "", industry)
+                    writer.writerow({**row, "type": "Etf"})
             index_rows[code] = {
-                "code": code, "name": f"{ETF_COUNTRY_NAMES[country]} index ETFs", "country": country, "currency": MARKET[country]["currency"],
+                "code": code, "name": f"{ETF_COUNTRY_NAMES[country]} index ETFs", "country": country,
+                "currency": "USD" if country == "US" else MARKET[country]["currency"],
                 "benchmark": INDICES[index]["benchmark"], "is_historical": "false", "members": str(len(funds)),
                 "source": "Curated list (tools/universe-builder)", "source_url": "", "revision": "", "licence": "",
                 "verified_on": VERIFIED_ETFS_BY_COUNTRY.get(country, VERIFIED_ETFS),
-                "description": "Exchange-traded funds that track a local index – a whole market in one instrument. Not index constituents.",
+                "description": ETF_DESCRIPTIONS.get(country, "Exchange-traded funds that track a local index – a whole market in one instrument. Not index constituents."),
             }
             print(f"{code}: {len(funds)} funds (curated, checked {index_rows[code]['verified_on']})")
 

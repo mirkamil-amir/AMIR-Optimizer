@@ -107,6 +107,16 @@ public sealed class MarketDataController(MarketDataService marketData, DataReadi
     public Task<MarketDataSummaryDto> Summary(CancellationToken ct) => marketData.GetSummaryAsync(ct);
 }
 
+/// <summary>Possible benchmarks: every index and ETF of the catalogue (never a single stock, D-86).</summary>
+[ApiController]
+[Route("api/v1/benchmarks")]
+public sealed class BenchmarksController(BenchmarkService benchmarks) : ControllerBase
+{
+    /// <summary>Indexes and ETFs with what they track, the markets they are the benchmark of and the caller's own use.</summary>
+    [HttpGet]
+    public Task<IReadOnlyList<BenchmarkDto>> List(CancellationToken ct) => benchmarks.ListAsync(ct);
+}
+
 /// <summary>Global application settings (provider, defaults). API keys are configured server-side only.</summary>
 [ApiController]
 [Route("api/v1/settings")]

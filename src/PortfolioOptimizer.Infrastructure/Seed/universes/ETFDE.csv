@@ -1,0 +1,4 @@
+symbol,name,country,exchange,mic,currency,sector,industry,isin,wiki,type
+EXS1.DE,iShares Core DAX UCITS ETF (DE),DE,XETRA,XETR,EUR,,Exchange-traded index fund (DAX – the 40 largest German companies),,,Etf
+EXW1.DE,iShares Core EURO STOXX 50 UCITS ETF (DE),DE,XETRA,XETR,EUR,,Exchange-traded index fund (EURO STOXX 50 – 50 large companies of the euro area),,,Etf
+SXRT.DE,iShares Core EURO STOXX 50 UCITS ETF EUR (Acc),DE,XETRA,XETR,EUR,,Exchange-traded index fund (EURO STOXX 50 – 50 large companies of the euro area),,,Etf

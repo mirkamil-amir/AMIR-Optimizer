@@ -368,6 +368,8 @@ public sealed class PortfolioService(IApplicationDbContext db, PriceQueryService
         var assets = await db.Assets.AsNoTracking().Where(a => symbols.Contains(a.Symbol)).ToListAsync(ct);
         var unknown = symbols.Except(assets.Select(a => a.Symbol)).ToList();
         if (unknown.Count > 0) errors["settings.universe"] = [$"Unknown asset(s): {string.Join(", ", unknown)}."];
+        if (assets.FirstOrDefault(a => a.Symbol == settings.BenchmarkSymbol) is { } bench && !BenchmarkRule.IsBenchmarkType(bench.AssetType))
+            errors["settings.benchmarkSymbol"] = [$"{bench.Symbol} is a single stock; a benchmark must be an index or an ETF."];
         // Stocks in other currencies are allowed (converted into the portfolio currency); only currencies without rates are not.
         var supported = await fx.SupportedCurrenciesAsync(ct);
         var unconvertible = assets.Where(a => a.Currency != currency && !supported.Contains(a.Currency)).Select(a => $"{a.Symbol} ({a.Currency})").ToList();

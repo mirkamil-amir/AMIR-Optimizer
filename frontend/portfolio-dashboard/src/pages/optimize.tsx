@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { BenchmarkSelect } from '@/components/benchmark-select'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -27,7 +28,7 @@ import { interpretOptimization } from '@/lib/interpretation'
 import { guideForObjective } from '@/lib/strategy-guide'
 import { errorMessage } from '@/lib/api'
 import { portfolioPath, usePortfolioContext } from '@/lib/portfolio-context'
-import { useAssets, useCheckOptimization, useCreateProposal, useFetchPrices, useHoldings, useHistoryCoverage, usePortfolio, useRun, useRunOptimization, useRuns, useSaveOptimization, useStockLabelSummary, useStocks, useStocksBySymbols, useTrialOptimization } from '@/lib/queries'
+import { useCheckOptimization, useCreateProposal, useFetchPrices, useHoldings, useHistoryCoverage, usePortfolio, useRun, useRunOptimization, useRuns, useSaveOptimization, useStockLabelSummary, useStocks, useStocksBySymbols, useTrialOptimization } from '@/lib/queries'
 import { countryNames } from '@/lib/markets'
 import { GroupRanges, type RangeRow } from '@/components/group-ranges'
 import { makeItFit, roomOf, type RangeGroup, type WeightRules } from '@/lib/group-limits'
@@ -35,7 +36,7 @@ import { useMissingDataGuard } from '@/components/missing-data-dialog'
 import { lookbackStart } from '@/lib/data-check'
 import { useSelection } from '@/lib/selection'
 import { CurrencyExposureList } from '@/components/currency'
-import type { Allocation, Asset, ObjectiveKind, OptimizationCheck, OptimizationRun, OptimizationTrial, Portfolio, SetupFix, PortfolioSettings, StockListItem, OptimizationRunSummary } from '@/lib/types'
+import type { Allocation, ObjectiveKind, OptimizationCheck, OptimizationRun, OptimizationTrial, Portfolio, SetupFix, PortfolioSettings, StockListItem, OptimizationRunSummary } from '@/lib/types'
 import { date, dateTime, money, num, objectiveLabels, pct } from '@/lib/format'
 import { ChangeChart, ChangeSummary, NextBar, OptimizerTabs, SaveStep, SolveProgress, WorkflowSteps, type OptimizerTab } from '@/components/workflow'
 import { WatchToggle } from '@/components/watchlist'
@@ -311,28 +312,26 @@ function ConfigForm({ portfolioId, fromRunId, screen, onState, stepTo }: {
   onState: (s: FlowState) => void; stepTo: (step: FormScreen) => string
 }) {
   const portfolio = usePortfolio(portfolioId)
-  const assets = useAssets()
   const from = useRun(fromRunId)
-  if (!portfolio.data || !assets.data || (fromRunId && from.isLoading)) return <LoadingBlock height="h-[640px]" />
+  if (!portfolio.data || (fromRunId && from.isLoading)) return <LoadingBlock height="h-[640px]" />
   // "Edit mandate" of a result starts from that run's own settings (only a run of this portfolio); otherwise the portfolio's.
   const initial = from.data && from.data.portfolioId === portfolioId ? from.data.settings : portfolio.data.settings
   // Mount the form only once its data exists so every input is controlled from the first render. The key leaves out the
   // screen, so the form survives the way through the steps and back.
-  return <ConfigFormInner key={`${portfolio.data.id}:${fromRunId ?? ''}`} portfolio={portfolio.data} assets={assets.data} initial={initial}
+  return <ConfigFormInner key={`${portfolio.data.id}:${fromRunId ?? ''}`} portfolio={portfolio.data} initial={initial}
     screen={screen} onState={onState} stepTo={stepTo} />
 }
 
 /** What the page's step bar needs from the form (D-76). */
 export interface FlowState { check: SetupState; validated: boolean; solving: boolean; solved: { id: string; status: string } | null }
 
-function ConfigFormInner({ portfolio: portfolioData, assets: assetList, initial, screen, onState, stepTo }: {
-  portfolio: Portfolio; assets: Asset[]; initial: PortfolioSettings; screen: FormScreen
+function ConfigFormInner({ portfolio: portfolioData, initial, screen, onState, stepTo }: {
+  portfolio: Portfolio; initial: PortfolioSettings; screen: FormScreen
   onState: (s: FlowState) => void; stepTo: (step: FormScreen) => string
 }) {
   const wide = true
   const portfolioId = portfolioData.id
   const portfolio = { data: portfolioData }
-  const assets = { data: assetList }
   const runMutation = useRunOptimization(portfolioId)
   const trialMutation = useTrialOptimization(portfolioId)
   const navigate = useNavigate()
@@ -359,7 +358,6 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList, initial,
   const benchmarkOutside = benchmark && !watchedUniverse.includes(benchmark) ? benchmark.trim().toUpperCase() : null
   const benchmarkCoverage = useHistoryCoverage(benchmarkOutside ? [benchmarkOutside] : [])
   const benchmarkMissing = !!benchmarkOutside && benchmarkCoverage.data?.find((c) => c.symbol === benchmarkOutside)?.observations === 0
-  const enabledAssets = (assets.data ?? []).filter((a) => a.isEnabled)
   const universeStocks = useStocks({ symbols: watchedUniverse, pageSize: 200 }, watchedUniverse.length > 0)
   const insufficient = (universeStocks.data?.items ?? []).filter((s) => s.observations < 61).map((s) => s.symbol)
   // Ranges per sector, market, currency and label (AMIR-66): one bar per group of the universe, kind by kind, each kind
@@ -698,14 +696,13 @@ function ConfigFormInner({ portfolio: portfolioData, assets: assetList, initial,
           <CardHeader><CardTitle className="text-sm">Mandate</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             <div className={cn('grid grid-cols-2 gap-3', wide && 'md:grid-cols-4')}>
-              <Field label="Benchmark">
-                <Controller control={control} name="benchmarkSymbol" render={({ field }) => (
-                  <Select value={field.value} onValueChange={(v) => field.onChange(String(v))} items={enabledAssets.map((a) => ({ value: a.symbol, label: a.symbol }))}>
-                    <SelectTrigger className="w-full" aria-label="Benchmark"><SelectValue /></SelectTrigger>
-                    <SelectContent>{enabledAssets.map((a) => <SelectItem key={a.symbol} value={a.symbol}>{a.symbol}</SelectItem>)}</SelectContent>
-                  </Select>
-                )} />
-              </Field>
+              <div className="col-span-2">
+                <Field label="Benchmark" hint="An index or an ETF – never a single stock. The result, backtests and Arena compare with it.">
+                  <Controller control={control} name="benchmarkSymbol" render={({ field }) => (
+                    <BenchmarkSelect value={field.value} onChange={field.onChange} />
+                  )} />
+                </Field>
+              </div>
               <NumField label="Transaction cost (bps)" error={errors.transactionCostBps?.message} {...register('transactionCostBps', num_)} />
               <NumField label="Minimum fee per order" error={errors.minimumFee?.message} {...register('minimumFee', num_)} step="0.5" />
               <Field label="Rebalancing">

@@ -15,7 +15,8 @@ vi.mock('@/lib/portfolio-context', () => ({
   usePortfolioContext: () => ({ ...ctx.current, select: () => {} }),
   portfolioPath: (id: string, section?: string) => (section ? `/portfolios/${id}/${section}` : `/portfolios/${id}`),
 }))
-vi.mock('@/lib/queries', () => ({ useMarketSummary: () => ({ data: undefined }) }))
+const summary = vi.hoisted(() => ({ current: undefined as undefined | Record<string, unknown> }))
+vi.mock('@/lib/queries', () => ({ useMarketSummary: () => ({ data: summary.current }) }))
 vi.mock('@/components/theme-controls', () => ({ ThemeQuickToggle: () => null }))
 
 const user = (isAdministrator: boolean): CurrentUser => ({
@@ -161,16 +162,16 @@ describe('portfolios in the sidebar (D-74)', () => {
 
   const portfoliosNav = () => screen.getAllByRole('navigation', { name: 'Your portfolios' })[0]
 
-  it('lists Lens and Forge only, then the active portfolios – no Solver, Pattern, Pilot, Trace, Rewind or Arena', () => {
+  it('lists Lens with the active portfolios below it, then Forge – no Solver, Pattern, Pilot, Trace, Rewind or Arena', () => {
     renderAt('/')
-    expect(within(optimizerNav()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Lens', 'Forge'])
+    expect(within(optimizerNav()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Lens', 'Growth', 'Income', 'Forge'])
     expect(within(portfoliosNav()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Growth', 'Income'])
   })
 
   it('inside a portfolio marks the portfolio, not Lens, and switching keeps the open section', async () => {
     const router = renderAt('/portfolios/b/optimize')
     expect(link(portfoliosNav(), 'Income')).toHaveAttribute('aria-current', 'page')
-    expect(within(optimizerNav()).queryByRole('link', { current: 'page' })).toBeNull()
+    for (const name of ['Lens', 'Forge']) expect(link(optimizerNav(), name)).not.toHaveAttribute('aria-current')
     expect(link(primary(), 'Core')).toHaveAttribute('aria-current', 'true')
     expect(link(portfoliosNav(), 'Growth')).toHaveAttribute('href', '/portfolios/a/optimize')
     await userEvent.click(link(portfoliosNav(), 'Growth'))
@@ -180,5 +181,18 @@ describe('portfolios in the sidebar (D-74)', () => {
   it('shows an archived portfolio only while it is open', () => {
     renderAt('/portfolios/z')
     expect(within(portfoliosNav()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Growth', 'Income', 'Oldarchived'])
+  })
+})
+
+describe('market data status in the sidebar', () => {
+  afterEach(() => { summary.current = undefined })
+
+  it('counts stale and no-data instruments apart, with the words of Atlas', () => {
+    auth.current = { ...auth.current, user: user(false), isAdministrator: false }
+    summary.current = { activeProvider: 'Yahoo', activeProviderIsSimulated: false, fresh: 2300, stale: 4, missing: 1, lastRetrievedAtUtc: null, syncRunning: false, stalePriceDays: 5 }
+    renderAt('/')
+    expect(screen.getByText('4 stale')).toBeInTheDocument()
+    expect(screen.getByText('1 no data')).toBeInTheDocument()
+    expect(screen.queryByText('5 stale')).not.toBeInTheDocument()
   })
 })

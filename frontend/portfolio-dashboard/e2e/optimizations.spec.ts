@@ -48,9 +48,10 @@ async function expectAllSectionsVisible(page: Page, sections: string[], screensh
 
 test('optimizations of one portfolio: Math and ML pages alike, backtest any optimization, compare math vs math', async ({ page }) => {
   test.setTimeout(300_000)
-  // Sidebar: Lens and Forge, then the portfolios; a portfolio's sections are its tabs (D-74). Lens links the lists across portfolios.
+  // Sidebar: Lens with the portfolios below it, then Forge; a portfolio's sections are its tabs (D-74). Lens links the lists across portfolios.
   await page.goto('/')
-  await expect(sidebar(page).getByRole('link')).toHaveText(['Lens', 'Forge'])
+  await expect(sidebar(page).getByRole('link').first()).toHaveText('Lens')
+  await expect(sidebar(page).getByRole('link').last()).toHaveText('Forge')
   for (const tab of ['Solver', 'Pattern', 'Pilot', 'Trace', 'Rewind', 'Arena']) await expect(sidebar(page).getByRole('link', { name: tab, exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Across all portfolios' }).getByRole('link')).toHaveText(['Open Trace', 'Open Rewind', 'Open Arena'])
 

@@ -54,6 +54,7 @@ public static class DependencyInjection
         services.AddScoped<StockLabelService>();
         services.AddScoped<QuoteRefreshService>();
         services.AddScoped<UniverseService>();
+        services.AddScoped<BenchmarkService>();
         services.AddScoped<MlDataLoader>();
         services.AddScoped<MlExperimentService>();
         services.AddScoped<MlExperimentRunner>();

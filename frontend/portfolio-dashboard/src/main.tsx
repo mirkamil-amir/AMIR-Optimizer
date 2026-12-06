@@ -159,7 +159,7 @@ const router = createBrowserRouter([
           { path: '/backtest', element: <BacktestPage /> },
           { path: '/backtest/:backtestId', element: <BacktestPage /> },
           { path: '/market-data', element: <MarketDataPage /> },
-          // Market Data pages: Stocks & ETFs (above), Indexes and Currencies – one shared search-and-paging table.
+          // Market Data pages: Stocks (above), ETFs, Indexes and Currencies – one shared search-and-paging table.
           { path: '/market-data/:section', element: <MarketDataPage /> },
           { path: '/settings', element: <SettingsPage /> },
           { path: '/learn', element: <LearnIndexPage /> },

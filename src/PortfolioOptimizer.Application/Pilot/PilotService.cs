@@ -574,7 +574,7 @@ public sealed class PilotService(
         if (unknownIdx.Count > 0) throw new ValidationException("indexes", $"Unknown index(es): {string.Join(", ", unknownIdx)}.");
         if (universe.Count < m.MinHoldings)
             throw new ValidationException("universe", $"The universe has {universe.Count} listing(s), fewer than the minimum of {m.MinHoldings} holdings.");
-        if (m.Benchmark is { } b && !await db.Assets.AnyAsync(a => a.Symbol == b, ct)) throw new ValidationException("benchmark", $"Unknown benchmark {b}.");
+        if (m.Benchmark is { } b) await BenchmarkRule.EnsureAsync(db, b, "benchmark", ct);
         return m;
     }
 

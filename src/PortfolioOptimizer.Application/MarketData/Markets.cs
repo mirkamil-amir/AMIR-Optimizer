@@ -85,11 +85,13 @@ public static class Markets
     /// <summary>
     /// Listings that trade in another currency than their venue's (checked against the price provider): the Jardine group
     /// companies trade in US dollars on the Singapore Exchange (2026-10-24), Graphisoft Park in euros in Budapest and
-    /// Hammerson's Dublin line in pounds (2026-10-25). The universe files carry the same currency.
+    /// Hammerson's Dublin line in pounds (2026-10-25); Compass and IHG in US dollars and Metlen in euros in London (their
+    /// reporting currencies; Compass since 2026-04-01, checked 2026-12-06). The universe files carry the same currency.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> ForeignCurrencyListings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
         ["D01.SI"] = "USD", ["H78.SI"] = "USD", ["J36.SI"] = "USD", ["GSPARK.BD"] = "EUR", ["HMSO.IR"] = "GBP",
+        ["CPG.L"] = "USD", ["IHG.L"] = "USD", ["MTLN.L"] = "EUR",
     };
 
     /// <summary>Trading currency of a canonical symbol: its venue's currency unless listed in <see cref="ForeignCurrencyListings"/>.</summary>
@@ -107,6 +109,8 @@ public static class Markets
         ["^HSI"] = "HK", ["^NSEI"] = "IN", ["^STI"] = "SG", // the FTSE MIB index (FTSEMIB.MI) carries the Milan suffix
         ["^OMXH25"] = "FI", ["^BFX"] = "BE", ["^ISEQ"] = "IE", ["^ATX"] = "AT", ["^KS11"] = "KR", ["^KLSE"] = "MY", ["^BVSP"] = "BR",
         ["^JKLQ45"] = "ID", ["^MXX"] = "MX", ["^J200.JO"] = "ZA", ["^NZ50"] = "NZ",
+        // Added 2026-12-06: more US indexes; the euro-area EURO STOXX 50 and Euronext 100 are placed on Frankfurt and Paris (EUR).
+        ["^DJI"] = "US", ["^NDX"] = "US", ["^IXIC"] = "US", ["^RUT"] = "US", ["^SOX"] = "US", ["^STOXX50E"] = "DE", ["^N100"] = "FR",
         // OSEBX.OL, PSI20.LS, GD.AT, TA35.TA and 000001.SS carry their venue's suffix; Poland and Thailand use index ETFs.
     };
 

@@ -11,7 +11,7 @@ against the live providers on 2026-10-14 (smoke tests: `PO_LIVE_SMOKE=1 dotnet t
 | Germany | DAX 40 (current, since 2021-09-20) | 40 | XETRA (XETR) | EUR | `SAP.DE` | ^GDAXI |
 | Germany | DAX 30 (historical, as of 2021-09-06) | 30 | XETRA (XETR) | EUR | `SAP.DE` | ^GDAXI |
 | France | CAC 40 | 40 (39 Paris + ArcelorMittal on Euronext Amsterdam `MT.AS`) | XPAR / XAMS | EUR | `MC.PA` | ^FCHI |
-| United Kingdom | FTSE 100 | 100 | LSE (XLON) | GBP | `TSCO.L`, `BT-A.L` | ^FTSE |
+| United Kingdom | FTSE 100 | 100 (Compass and IHG trade in USD, Metlen in EUR: `CPG.L`, `IHG.L`, `MTLN.L`) | LSE (XLON) | GBP | `TSCO.L`, `BT-A.L` | ^FTSE |
 | Japan | Nikkei 225 | 224 (the source lists NTT twice) | TSE (XTKS) | JPY | `7203.T` | ^N225 |
 | Switzerland | SMI | 20 | SIX Swiss Exchange (XSWX) | CHF | `NOVN.SW` | ^SSMI |
 | Spain | IBEX 35 | 35 | Bolsa de Madrid (XMAD) | EUR | `ITX.MC` | ^IBEX |
@@ -81,6 +81,17 @@ Türkiye is in the Europe region of the stock chooser.
 provider (which labels some of them as equities). The other new markets have no local index ETF with prices at the provider. `SPIC25KL.CO` is a Danish
 listed index fund (investeringsforening) rather than a UCITS ETF. Constituent files may carry an optional `type` column
 (`Equity` default, `Etf`).
+
+**Benchmark ETFs and indexes (2026-12-06, owner).** Five more curated lists, checked against the price provider that day:
+`ETFUS` (26 US-listed funds, each with its own venue in `US_ETF_VENUES` – broad market `DIA`, `QQQ`, `IWM`, `VTI`; the
+eleven S&P 500 sector SPDRs `XLK` … `XLC` and `VGT`; semiconductors `SOXX`, `SMH`; thematic AI/robotics `BOTZ`, `AIQ`,
+`ROBO`; world/regional `URTH`, `ACWI`, `EFA`, `EEM`, `VT`), `ETFDE` (`EXS1.DE` DAX, `SXRT.DE` and `EXW1.DE` EURO STOXX 50),
+`ETFFR` (`CW8.PA` MSCI World), `ETFGB` (`ISF.L` FTSE 100) and `ETFJP` (`1321.T` Nikkei 225, `1306.T` TOPIX). What a fund
+tracks is in its industry text ("Exchange-traded index fund (S&P 500 Communication Services sector)"), an index's too
+("Stock index (DAX – the 40 largest companies …)", from `UniverseSeeder.BenchmarkTracks`, rewritten on every start);
+Atlas shows it in the Tracks column of both tabs – the index and a few words on what it holds. `UniverseSeeder.Benchmarks` adds the indexes `^GSPC`, `^DJI`, `^NDX`, `^IXIC`, `^RUT`,
+`^SOX`, `^STOXX50E` and `^N100` (the two euro-area indexes are placed on Frankfurt and Paris in `Markets.IndexVenues`).
+`IRBO` was checked and is no longer listed; no MSCI World index level is used (the provider gives it no currency).
 
 All currencies of the newer markets (CHF, SEK, DKK, CAD, AUD, HKD, INR, SGD, NOK, PLN, HUF, ISK, ILS, KRW, CNY, MYR, THB,
 BRL, IDR, MXN, ZAR, NZD) have ECB reference rates, so prices,
@@ -249,19 +260,23 @@ admin ──► POST /admin/catalogue/quote-refresh;  scheduler (every 12 h) ─
 
 ## Market Data pages
 
-`/market-data` (Stocks & ETFs), `/market-data/indexes` and `/market-data/currencies` list the **whole catalogue**, not
-only tracked instruments: an instrument nobody has downloaded yet is "Not tracked" with a Download button (a download makes
-it tracked). Each page has the same list – search, rows per page, first/previous/next/last (`RangePager`, shared with the
-stock chooser) inside a box that scrolls under a fixed header – and its own sync for administrators: tracked stocks & ETFs
-or tracked indexes (`SyncRequest.AssetTypes`), or every exchange rate of the FX source paired with the active price source
+`/market-data` (Stocks), `/market-data/etfs`, `/market-data/indexes` and `/market-data/currencies` list the **whole
+catalogue**, not only tracked instruments: an instrument nobody has downloaded yet is "Not tracked" with a Download button
+(a download makes it tracked). The first column is the name, the ticker under it (D-81). ETFs show what each tracks
+(**Tracks**) and indexes and ETFs what each is **used for** – the market lists it is the benchmark of, the default
+benchmark, the user's own portfolios that use it (`GET /api/v1/benchmarks`, D-86). Each page has the same list – search,
+rows per page, first/previous/next/last (`RangePager`, shared with the stock chooser) inside a box that scrolls under a
+fixed header – and its own sync for administrators: tracked stocks, ETFs or indexes (`SyncRequest.AssetTypes`), or every exchange rate of the FX source paired with the active price source
 (`POST /api/v1/fx/sync`, gaps only). Latest prices show each instrument's own trading currency, never converted; the
 "Original price currency" column names it (code and name; Yahoo's pence/cent/agorot quotes for London, Johannesburg and
 Tel Aviv are stored in pounds, rand and shekels – `CurrencyUnits`). "Last download" is when the newest stored prices
 arrived, or the reason when the latest download attempt failed (the latest attempt per instrument, `GetStatusAsync`;
 it once read only the newest 500 log rows overall, so most rows showed "—"). History length: 1, 3, 5, 10 years or
 **All available** (start 1900-01-01, so the provider's first trading day decides – Yahoo returns e.g. Altria from 1962; for stored instruments only the older
-part is added). Administrators can download every not-tracked instrument without prices in one job from the note above
-the list.
+part is added). **Download all** (administrators, owner 2026-12-06) is each page's main button: one job with every stock,
+ETF or index of the page up to the latest price – tracked ones refreshed, not-tracked ones without prices fetched for the
+chosen history (`SyncRequest.IncludeNotTracked`); instruments an administrator switched off stay off. One instrument
+alone: the Download/Refresh button in its row. On Currencies it downloads every missing exchange rate.
 Counts are split by type and tracking (`lib/instrument-counts.ts`): a tab badge shows the tracked and not tracked instruments ("1,888
 tracked · 270 not tracked"), a note above the list says why instruments are not tracked (`describeNotTracked`: never
 downloaded – listed from an index's members; a download was tried but brought no prices; or switched off by an

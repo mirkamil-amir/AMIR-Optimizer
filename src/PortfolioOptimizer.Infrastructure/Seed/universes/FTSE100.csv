@@ -26,7 +26,7 @@ CCC.L,Computacenter,GB,London Stock Exchange,XLON,GBP,Information Technology,Sof
 CCEP.L,Coca-Cola Europacific Partners,GB,London Stock Exchange,XLON,GBP,Consumer Staples,Beverages,,en:Coca-Cola Europacific Partners
 CCH.L,Coca-Cola HBC,GB,London Stock Exchange,XLON,GBP,Consumer Staples,Beverages,,en:Coca-Cola HBC
 CNA.L,Centrica,GB,London Stock Exchange,XLON,GBP,Utilities,Multiline utilities,,en:Centrica
-CPG.L,Compass Group,GB,London Stock Exchange,XLON,GBP,Industrials,Support services,,en:Compass Group
+CPG.L,Compass Group,GB,London Stock Exchange,XLON,USD,Industrials,Support services,,en:Compass Group
 CRDA.L,Croda International,GB,London Stock Exchange,XLON,GBP,Materials,Chemicals,,en:Croda International
 CTEC.L,Convatec,GB,London Stock Exchange,XLON,GBP,Health Care,Health care equipment & supplies,,en:Convatec
 DCC.L,DCC Energy,GB,London Stock Exchange,XLON,GBP,Industrials,Support services,,en:DCC Energy
@@ -48,7 +48,7 @@ HWDN.L,Howdens Joinery,GB,London Stock Exchange,XLON,GBP,Consumer Discretionary,
 IAG.L,International Airlines Group,GB,London Stock Exchange,XLON,GBP,Consumer Discretionary,Travel & leisure,,en:International Airlines Group
 ICG.L,ICG,GB,London Stock Exchange,XLON,GBP,Financials,Financial services,,en:ICG plc
 IGG.L,IG Group,GB,London Stock Exchange,XLON,GBP,Financials,Financial services,,en:IG Group
-IHG.L,IHG Hotels & Resorts,GB,London Stock Exchange,XLON,GBP,Consumer Discretionary,Travel & leisure,,en:IHG Hotels & Resorts
+IHG.L,IHG Hotels & Resorts,GB,London Stock Exchange,XLON,USD,Consumer Discretionary,Travel & leisure,,en:IHG Hotels & Resorts
 III.L,3i,GB,London Stock Exchange,XLON,GBP,Financials,Financial services,,en:3i
 IMB.L,Imperial Brands,GB,London Stock Exchange,XLON,GBP,Consumer Staples,Tobacco,,en:Imperial Brands
 IMI.L,IMI,GB,London Stock Exchange,XLON,GBP,Industrials,Industrial engineering,,en:IMI plc
@@ -66,7 +66,7 @@ LSEG.L,London Stock Exchange Group,GB,London Stock Exchange,XLON,GBP,Financials,
 MKS.L,Marks & Spencer,GB,London Stock Exchange,XLON,GBP,Consumer Staples,Food & drug retailing,,en:Marks & Spencer
 MNG.L,M&G,GB,London Stock Exchange,XLON,GBP,Financials,Financial services,,en:M&G
 MRO.L,Melrose Industries,GB,London Stock Exchange,XLON,GBP,Industrials,Aerospace & defence,,en:Melrose Industries
-MTLN.L,Metlen Energy & Metals,GB,London Stock Exchange,XLON,GBP,Utilities,Multiline utilities,,en:Metlen Energy & Metals
+MTLN.L,Metlen Energy & Metals,GB,London Stock Exchange,XLON,EUR,Utilities,Multiline utilities,,en:Metlen Energy & Metals
 NG.L,National Grid plc,GB,London Stock Exchange,XLON,GBP,Utilities,Multiline utilities,,en:National Grid plc
 NWG.L,NatWest Group,GB,London Stock Exchange,XLON,GBP,Financials,Banks,,en:NatWest Group
 NXT.L,Next plc,GB,London Stock Exchange,XLON,GBP,Consumer Discretionary,General retailers,,en:Next plc

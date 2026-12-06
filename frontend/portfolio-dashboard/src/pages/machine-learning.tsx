@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-r
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { BenchmarkSelect } from '@/components/benchmark-select'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -363,6 +364,11 @@ function NewExperimentForm({ catalog, portfolio, initial, screen, stepTo }: {
               </Select>
             </Field>
             <NumberField label="Transaction cost (bps)" value={form.transactionCostBps} min={0} max={500} onChange={(v) => set('transactionCostBps', v)} />
+            <div className="col-span-2">
+              <Field label="Benchmark" hint="An index or an ETF – never a single stock. Its trading days are the model's calendar and its returns a market feature; the result and backtests compare with it. Starts from the portfolio's benchmark.">
+                <BenchmarkSelect value={form.benchmarkSymbol} onChange={(v) => set('benchmarkSymbol', v)} />
+              </Field>
+            </div>
           </div>
         </section>
 

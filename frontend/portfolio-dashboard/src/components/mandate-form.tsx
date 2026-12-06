@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -6,9 +6,9 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { InfoTip } from '@/components/common'
 import { StockChooser } from '@/components/stock-chooser'
+import { BenchmarkSelect } from '@/components/benchmark-select'
 import { useMarkets, useSectors } from '@/lib/queries'
 import { SelectionProvider, useSelection } from '@/lib/selection'
 import { MAX_INDEXES, MAX_SYMBOLS, DEFAULT_LIMIT, type MandateFormState } from '@/lib/mandate'
@@ -68,7 +68,7 @@ export function MandateForm({ form, onChange }: { form: MandateFormState; onChan
           {number('maxVol', 'Max volatility %', 'Ceiling for the proposal\'s ex-ante annualized volatility (empty = none).')}
           {number('drawdown', 'Drawdown pause %', 'Matrix Pilot pauses itself when its live record falls this far from its peak.')}
           <div className="col-span-2">
-            <BenchmarkSelect markets={marketList} value={form.benchmark} onChange={(benchmark) => patch({ benchmark })} />
+            <PilotBenchmark value={form.benchmark} onChange={(benchmark) => patch({ benchmark })} />
           </div>
         </div>
       </FormGroup>
@@ -219,22 +219,13 @@ function UseSelectionFooter({ onUse, onClose }: { onUse: (v: string[]) => void; 
   )
 }
 
-/** The benchmark from the indexes' benchmark symbols, or the portfolio's own. */
-function BenchmarkSelect({ markets, value, onChange }: { markets: Market[]; value: string; onChange: (v: string) => void }) {
-  const options = useMemo(() => {
-    const seen = new Map<string, string>()
-    for (const m of markets) for (const i of m.indices) if (i.benchmarkSymbol && !seen.has(i.benchmarkSymbol)) seen.set(i.benchmarkSymbol, `${i.name} (${i.benchmarkSymbol})`)
-    const list = [...seen].map(([v, l]) => ({ value: v, label: l })).sort((a, b) => a.label.localeCompare(b.label))
-    if (value && !seen.has(value)) list.unshift({ value, label: value })
-    return [{ value: 'portfolio', label: 'The portfolio\'s benchmark' }, ...list]
-  }, [markets, value])
+/** The benchmark: the portfolio's own, or any index or ETF (the shared picker, D-86). */
+const PORTFOLIO_BENCHMARK = [{ value: 'portfolio', label: "The portfolio's benchmark", detail: 'Whatever its mandate in Solver uses', search: "portfolio's benchmark" }]
+function PilotBenchmark({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <div className="space-y-1">
-      <Label htmlFor="m-benchmark"><InfoTip of="Benchmark">The live record is compared with it.</InfoTip></Label>
-      <Select value={value || 'portfolio'} onValueChange={(v) => v && onChange(v === 'portfolio' ? '' : String(v))} items={options}>
-        <SelectTrigger id="m-benchmark" className="w-full" aria-label="Benchmark"><SelectValue /></SelectTrigger>
-        <SelectContent className="max-h-80">{options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
-      </Select>
+      <Label htmlFor="m-benchmark"><InfoTip of="Benchmark">The live record is compared with it – an index or an ETF, never a single stock.</InfoTip></Label>
+      <BenchmarkSelect id="m-benchmark" value={value || 'portfolio'} onChange={(v) => onChange(v === 'portfolio' ? '' : v)} extra={PORTFOLIO_BENCHMARK} />
     </div>
   )
 }

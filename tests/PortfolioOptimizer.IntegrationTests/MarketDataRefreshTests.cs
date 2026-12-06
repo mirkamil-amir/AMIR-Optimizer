@@ -104,6 +104,31 @@ public sealed class MarketDataRefreshTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await user.PostJsonAsync("/api/v1/market-data/sync", new SyncRequest { AssetTypes = [AssetType.Index] })).StatusCode);
     }
 
+    [Fact]
+    public async Task DownloadAll_TakesNotTrackedInstrumentsToo_ButNotSwitchedOffOnes()
+    {
+        var status = await (await _admin.GetAsync("/api/v1/market-data/status")).ReadAsync<MarketDataStatusDto>();
+        var etfs = status.Coverage.Where(c => c.AssetType == AssetType.Etf).ToList();
+        var neverDownloaded = etfs.First(c => !c.IsEnabled && c.Observations == 0).Symbol;
+        // An administrator switches a tracked fund with prices off: Download all leaves it alone.
+        var withPrices = etfs.FirstOrDefault(c => c.IsEnabled && c.Observations > 0)?.Symbol;
+        if (withPrices is not null)
+            (await _admin.PatchAsync($"/api/v1/assets/{Uri.EscapeDataString(withPrices)}", System.Net.Http.Json.JsonContent.Create(new { isEnabled = false })))
+                .EnsureStatus(HttpStatusCode.OK);
+
+        // Plain sync: tracked only.
+        var tracked = await _admin.PostJsonAsync("/api/v1/market-data/sync", new SyncRequest { AssetTypes = [AssetType.Etf] });
+        if (tracked.StatusCode == HttpStatusCode.Accepted)
+            Assert.DoesNotContain(neverDownloaded, (await tracked.ReadAsync<SyncJobDto>()).Symbols);
+
+        // Download all: also never-downloaded ones, still only ETFs, never the switched-off one.
+        var all = await (await _admin.PostJsonAsync("/api/v1/market-data/sync", new SyncRequest { AssetTypes = [AssetType.Etf], IncludeNotTracked = true }))
+            .EnsureStatus(HttpStatusCode.Accepted).ReadAsync<SyncJobDto>();
+        Assert.Contains(neverDownloaded, all.Symbols);
+        Assert.All(all.Symbols, s => Assert.Contains(etfs, c => c.Symbol == s));
+        if (withPrices is not null) Assert.DoesNotContain(withPrices, all.Symbols);
+    }
+
     private async Task<Dictionary<string, AssetType>> WithAssetTypesAsync()
     {
         var status = await (await _admin.GetAsync("/api/v1/market-data/status")).ReadAsync<MarketDataStatusDto>();
@@ -150,9 +175,10 @@ public sealed class MarketDataRefreshTests : IAsyncLifetime
         Assert.Equal(200, indices["KOSPI200"].Members);
         // The index-ETF lists of the newer markets say they are curated, not Wikipedia data.
         var etfLists = indices.Values.Where(i => i.Code.StartsWith("ETF")).ToList();
-        Assert.Equal(20, etfLists.Count);
+        Assert.Equal(25, etfLists.Count);
         Assert.All(etfLists, i => Assert.StartsWith("Curated list", i.Source));
-        Assert.All(etfLists, i => Assert.InRange(i.Members, 1, 3));
+        Assert.All(etfLists.Where(i => i.Code != "ETFUS"), i => Assert.InRange(i.Members, 1, 3));
+        Assert.Equal(26, indices["ETFUS"].Members);   // benchmark funds: broad, sector, thematic and world (2026-12-06)
     }
 
     [Fact]

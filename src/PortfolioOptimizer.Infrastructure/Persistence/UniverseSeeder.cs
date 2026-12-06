@@ -32,6 +32,55 @@ public sealed class UniverseSeeder(UniverseService universes, AppDbContext db, I
 {
     private const string ResourcePrefix = "universes/";
 
+    /// <summary>
+    /// What each benchmark tracks, shown in Atlas and the benchmark picker (owner, 2026-12-06: "S&amp;P 500 Communication
+    /// Services sector" is enough). Index levels take this text on every start; ETFs only when no curated list states it.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> BenchmarkTracks = new Dictionary<string, string>
+    {
+        ["SPY"] = "S&P 500 – 500 large US companies",
+        ["^GSPC"] = "S&P 500 – 500 large US companies (price index)",
+        ["^DJI"] = "Dow Jones Industrial Average – 30 large US companies (price-weighted)",
+        ["^NDX"] = "NASDAQ-100 – the 100 largest non-financial companies listed on Nasdaq",
+        ["^IXIC"] = "NASDAQ Composite – all common stocks listed on Nasdaq",
+        ["^RUT"] = "Russell 2000 – 2000 small US companies",
+        ["^SOX"] = "PHLX Semiconductor – 30 US-listed semiconductor companies",
+        ["^STOXX50E"] = "EURO STOXX 50 – 50 large companies of the euro area",
+        ["^N100"] = "Euronext 100 – the 100 largest companies on the Euronext exchanges",
+        ["^GDAXI"] = "DAX – the 40 largest companies on the Frankfurt Stock Exchange (dividends reinvested)",
+        ["^FCHI"] = "CAC 40 – 40 large companies on Euronext Paris",
+        ["^FTSE"] = "FTSE 100 – the 100 largest companies on the London Stock Exchange",
+        ["^N225"] = "Nikkei 225 – 225 large companies on the Tokyo Stock Exchange (price-weighted)",
+        ["^SSMI"] = "SMI – the 20 largest Swiss companies (price index)",
+        ["^IBEX"] = "IBEX 35 – the 35 most liquid companies on the Spanish exchanges",
+        ["FTSEMIB.MI"] = "FTSE MIB – 40 leading companies on Borsa Italiana in Milan",
+        ["^OMX"] = "OMX Stockholm 30 – the 30 most traded companies on Nasdaq Stockholm",
+        ["^OMXC25"] = "OMX Copenhagen 25 – the 25 most traded companies on Nasdaq Copenhagen",
+        ["^GSPTSE"] = "S&P/TSX Composite – the broad Canadian market on the Toronto Stock Exchange",
+        ["^AXJO"] = "S&P/ASX 200 – the 200 largest companies on the Australian Securities Exchange",
+        ["^HSI"] = "Hang Seng Index – the largest companies listed in Hong Kong",
+        ["^NSEI"] = "NIFTY 50 – 50 large companies on India's National Stock Exchange",
+        ["^STI"] = "Straits Times Index – the 30 largest companies on the Singapore Exchange",
+        ["OSEBX.OL"] = "Oslo Børs Benchmark Index – a broad selection of shares on the Oslo Stock Exchange",
+        ["^OMXH25"] = "OMX Helsinki 25 – the 25 most traded companies on Nasdaq Helsinki",
+        ["^BFX"] = "BEL 20 – 20 leading companies on Euronext Brussels",
+        ["PSI20.LS"] = "PSI – the main share index of Euronext Lisbon",
+        ["^ISEQ"] = "ISEQ All Share – all shares on Euronext Dublin",
+        ["^ATX"] = "ATX – the 20 most traded companies on the Vienna Stock Exchange",
+        ["GD.AT"] = "Athex Composite – the broad market of the Athens Stock Exchange",
+        ["TA35.TA"] = "TA-35 – the 35 largest companies on the Tel Aviv Stock Exchange",
+        ["^KS11"] = "KOSPI Composite – all common shares on the Korea Exchange's main board",
+        ["000001.SS"] = "SSE Composite – all shares listed on the Shanghai Stock Exchange",
+        ["^KLSE"] = "FTSE Bursa Malaysia KLCI – the 30 largest companies on Bursa Malaysia",
+        ["^BVSP"] = "Ibovespa – the most traded shares on B3 in São Paulo",
+        ["^JKLQ45"] = "LQ45 – 45 liquid large companies on the Indonesia Stock Exchange",
+        ["^MXX"] = "S&P/BMV IPC – the largest and most liquid shares on the Mexican Stock Exchange",
+        ["^J200.JO"] = "FTSE/JSE Top 40 – the 40 largest companies on the Johannesburg Stock Exchange",
+        ["^NZ50"] = "S&P/NZX 50 – the 50 largest companies on the New Zealand Exchange (dividends included)",
+        ["XU100.IS"] = "BIST 100 – the 100 largest companies on Borsa İstanbul",
+        ["XU030.IS"] = "BIST 30 – the 30 largest companies on Borsa İstanbul",
+    };
+
     public static readonly (string Symbol, string Name, string Currency, AssetType Type)[] Benchmarks =
     [
         ("SPY", "SPDR S&P 500 ETF Trust", "USD", AssetType.Etf),
@@ -70,11 +119,20 @@ public sealed class UniverseSeeder(UniverseService universes, AppDbContext db, I
         ("XU100.IS", "BIST 100 index", "TRY", AssetType.Index),
         // Benchmark only: no source lists the BIST 30 members under a free licence, so it is not a stock filter.
         ("XU030.IS", "BIST 30 index", "TRY", AssetType.Index),
+        // Added 2026-12-06 (owner): more benchmarks, each checked against the price provider that day.
+        ("^GSPC", "S&P 500 index", "USD", AssetType.Index),
+        ("^DJI", "Dow Jones Industrial Average", "USD", AssetType.Index),
+        ("^NDX", "NASDAQ-100 index", "USD", AssetType.Index),
+        ("^IXIC", "NASDAQ Composite index", "USD", AssetType.Index),
+        ("^RUT", "Russell 2000 index", "USD", AssetType.Index),
+        ("^SOX", "PHLX Semiconductor index", "USD", AssetType.Index),
+        ("^STOXX50E", "EURO STOXX 50 index", "EUR", AssetType.Index),
+        ("^N100", "Euronext 100 index", "EUR", AssetType.Index),
     ];
 
     public async Task SeedAsync(CancellationToken ct)
     {
-        foreach (var b in Benchmarks) await universes.EnsureBenchmarkAsync(b.Symbol, b.Name, b.Currency, b.Type, ct);
+        foreach (var b in Benchmarks) await universes.EnsureBenchmarkAsync(b.Symbol, b.Name, b.Currency, b.Type, ct, BenchmarkTracks.GetValueOrDefault(b.Symbol));
         await AssignMarketsAsync(ct);
 
         var indicesCsv = Read("indices.csv") ?? throw new InvalidOperationException("Universe definition file indices.csv is missing.");
