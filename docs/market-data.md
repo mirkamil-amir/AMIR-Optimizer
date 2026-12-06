@@ -276,7 +276,8 @@ it once read only the newest 500 log rows overall, so most rows showed "—"). H
 part is added). **Download all** (administrators, owner 2026-12-06) is each page's main button: one job with every stock,
 ETF or index of the page up to the latest price – tracked ones refreshed, not-tracked ones without prices fetched for the
 chosen history (`SyncRequest.IncludeNotTracked`); instruments an administrator switched off stay off. One instrument
-alone: the Download/Refresh button in its row. On Currencies it downloads every missing exchange rate.
+alone: the Download/Refresh button in its row. On Currencies it downloads every missing exchange rate. A name opens the instrument's page with
+its price history (`/stocks/:symbol`, "Back to Atlas" returns to the tab; D-87).
 Counts are split by type and tracking (`lib/instrument-counts.ts`): a tab badge shows the tracked and not tracked instruments ("1,888
 tracked · 270 not tracked"), a note above the list says why instruments are not tracked (`describeNotTracked`: never
 downloaded – listed from an index's members; a download was tried but brought no prices; or switched off by an

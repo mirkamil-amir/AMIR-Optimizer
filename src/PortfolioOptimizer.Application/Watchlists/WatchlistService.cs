@@ -24,7 +24,7 @@ public sealed class WatchlistService(
     private const int SparklinePoints = 60;
 
     public const string Note =
-        "A watchlist follows stocks; it is not a portfolio and implies no purchase. Prices are delayed quotes or daily closes from the " +
+        "A watchlist follows stocks, ETFs and indexes; it is not a portfolio and implies no purchase. Prices are delayed quotes or daily closes from the " +
         "configured provider (never real-time); each row shows its source, timestamp and freshness.";
 
     public async Task<WatchlistDto> GetAsync(string? range, CancellationToken ct)
@@ -39,11 +39,11 @@ public sealed class WatchlistService(
     {
         var owner = currentUser.RequireUserId();
         var symbol = Asset.NormalizeSymbol(request.Symbol);
-        var asset = await db.Assets.AsNoTracking().SingleOrDefaultAsync(a => a.Symbol == symbol, ct) ?? throw new NotFoundException("Stock", symbol);
+        var asset = await db.Assets.AsNoTracking().SingleOrDefaultAsync(a => a.Symbol == symbol, ct) ?? throw new NotFoundException("Instrument", symbol);
         if (await db.WatchlistEntries.AnyAsync(e => e.OwnerId == owner && e.AssetId == asset.Id, ct))
             throw new ConflictException($"{asset.Symbol} is already on your watchlist.");
         if (await db.WatchlistEntries.CountAsync(e => e.OwnerId == owner, ct) >= MaxEntries)
-            throw new ConflictException($"A watchlist holds at most {MaxEntries} stocks. Remove one first.");
+            throw new ConflictException($"A watchlist holds at most {MaxEntries} instruments. Remove one first.");
 
         // New entries go to the end of the owner's own order.
         var last = await db.WatchlistEntries.Where(e => e.OwnerId == owner).MaxAsync(e => (int?)e.Position, ct);

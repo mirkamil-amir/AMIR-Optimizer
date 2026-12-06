@@ -990,6 +990,8 @@ export interface StockListItem {
   quote: StockQuote
   /** Labels (AMIR-65: Value, Large cap, Defensive, …) in dimension order; absent or empty before the first computation. */
   labels?: string[]
+  /** What an ETF or index tracks ("S&P 500 Communication Services sector"); null for stocks. */
+  tracks?: string | null
 }
 
 export interface StockDetail {

@@ -518,6 +518,8 @@ export interface StockQuery {
   sort?: StockSort
   page?: number
   pageSize?: number
+  /** Also find indexes (Radar's search, AMIR-71); every other list leaves them out. */
+  includeIndexes?: boolean
 }
 
 function stockParams(q: StockQuery) {
@@ -530,6 +532,7 @@ function stockParams(q: StockQuery) {
   if (q.search) p.set('search', q.search)
   if (q.symbols?.length) p.set('symbols', q.symbols.join(','))
   if (q.withPrices !== undefined) p.set('withPrices', String(q.withPrices))
+  if (q.includeIndexes) p.set('includeIndexes', 'true')
   p.set('page', String(q.page ?? 1))
   p.set('pageSize', String(q.pageSize ?? 50))
   return p.toString()

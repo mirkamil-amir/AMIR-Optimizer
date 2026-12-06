@@ -1,13 +1,14 @@
 # Watchlist
 
-A personal list of stocks a user follows without holding them. Watching a stock is **not a purchase**: it never creates
+A personal list of stocks, ETFs and indexes a user follows without holding them (indexes since AMIR-71, D-87). Watching is
+**not a purchase**: it never creates
 orders, never changes a portfolio, optimization run or the temporary stock selection.
 
 ## Behaviour
 
 | Action | Where | What happens |
 |---|---|---|
-| Add | `/watchlist` search box (name or ticker), Watch button on the stock page and in the stock browser's detail panel | `POST /api/v1/watchlist {symbol}`. 404 for an unknown symbol, 409 if already watched or the list has 100 entries. If fewer than 20 daily prices from the last five years are stored, a history download is queued (same on-demand download as the stock browser, max 50 symbols per user request) and the response says so. |
+| Add | `/watchlist` search box (name or ticker; finds stocks, ETFs and indexes – `includeIndexes=true`; ETF and index rows show their kind and what they track instead of a sector), Watch button on the stock page and in the stock browser's detail panel | `POST /api/v1/watchlist {symbol}`. 404 for an unknown symbol, 409 if already watched or the list has 100 entries. If fewer than 20 daily prices from the last five years are stored, a history download is queued (same on-demand download as the stock browser, max 50 symbols per user request) and the response says so. |
 | List | `/watchlist` | `GET /api/v1/watchlist?range=1M|3M|6M|1Y|5Y`: each row has the stock's metadata (incl. sector and index membership, shown as "Industrials · DAX 40") – the company name first and in bold (the link to the stock page), then the ticker (AMIR-57) –, latest quote with provenance (kind, as-of, provider, retrieved, cached/stale/SIMULATED), the change over the range and a 60-point sparkline. |
 | Refresh one | Refresh button per row / on the stock page | `POST /api/v1/stocks/{symbol}/quote/refresh` (30 s cooldown per stock). |
 | Stock list trend | New portfolio / Choose stocks, column "1 month" | `GET /api/v1/stocks/trends?symbols=…&range=1M`: the same change and 60-point sparkline (`PriceHistory.Slice` + `PriceHistory.Downsample`) for one page of the stock list, up to 200 symbols in two batched queries; unknown symbols are skipped, stocks without enough history get a null change with the reason. Not owned data; any approved account. |
@@ -21,7 +22,9 @@ explicit actions above, so opening the page never triggers uncontrolled provider
 
 ## Stock page
 
-A row opens `/stocks/:symbol`: latest price with provenance, then one card with the tabs **Price history**,
+A row (or a name in Atlas, with "Back to Atlas") opens `/stocks/:symbol`. An ETF or an index shows its kind and what it
+tracks, its price history and news only; an index is shown in points, says it cannot be bought and has no "Add to
+selection" (D-87). A stock: latest price with provenance, then one card with the tabs **Price history**,
 **Accounting** and **Analyst data** (AMIR-59) – the same card as in the stock browser's detail panel (see
 [market-data.md](market-data.md#analyst-data)) – then the company overview and company news. Previous/next step through
 the watchlist order; the chosen tab stays.

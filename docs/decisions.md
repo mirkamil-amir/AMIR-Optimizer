@@ -2,6 +2,17 @@
 
 Short records of decisions that are not obvious from the code. Newest first. Format: context → decision → consequences.
 
+## D-87 ETFs and indexes have their own page and can be watched (2026-12-06)
+**Context:** Atlas listed ETFs and indexes but nothing showed their price development; the instrument page
+(`/stocks/:symbol`) opened only from Radar and stock lists, and Radar's search left indexes out.
+**Decision (owner):** a name in Atlas (Stocks, ETFs, Indexes) opens that page, with "Back to Atlas" to the same tab.
+The page follows the kind (`lib/instrument-kind.ts`): a stock keeps every card; an ETF or index shows its kind and what it
+tracks, its price history and news only (no accounting, analyst data, description or labels); an index shows points, not
+money, says it cannot be bought and has no "Add to selection". Radar's search also finds indexes (`includeIndexes=true` on
+`GET /api/v1/stocks`, off for every other list) and its rows show kind and Tracks instead of a sector.
+**Consequences:** `StockListItemDto.Tracks` (from the catalogue text, D-86). Indexes still never enter a selection,
+optimization or portfolio.
+
 ## D-86 A benchmark is an index or an ETF, never a single stock (2026-12-06)
 **Context:** Solver's Mandate and Settings listed every stock of the catalogue as a possible benchmark (by ticker only, one
 long list), Pilot only the market benchmarks, Pattern none at all, and the server accepted any instrument.
