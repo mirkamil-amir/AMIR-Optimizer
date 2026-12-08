@@ -8,7 +8,8 @@ Prioritized follow-up work after the 2026-10-15 pass. Order reflects dependencie
   check and run Math Optimizations, ML Optimizations, backtests and their comparison, as unsaved drafts (AMIR-74);
   actions with confirmation – save an optimization, create a portfolio, Arena comparisons, trade proposal, simulated trades
   executed only after the owner confirms (AMIR-76); hardening – progress and Stop, daily limits, usage report and cost
-  estimate, retention, an access setting for every approved user (AMIR-77).
+  estimate, retention, an access setting for every approved user (AMIR-77); waiting cards kept in view, newer cards
+  replace older ones, a resizable panel (AMIR-78).
 * Open: streamed text, opening Pilot to students (owner's decision: `Pilot__Access`), answer-quality measurement.
 
 ## 1. Licensed, point-in-time data (blocks any commercial use and any credible backtest claim)

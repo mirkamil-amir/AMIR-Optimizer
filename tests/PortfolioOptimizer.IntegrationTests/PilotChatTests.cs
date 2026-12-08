@@ -213,6 +213,39 @@ public sealed class PilotChatTests(PilotChatTests.Shared shared) : IClassFixture
         Assert.True(instrument.RootElement.GetProperty("history").GetProperty("points").GetArrayLength() > 1);
     }
 
+    [Fact]
+    public async Task LongSearches_ComeAsACompactTable_AndOneAnswerRunsAtMost20Tools()
+    {
+        // A whole sector in one search (AMIR-78): compact rows, each price with its date and kind, within the result limit.
+        _model.EnqueueToolCall("search_instruments", new { sector = "Information Technology", kind = "stock", limit = 100 });
+        _model.EnqueueText("A list.");
+        var c = await (await Start(_admin, "List technology stocks")).ReadAsync<PilotConversationDto>();
+        var result = Result(c.Messages.Single(m => m.Role == "tool"));
+        Assert.True(result.GetProperty("matches").GetInt32() > 25, result.ToString());
+        var columns = result.GetProperty("columns").EnumerateArray().Select(x => x.GetString()).ToList();
+        Assert.Equal(["symbol", "name", "kind", "sector", "exchange", "currency", "price", "priceDate", "priceKind", "storedDays", "flags"], columns);
+        var rows = result.GetProperty("rows").EnumerateArray().ToList();
+        Assert.InRange(rows.Count, 26, PilotToolbox.MaxSearchResults);
+        Assert.All(rows, r => Assert.Equal("Information Technology", r[3].GetString()));
+        // Matrix marks short history itself (under 252 stored days), so the model need not judge it.
+        Assert.All(rows, r => Assert.Equal(r[9].GetInt32() < 252, r[10].GetString()!.Contains("shortHistory")));
+        Assert.Contains(rows, r => r[0].GetString() == "AAPL" && !r[10].GetString()!.Contains("shortHistory")); // 3 years seeded
+        Assert.True(c.Messages.Single(m => m.Role == "tool").Content!.Length <= PilotChatService.MaxToolResultChars); // not cut off
+        Assert.DoesNotContain("truncated", c.Messages.Single(m => m.Role == "tool").Content);
+
+        // 25 calls asked for at once: 20 run.
+        _model.Enqueue(_ => new ChatResponse(null, [.. Enumerable.Range(0, 25).Select(i => new ChatToolCall($"call_many_{i}", "list_markets", "{}"))], "test-script", 1, 1, 1));
+        _model.EnqueueText("Done.");
+        c = await (await Start(_admin, "Many")).ReadAsync<PilotConversationDto>();
+        Assert.Equal(PilotChatService.MaxToolCalls, c.Messages.Count(m => m.Role == "tool"));
+        Assert.Equal(20, PilotChatService.MaxToolCalls);
+
+        // The markets arrive whole (they were cut off before), with the exact index codes and sector names to filter by.
+        var markets = Result(c.Messages.First(m => m.Role == "tool"));
+        Assert.Contains(markets.GetProperty("sectors").EnumerateArray(), s => s.GetString() == "Information Technology");
+        Assert.Contains(markets.GetProperty("markets").EnumerateArray(), m => m.GetProperty("indices").EnumerateArray().Any(i => i.GetProperty("code").GetString() == "SP500"));
+    }
+
     private static JsonElement Result(PilotMessageDto tool)
     {
         Assert.False(tool.Failed, tool.Content);

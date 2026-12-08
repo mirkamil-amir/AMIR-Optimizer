@@ -126,7 +126,7 @@ updates its entry in [docs/quant/formula-reference.md](docs/quant/formula-refere
   `Pilot__RetentionDays`. The model
   (`IChatModel`: `OpenAiChatModel`, `MockChatModel` = test script) works only through `PilotToolbox` tools that call the
   owner-scoped application services as the signed-in user – no tool takes a user id, figures come from the services,
-  never from the model. Limits per message (6 model calls, 12 tool calls, 160 s); a failure is recorded by Matrix in its
+  never from the model. Limits per message (6 model calls, 20 tool calls, 160 s); a failure is recorded by Matrix in its
   own words, never answered in the model's place; every step is stored (no hidden reasoning). Tools read, run
   unsaved drafts (AMIR-74: Math and ML Optimizations, backtests – D-80, nothing stored) or *prepare* an action (AMIR-76:
   save, create a portfolio, Arena comparison, trade proposal, execute simulated trades) that runs only when the owner

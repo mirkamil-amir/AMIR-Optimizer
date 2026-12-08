@@ -17,6 +17,9 @@ earlier conversations (open or delete). Each answer can be unfolded under "Used:
 its arguments and the exact result it got. Answers are AI-written: check figures in the app; nothing is investment advice.
 While Pilot answers, the panel shows its steps ("Reading your message", then each tool) and a **Stop** button; under the
 input, today's use against the daily limits.
+Cards still waiting for your click are listed under **Waiting for you** above the message box, each with its buttons and
+"Show card" (AMIR-78). Drag the panel's left edge to make it wider or narrower (arrow keys when it has focus, double-click
+for the default); the width is kept in this browser, between 352 px and 1,000 px and leaving 320 px of the page.
 
 ## How an answer is made
 
@@ -26,7 +29,7 @@ input, today's use against the daily limits.
 2. Sends Matrix's instructions (`SystemPrompt`), the conversation so far (the last 60 entries, from a user message on;
    Matrix's own failure notes left out) and the tool definitions to the chat model (`IChatModel`).
 3. If the model asks for tools, each call runs through `PilotToolbox` as the signed-in user, and its result (JSON, at
-   most 12,000 characters) is stored and sent back. Up to 6 model calls and 12 tool calls per message; the last call
+   most 12,000 characters) is stored and sent back. Up to 6 model calls and 20 tool calls per message (12 before AMIR-78); the last call
    offers no tools and asks for an answer with what was found. The whole answer has 160 s.
 4. The model's final text is stored with provider, model and token counts.
 
@@ -40,7 +43,7 @@ the model can read ("not found", a validation message); unknown tools are refuse
 |---|---|---|
 | `list_portfolios` | Read your portfolios | `PortfolioService.ListAsync` |
 | `get_portfolio` | Read a portfolio | `PortfolioService.GetAsync`, `PortfolioAnalyticsService.GetHoldingsAsync` |
-| `search_instruments` | Search the catalogue | `StockDiscoveryService.SearchAsync` (stocks, ETFs, indexes) |
+| `search_instruments` | Search the catalogue | `StockDiscoveryService.SearchAsync` (stocks, ETFs, indexes; by name, sector, index, country; up to 25 in detail, up to 100 as a compact table with each price's date, kind and flags – AMIR-78) |
 | `get_instrument` | Read an instrument and its prices | `StockDiscoveryService.GetAsync`, `GetHistoryAsync` |
 | `list_markets` | Read the markets | `StockDiscoveryService.GetMarketsAsync` |
 | `list_benchmarks` | Read the benchmarks | `BenchmarkService.ListAsync` |
@@ -98,7 +101,7 @@ and rules the app uses and store a `PilotAction` (status Pending, 24 hours to de
 | Tool | What it prepares | Runs on confirm (`PilotActionRunner`) |
 |---|---|---|
 | `save_optimization` | save an unsaved Math or ML Optimization draft (finished, portfolio active) | `OptimizationService.SaveAsync` / `MlExperimentService.SaveAsync` |
-| `create_portfolio` | name, currency, simulated starting cash, optional universe (symbols must exist) | `PortfolioService.CreateAsync` |
+| `create_portfolio` | name, currency, simulated starting cash, optional universe – symbols Matrix does not know are left out and listed on the card, stocks under 252 days of prices are listed as "Short history" (AMIR-78) | `PortfolioService.CreateAsync` |
 | `compare_optimizations` | Arena comparison of two **saved** optimizations of one portfolio; benchmark and costs from its settings | `StrategyComparisonService.CreateAsync` (background job) |
 | `create_trade_proposal` | proposal from a **saved** optimization (ML: its target weights) – trades nothing | `TradingService.CreateFromRunAsync` / `RebalancePreviewAsync` |
 | `execute_trades` | a pending proposal; the card lists every order and the totals | `TradingService.ExecuteAsync`, idempotency key `pilot-<action id>` |
@@ -116,6 +119,16 @@ and rules the app uses and store a `PilotAction` (status Pending, 24 hours to de
 * **Matrix tells the model:** an `event` entry in the chat ("Matrix: the owner confirmed … Done: … Result: {ids}") is sent
   to the model as a system turn in the next answer, so it continues with the new ids and never claims something happened
   before.
+* **Long lists** (AMIR-78): asked for 50 AI stocks, Pilot searched company by company and ran out of tool calls at 27. Now a
+  search returns up to 100 stocks as a compact table (`PilotToolbox.MaxSearchResults`), the instructions say to search by
+  sector, index and country and to let `create_portfolio` check the symbols, and an answer may use 20 tool calls (was 12).
+  `list_markets` is compact (it arrived cut off) and names the sectors; rows flag `shortHistory`; the card lists every stock,
+  the ones left out and those with short history – facts from Matrix, since the model had called stocks with years of
+  prices "short history" from memory.
+* **A newer card replaces an older one** for the same thing (AMIR-78): the same portfolio name, optimization, pair of
+  optimizations or proposal. The waiting card becomes **Superseded** (nothing ran; it can no longer be confirmed), and the
+  tool result tells the model `replacedEarlierCards`. Each request to the model includes Matrix's note listing the cards
+  still waiting (title, button, id), so when the owner writes "confirm", Pilot points to the button under "Waiting for you".
 * **Trades take two confirmations:** the proposal first, its execution second. They are simulated paper trades at the
   latest stored prices – no real orders.
 
@@ -198,8 +211,9 @@ account. Chats are kept for `Pilot__RetentionDays` after their last use (see Har
 catalogue tools; analysis as unsaved drafts – check, run, two backtests compared, nothing stored – and refusals: a saved run,
 bad settings, another user's portfolio, too few stocks for ML), `StrategyComparisonTests.Pilot_RunsAnMlOptimization_AndBacktestsIt_AsUnsavedDrafts`,
 `PilotActionTests` (prepare changes nothing; confirm runs once, also with two clicks at once; decline, expiry, another
-administrator 404, a student 403; trades need two confirmations and list every order; Arena comparison; refusals),
+administrator 404, a student 403; trades need two confirmations and list every order; Arena comparison; refusals; a newer card
+replaces the waiting one, and Pilot is told which cards wait),
 `PilotHardeningTests` (one answer at a time, progress and Stop leaving no tool call open, daily limits that survive deleting
 a chat, usage report and cost estimate, access setting, retention and restart recovery),
 `OpenAiChatModelTests` (request and response shape, failures, key handling, instructions), `pilot-action-card.test.tsx`,
-`pilot-text.test.ts` (incl. links only to pages of the app), `app-shell.test.tsx` (panel), `e2e/pilot.spec.ts`.
+`pilot-text.test.ts` (incl. links only to pages of the app), `app-shell.test.tsx` (panel, waiting cards, resizing), `pilot-width.test.ts`, `e2e/pilot.spec.ts`.

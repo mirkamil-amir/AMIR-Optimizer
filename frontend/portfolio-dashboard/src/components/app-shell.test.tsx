@@ -20,11 +20,15 @@ const pilotStatus = {
   available: true, provider: 'Mock', model: 'test-script', reason: null, isTestScript: true, tools: [], access: 'Administrators', retentionDays: 180,
   usage: { date: '2026-12-06', messages: 3, messageLimit: 100, tokens: 1000, tokenLimit: 2000000, estimatedCost: null, costCurrency: 'USD' },
 }
+const pilotChat = vi.hoisted(() => ({ current: undefined as unknown, decide: [] as unknown[] }))
 vi.mock('@/lib/queries', () => ({
   useMarketSummary: () => ({ data: summary.current }),
   usePilotStatus: () => ({ data: pilotStatus }),
   usePilotConversations: () => ({ data: [], isLoading: false }),
-  usePilotConversation: () => ({ data: undefined, isLoading: false, isError: false }),
+  usePilotConversation: () => ({ data: pilotChat.current, isLoading: false, isError: false }),
+  useDecidePilotAction: () => ({ mutate: (v: unknown) => pilotChat.decide.push(v), isPending: false, isError: false }),
+  usePilotProgress: () => ({ data: null }),
+  useStopPilot: () => ({ mutate: vi.fn(), isPending: false, isSuccess: false }),
   useSendPilotMessage: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
   useDeletePilotConversation: () => ({ mutate: vi.fn(), isPending: false }),
 }))
@@ -235,5 +239,50 @@ describe('Matrix Pilot panel (D-88)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Pilot' }))
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('complementary', { name: 'Matrix Pilot' })).toBeNull()
+  })
+
+  it('keeps waiting cards above the message box, each with its own buttons (AMIR-78)', async () => {
+    auth.current = { user: user(true), isAdministrator: true, canUsePilot: true, logout: async () => {} }
+    const action = (id: string, status: string, title: string) => ({
+      id, toolCallId: `call-${id}`, kind: 'CreatePortfolio', title, details: { facts: [], orders: [], note: null }, confirmLabel: 'Create portfolio',
+      status, resultText: null, openInApp: null, error: null, createdAtUtc: '2026-12-06T22:00:00Z', expiresAtUtc: '2099-01-01T00:00:00Z', decidedAtUtc: null,
+    })
+    sessionStorage.setItem('matrix.pilot', JSON.stringify({ open: true, conversationId: 'c1' }))
+    pilotChat.decide.length = 0
+    pilotChat.current = {
+      id: 'c1', title: 'AI', createdAtUtc: '', updatedAtUtc: '', messages: [],
+      actions: [action('a1', 'Superseded', 'Create the portfolio “AI” (old)'), action('a2', 'Pending', 'Create the portfolio “AI”')],
+    }
+    try {
+      renderAt('/')
+      const waiting = screen.getByRole('region', { name: 'Waiting for you' })
+      expect(within(waiting).getByText('Create the portfolio “AI”')).toBeInTheDocument()
+      expect(within(waiting).queryByText('Create the portfolio “AI” (old)')).toBeNull() // replaced: not waiting
+      await userEvent.click(within(waiting).getByRole('button', { name: 'Create portfolio' }))
+      expect(pilotChat.decide).toEqual([{ actionId: 'a2', confirm: true }])
+    } finally {
+      pilotChat.current = undefined
+      sessionStorage.removeItem('matrix.pilot')
+    }
+  })
+
+  it('can be made wider or narrower from its left edge, and remembers the width (AMIR-78)', async () => {
+    auth.current = { user: user(true), isAdministrator: true, canUsePilot: true, logout: async () => {} }
+    localStorage.removeItem('matrix.pilot.width')
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1600 })
+    renderAt('/')
+    await userEvent.click(screen.getByRole('button', { name: 'Pilot' }))
+    const edge = screen.getByRole('separator', { name: 'Resize Pilot' })
+    expect(edge).toHaveAttribute('aria-valuenow', '416')
+    edge.focus()
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}')
+    expect(edge).toHaveAttribute('aria-valuenow', '448')
+    expect(screen.getByRole('complementary', { name: 'Matrix Pilot' }).style.getPropertyValue('--pilot-w')).toBe('448px')
+    expect(localStorage.getItem('matrix.pilot.width')).toBe('448')
+    await userEvent.keyboard('{End}')
+    expect(edge).toHaveAttribute('aria-valuenow', '1000')
+    await userEvent.dblClick(edge)
+    expect(edge).toHaveAttribute('aria-valuenow', '416')
+    localStorage.removeItem('matrix.pilot.width')
   })
 })
