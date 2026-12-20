@@ -14,6 +14,8 @@ public static class FxSources
 {
     public const string Ecb = "ECB";
     public const string Mock = "MockFx";
+    /// <summary>Daily EUR/xxx market closes from Yahoo for currencies the ECB does not publish (AMIR-80, D-90).</summary>
+    public const string MarketCloses = "YahooFx";
 }
 
 /// <summary>One series converted into the base currency, with what was needed to do it.</summary>
@@ -154,11 +156,52 @@ public sealed class FxService(IApplicationDbContext db, IEnumerable<IFxRateProvi
     public async Task<IReadOnlySet<string>> SupportedCurrenciesAsync(CancellationToken ct) => SupportedCurrencies(await ActiveSourceIsSimulatedAsync(ct));
 
     public IReadOnlySet<string> SupportedCurrencies(bool simulatedPrices) =>
-        new HashSet<string>(ProviderFor(simulatedPrices).SupportedCurrencies.Append(FxTable.Pivot));
+        new HashSet<string>(ProviderFor(simulatedPrices).SupportedCurrencies
+            .Concat(simulatedPrices ? [] : MarketCloses()?.SupportedCurrencies ?? new HashSet<string>())
+            .Append(FxTable.Pivot));
+
+    /// <summary>The source of daily market closes for currencies the ECB does not publish (AMIR-80), if registered.</summary>
+    private IFxRateProvider? MarketCloses() => providers.FirstOrDefault(p => p.Name == FxSources.MarketCloses);
+
+    /// <summary>
+    /// The source of one currency's rates (AMIR-80, D-90): simulated prices use simulated rates only; real prices use the ECB
+    /// reference rate where one is published (or was, for discontinued currencies), else the market closes of the price
+    /// provider for currencies of Matrix's exchanges; null when there is no source.
+    /// </summary>
+    public IFxRateProvider? SourceFor(string currency, bool simulatedPrices)
+    {
+        var primary = ProviderFor(simulatedPrices);
+        if (HasRates(primary, currency)) return primary;
+        if (simulatedPrices) return null;
+        return MarketCloses() is { } market && market.SupportedCurrencies.Contains(currency) ? market : null;
+    }
+
+    /// <summary>
+    /// Why prices in a currency could not be converted once its exchange is added (AMIR-80), or null when they can: an ECB
+    /// currency, simulated prices (simulated rates exist for any currency), or recent EUR/xxx market closes from Yahoo.
+    /// </summary>
+    public async Task<string?> NewCurrencyProblemAsync(string currency, bool simulatedPrices, CancellationToken ct)
+    {
+        currency = Domain.Currencies.Normalize(currency);
+        if (simulatedPrices || HasRates(currency, simulatedPrices)) return null;
+        if (MarketCloses() is not { } market) return $"No exchange rates are available for {currency}.";
+        return await market.CanQuoteAsync(currency, ct) ? null : $"Yahoo Finance publishes no recent EUR/{currency} closes, so {currency} prices could not be converted.";
+    }
 
     /// <summary>Currently published or discontinued with stored history (historical conversions only).</summary>
     private static bool HasRates(IFxRateProvider provider, string currency) =>
         currency == FxTable.Pivot || provider.SupportedCurrencies.Contains(currency) || provider.DiscontinuedCurrencies.ContainsKey(currency);
+
+    private bool HasRates(string currency, bool simulatedPrices) => SourceFor(currency, simulatedPrices) is not null;
+
+    /// <summary>Currencies grouped by their rate source (EUR left out).</summary>
+    private List<(IFxRateProvider Provider, List<string> Currencies)> BySource(IEnumerable<string> currencies, bool simulatedPrices) =>
+        currencies.Where(c => c != FxTable.Pivot).Distinct()
+            .Select(c => (Currency: c, Source: SourceFor(c, simulatedPrices)))
+            .Where(x => x.Source is not null)
+            .GroupBy(x => x.Source!.Name)
+            .Select(g => (g.First().Source!, g.Select(x => x.Currency).ToList()))
+            .ToList();
 
     /// <summary>
     /// A missing currency is fetched together with every other published currency when the range is at most this long: one
@@ -173,25 +216,34 @@ public sealed class FxService(IApplicationDbContext db, IEnumerable<IFxRateProvi
     {
         var provider = ProviderFor(simulatedPrices);
         var needed = currencies.Select(Domain.Currencies.Normalize).Where(c => c != FxTable.Pivot).Distinct().ToList();
-        var unsupported = needed.Where(c => !HasRates(provider, c)).ToList();
+        var unsupported = needed.Where(c => !HasRates(c, simulatedPrices)).ToList();
         if (unsupported.Count > 0)
-            throw new ValidationException("currency", $"No reference rates are published for {string.Join(", ", unsupported)}; such assets cannot be converted.");
+            throw new ValidationException("currency", $"No exchange rates are available for {string.Join(", ", unsupported)}; such assets cannot be converted.");
         var start = from.AddDays(-(FxTable.DefaultMaxCarryForwardDays + 3));
         var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
         var end = to > today ? today : to;
-        if (needed.Count > 0) await EnsureAsync(provider, needed, start, end, ct);
+        var groups = BySource(needed, simulatedPrices);
+        foreach (var (source, list) in groups) await EnsureAsync(source, list, start, end, ct);
 
-        var rows = await db.FxRates.AsNoTracking()
-            .Where(r => r.Source == provider.Name && needed.Contains(r.Currency) && r.Date >= start && r.Date <= end)
-            .Select(r => new { r.Currency, r.Date, r.UnitsPerEur })
-            .ToListAsync(ct);
-        // The last observation before the window as well, so that a gap is reported with its real age instead of "no rates".
-        var earlier = await db.FxRates.AsNoTracking()
-            .Where(r => r.Source == provider.Name && needed.Contains(r.Currency) && r.Date < start)
-            .GroupBy(r => r.Currency)
-            .Select(g => g.OrderByDescending(r => r.Date).Select(r => new { r.Currency, r.Date, r.UnitsPerEur }).First())
-            .ToListAsync(ct);
-        return new FxTable(provider.Name, provider.IsSimulated, rows.Concat(earlier).Select(r => (r.Currency, r.Date, (double)r.UnitsPerEur)));
+        // Each currency is read from its own source only (one source per currency, never mixed within a currency).
+        var observations = new List<(string Currency, DateOnly Date, double Rate)>();
+        foreach (var (source, list) in groups)
+        {
+            var name = source.Name;
+            var rows = await db.FxRates.AsNoTracking()
+                .Where(r => r.Source == name && list.Contains(r.Currency) && r.Date >= start && r.Date <= end)
+                .Select(r => new { r.Currency, r.Date, r.UnitsPerEur })
+                .ToListAsync(ct);
+            // The last observation before the window as well, so that a gap is reported with its real age instead of "no rates".
+            var earlier = await db.FxRates.AsNoTracking()
+                .Where(r => r.Source == name && list.Contains(r.Currency) && r.Date < start)
+                .GroupBy(r => r.Currency)
+                .Select(g => g.OrderByDescending(r => r.Date).Select(r => new { r.Currency, r.Date, r.UnitsPerEur }).First())
+                .ToListAsync(ct);
+            observations.AddRange(rows.Concat(earlier).Select(r => (r.Currency, r.Date, (double)r.UnitsPerEur)));
+        }
+        var label = groups.Count == 0 ? provider.Name : string.Join(" + ", groups.Select(g => g.Provider.Name));
+        return new FxTable(label, provider.IsSimulated, observations);
     }
 
     /// <summary>Converts native series of the given assets into <paramref name="baseCurrency"/>.</summary>
@@ -207,13 +259,12 @@ public sealed class FxService(IApplicationDbContext db, IEnumerable<IFxRateProvi
         FxTable? fx = null;
         if (foreign.Count > 0)
         {
-            var provider = ProviderFor(simulated);
             var currencies = foreign.Select(kv => nativeCurrencyBySymbol[kv.Key]).Append(baseCurrency).Distinct().ToList();
-            var unsupported = currencies.Where(c => !HasRates(provider, c)).ToHashSet();
+            var unsupported = currencies.Where(c => !HasRates(c, simulated)).ToHashSet();
             foreach (var (symbol, _) in foreign.Where(kv => unsupported.Contains(nativeCurrencyBySymbol[kv.Key])))
-                excluded[symbol] = $"No {nativeCurrencyBySymbol[symbol]} reference rates are published, so its prices cannot be converted to {baseCurrency}.";
+                excluded[symbol] = $"No {nativeCurrencyBySymbol[symbol]} exchange rates are available, so its prices cannot be converted to {baseCurrency}.";
             if (unsupported.Contains(baseCurrency))
-                throw new ValidationException("currency", $"No {baseCurrency} reference rates are published; choose another base currency.");
+                throw new ValidationException("currency", $"No {baseCurrency} exchange rates are available; choose another base currency.");
             var dated = foreign.Where(kv => !excluded.ContainsKey(kv.Key)).ToList();
             if (dated.Count > 0)
                 fx = await GetTableAsync(currencies.Where(c => !unsupported.Contains(c)), dated.Min(kv => kv.Value.Points[0].Date), dated.Max(kv => kv.Value.Points[^1].Date), simulated, ct);
@@ -242,6 +293,11 @@ public sealed class FxService(IApplicationDbContext db, IEnumerable<IFxRateProvi
             notes.Insert(0, $"Prices in {string.Join(", ", nativeCurrencies)} were converted to {baseCurrency} with the reference rate of each price date " +
                             $"(units of {baseCurrency} per unit of the local currency; weekends/holidays use the previous rate, at most {FxTable.DefaultMaxCarryForwardDays} days old). " +
                             "Returns in the base currency include currency movements. Closing prices of different markets are not simultaneous.");
+        // Currencies without an ECB reference rate (AMIR-80) are named with their source, every time they are used.
+        var closes = nativeCurrencies.Append(baseCurrency).Distinct().Where(c => SourceFor(c, simulated)?.Name == FxSources.MarketCloses).Order().ToList();
+        if (closes.Count > 0 && fx is not null)
+            notes.Insert(1, $"{string.Join(", ", closes)}: the ECB publishes no reference rate, so daily {string.Join(", ", closes.Select(c => "EUR/" + c))} market closes from Yahoo Finance were used " +
+                            "(about 23:00 London time, not reference rates).");
         notes.AddRange(_downloadNotes.Distinct());
         return new CurrencyConversionResult(baseCurrency, converted, excluded, notes, fx?.Source, fx?.IsSimulated ?? false);
     }
@@ -282,14 +338,15 @@ public sealed class FxService(IApplicationDbContext db, IEnumerable<IFxRateProvi
     public async Task<Dtos.FxBoardDto> BoardAsync(string baseCurrency, IReadOnlyCollection<string> quotes, CancellationToken ct)
     {
         baseCurrency = Domain.Currencies.Normalize(baseCurrency);
-        var list = quotes.Select(Domain.Currencies.Normalize).Where(q => q != baseCurrency).Distinct().Take(32).ToList();
+        var list = quotes.Select(Domain.Currencies.Normalize).Where(q => q != baseCurrency).Distinct().Take(64).ToList(); // every supported currency fits on one board
         var simulated = await ActiveSourceIsSimulatedAsync(ct);
         var provider = ProviderFor(simulated);
         var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
         if (provider.DiscontinuedCurrencies.TryGetValue(baseCurrency, out var baseUntil))
             throw new ValidationException("base", FxDiscontinued.Reason(baseCurrency, baseUntil));
         // Discontinued currencies have no current rate: explained, never fetched (their series ended).
-        var unsupported = list.Where(q => q != FxTable.Pivot && !provider.SupportedCurrencies.Contains(q)).ToHashSet();
+        var unsupported = list.Where(q => q != FxTable.Pivot && !provider.DiscontinuedCurrencies.ContainsKey(q) && !HasRates(q, simulated)).ToHashSet();
+        unsupported.UnionWith(list.Where(provider.DiscontinuedCurrencies.ContainsKey));
         var table = await GetTableAsync(list.Where(q => !unsupported.Contains(q)).Append(baseCurrency), today.AddDays(-45), today, simulated, ct);
         var rows = new List<Dtos.FxBoardRowDto>();
         foreach (var q in list)
@@ -301,7 +358,7 @@ public sealed class FxService(IApplicationDbContext db, IEnumerable<IFxRateProvi
             }
             if (unsupported.Contains(q))
             {
-                rows.Add(new(q, null, null, null, null, $"No {q} reference rates are published."));
+                rows.Add(new(q, null, null, null, null, $"No {q} exchange rates are available."));
                 continue;
             }
             var series = table.ObservedSeries(baseCurrency, q, today.AddDays(-45), today);
@@ -318,7 +375,9 @@ public sealed class FxService(IApplicationDbContext db, IEnumerable<IFxRateProvi
             rows.Add(new(q, last.Rate, last.Date, d1, m1, null));
         }
         return new Dtos.FxBoardDto(baseCurrency, table.Source, table.IsSimulated, rows,
-            $"{(table.IsSimulated ? "SIMULATED" : "Reference")} rates, units per one {baseCurrency}; published once per business day (not live).");
+            $"{(table.IsSimulated ? "SIMULATED" : "Reference")} rates, units per one {baseCurrency}; published once per business day (not live)." +
+            (rows.Any(r => r.Rate is not null && (SourceFor(r.Quote, simulated)?.Name == FxSources.MarketCloses || SourceFor(baseCurrency, simulated)?.Name == FxSources.MarketCloses))
+                ? " Currencies without an ECB reference rate use daily market closes from Yahoo Finance." : ""));
     }
 
     public async Task<FxQuote> LatestAsync(string from, string to, bool simulatedPrices, CancellationToken ct)
@@ -337,18 +396,24 @@ public sealed class FxService(IApplicationDbContext db, IEnumerable<IFxRateProvi
     /// </summary>
     public async Task<IReadOnlyList<FxGap>> MissingRatesAsync(IEnumerable<string> currencies, DateOnly from, DateOnly to, bool simulatedPrices, CancellationToken ct)
     {
-        var (provider, needed, start, end) = Window(currencies, from, to, simulatedPrices);
-        return needed.Count == 0 ? [] : await GapsAsync(provider, needed, start, end, ct);
+        var (groups, start, end) = Window(currencies, from, to, simulatedPrices);
+        var gaps = new List<FxGap>();
+        foreach (var (provider, needed) in groups) gaps.AddRange(await GapsAsync(provider, needed, start, end, ct));
+        return gaps;
     }
 
     /// <summary>Starts (or joins) the download of the missing rates without waiting; true when one is running afterwards.</summary>
     public async Task<bool> StartDownloadAsync(IEnumerable<string> currencies, DateOnly from, DateOnly to, bool simulatedPrices, CancellationToken ct)
     {
-        var (provider, needed, start, end) = Window(currencies, from, to, simulatedPrices);
-        if (needed.Count == 0) return false;
-        var gaps = await GapsAsync(provider, needed, start, end, ct);
-        if (gaps.Count > 0) downloader.Start(provider.Name, gaps);
-        return downloader.IsRunning(provider.Name);
+        var (groups, start, end) = Window(currencies, from, to, simulatedPrices);
+        var running = false;
+        foreach (var (provider, needed) in groups)
+        {
+            var gaps = await GapsAsync(provider, needed, start, end, ct);
+            if (gaps.Count > 0) downloader.Start(provider.Name, gaps);
+            running |= downloader.IsRunning(provider.Name);
+        }
+        return running;
     }
 
     /// <summary>
@@ -369,15 +434,15 @@ public sealed class FxService(IApplicationDbContext db, IEnumerable<IFxRateProvi
     }
 
     /// <summary>True while rates of the source used with these prices are being downloaded.</summary>
-    public bool IsDownloading(bool simulatedPrices) => downloader.IsRunning(ProviderFor(simulatedPrices).Name);
+    public bool IsDownloading(bool simulatedPrices) =>
+        downloader.IsRunning(ProviderFor(simulatedPrices).Name) || (!simulatedPrices && downloader.IsRunning(FxSources.MarketCloses));
 
-    /// <summary>Provider, convertible non-EUR currencies and the stored-rate window GetTableAsync would need.</summary>
-    private (IFxRateProvider Provider, List<string> Needed, DateOnly Start, DateOnly End) Window(IEnumerable<string> currencies, DateOnly from, DateOnly to, bool simulatedPrices)
+    /// <summary>Convertible non-EUR currencies by rate source and the stored-rate window GetTableAsync would need.</summary>
+    private (List<(IFxRateProvider Provider, List<string> Currencies)> Groups, DateOnly Start, DateOnly End) Window(IEnumerable<string> currencies, DateOnly from, DateOnly to, bool simulatedPrices)
     {
-        var provider = ProviderFor(simulatedPrices);
-        var needed = currencies.Select(Domain.Currencies.Normalize).Where(c => c != FxTable.Pivot && HasRates(provider, c)).Distinct().ToList();
+        var groups = BySource(currencies.Select(Domain.Currencies.Normalize), simulatedPrices);
         var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
-        return (provider, needed, from.AddDays(-(FxTable.DefaultMaxCarryForwardDays + 3)), to > today ? today : to);
+        return (groups, from.AddDays(-(FxTable.DefaultMaxCarryForwardDays + 3)), to > today ? today : to);
     }
 
     /// <summary>

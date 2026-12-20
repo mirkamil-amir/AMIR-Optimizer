@@ -35,6 +35,65 @@ public sealed class FundamentalsTests
         Assert.Equal(new DateOnly(2026, 11, 17), m.AsOf);
     }
 
+    /// <summary>
+    /// F-FUN-019 (owner, 2026-12-20): without a reported market capitalization Matrix estimates it as the listing's last
+    /// stored close × the shares outstanding at the latest fiscal year end, marked as an estimate. TSMC-like figures.
+    /// </summary>
+    [Fact]
+    public void MarketCap_NotReported_IsEstimatedFromLastCloseTimesShares_AndMarked()
+    {
+        var facts = new List<FactPoint>
+        {
+            Fy("OrdinarySharesNumber", Y24, 25.0e9, null), Fy("OrdinarySharesNumber", Y25, 25.9e9, null),
+            Fy("ShareIssued", Y25, 26.5e9, null), Fy("StockholdersEquity", Y25, 5e12, "TWD"),
+        };
+        var close = new ListingClose(new DateOnly(2026, 12, 18), 1_100, "TWD");
+
+        var m = FundamentalMetrics.MarketCap(facts, close);
+        Assert.Equal(1_100 * 25.9e9, m.Value!.Value, 0); // latest year's ordinary shares, not shares issued
+        Assert.Equal("TWD", m.Currency);
+        Assert.Equal(new DateOnly(2026, 12, 18), m.AsOf); // the date of the close
+        Assert.True(m.IsEstimate);
+        Assert.Contains("estimated by Matrix", m.Basis);
+        Assert.Contains("2025-12-31", m.Basis);
+
+        // A reported value always wins and is not an estimate.
+        var reported = FundamentalMetrics.MarketCap([.. facts, new("MarketCap", "TTM", new DateOnly(2026, 12, 17), 3e13, "TWD")], close);
+        Assert.Equal(3e13, reported.Value);
+        Assert.False(reported.IsEstimate);
+
+        // Shares issued when ordinary shares are not reported.
+        Assert.Equal(1_100 * 26.5e9, FundamentalMetrics.MarketCap([Fy("ShareIssued", Y25, 26.5e9, null)], close).Value!.Value, 0);
+    }
+
+    [Fact]
+    public void MarketCap_Estimate_NeedsACloseShares_AMatchingCurrency_AndARecentShareCount()
+    {
+        var close = new ListingClose(new DateOnly(2026, 12, 18), 1_100, "TWD");
+        var shares = Fy("OrdinarySharesNumber", Y25, 25.9e9, null);
+
+        var noClose = FundamentalMetrics.MarketCap([shares]);
+        Assert.Null(noClose.Value);
+        Assert.Equal("The source reports no market capitalization.", noClose.Limitation);
+
+        var noShares = FundamentalMetrics.MarketCap([Fy("StockholdersEquity", Y25, 5e12, "TWD")], close);
+        Assert.Null(noShares.Value);
+        Assert.Contains("no share count", noShares.Limitation);
+
+        // A listing traded in another currency than the company reports in (e.g. a depositary receipt): one unit may not be one share.
+        var adr = FundamentalMetrics.MarketCap([shares, Fy("StockholdersEquity", Y25, 5e12, "TWD")], close with { Currency = "USD" });
+        Assert.Null(adr.Value);
+        Assert.Contains("USD", adr.Limitation);
+
+        // A share count from a fiscal year that ended more than 18 months before the close is too old.
+        var stale = FundamentalMetrics.MarketCap([Fy("OrdinarySharesNumber", new DateOnly(2024, 6, 30), 25.9e9, null)], close);
+        Assert.Null(stale.Value);
+        Assert.Contains("2024-06-30", stale.Limitation);
+
+        Assert.Null(FundamentalMetrics.MarketCap([shares], close with { Close = 0 }).Value);
+        Assert.Null(FundamentalMetrics.MarketCap([Fy("OrdinarySharesNumber", Y25, 0, null)], close).Value);
+    }
+
     [Fact]
     public void FreeCashFlow_IsTheLatestFiscalYear()
     {
@@ -49,6 +108,37 @@ public sealed class FundamentalsTests
         var m = FundamentalMetrics.RevenueGrowth(Company());
         Assert.Equal(0.25, m.Value!.Value, 12); // 1000 / 800 − 1
         Assert.Null(m.Currency);
+    }
+
+    /// <summary>
+    /// Taiwan listings (2026-12-20): the source reports revenue only as OperatingRevenue. Revenue and its growth then use it,
+    /// saying so; a company with total revenue keeps it even when operating revenue differs.
+    /// </summary>
+    [Fact]
+    public void Revenue_WithoutTotalRevenue_UsesOperatingRevenue_AndSaysSo()
+    {
+        var taiwan = new List<FactPoint>
+        {
+            Fy("OperatingRevenue", new DateOnly(2024, 12, 31), 2_894.3, "TWD"), Fy("OperatingRevenue", new DateOnly(2025, 12, 31), 3_809.1, "TWD"),
+        };
+        var m = FundamentalMetrics.Compute(taiwan);
+        Assert.Equal(3_809.1, m.Revenue.Value!.Value, 9);
+        Assert.Equal("TWD", m.Revenue.Currency);
+        Assert.Equal(new DateOnly(2025, 12, 31), m.Revenue.AsOf);
+        Assert.Contains("operating revenue", m.Revenue.Basis, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(3_809.1 / 2_894.3 - 1, m.RevenueGrowth.Value!.Value, 12);
+        Assert.Contains("operating revenue", m.RevenueGrowth.Basis, StringComparison.OrdinalIgnoreCase);
+
+        var both = new List<FactPoint>
+        {
+            Fy("TotalRevenue", new DateOnly(2024, 12, 31), 800), Fy("TotalRevenue", new DateOnly(2025, 12, 31), 1000),
+            Fy("OperatingRevenue", new DateOnly(2024, 12, 31), 700), Fy("OperatingRevenue", new DateOnly(2025, 12, 31), 990),
+        };
+        var t = FundamentalMetrics.Compute(both);
+        Assert.Equal(1000, t.Revenue.Value!.Value, 12);
+        Assert.Equal("Revenue, latest fiscal year", t.Revenue.Basis);
+        Assert.Equal(0.25, t.RevenueGrowth.Value!.Value, 12);
+        Assert.Equal("The source reports no revenue.", FundamentalMetrics.Compute([]).Revenue.Limitation);
     }
 
     [Fact]

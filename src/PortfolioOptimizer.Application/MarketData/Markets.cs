@@ -5,6 +5,8 @@ namespace PortfolioOptimizer.Application.MarketData;
 /// <param name="Suffix">Suffix of canonical symbols on this venue (Yahoo convention); empty for US listings.</param>
 /// <param name="AlphaVantageSuffix">Alpha Vantage suffix, or null when Alpha Vantage does not cover the venue.</param>
 /// <param name="TimeZoneId">IANA time zone of the exchange (local trading dates).</param>
+/// <param name="Open">Session open of an exchange added at run time (from the provider); null for built-in venues, whose sessions are in <see cref="Markets.Session"/>.</param>
+/// <param name="Source">Where an added venue's facts came from; null for built-in venues.</param>
 public sealed record MarketVenue(
     string Country,
     string CountryName,
@@ -13,7 +15,14 @@ public sealed record MarketVenue(
     string Currency,
     string Suffix,
     string? AlphaVantageSuffix,
-    string TimeZoneId);
+    string TimeZoneId,
+    TimeOnly? Open = null,
+    TimeOnly? Close = null,
+    string? Source = null)
+{
+    /// <summary>Added at run time (AMIR-80) rather than built in.</summary>
+    public bool IsAdded => Source is not null;
+}
 
 /// <summary>
 /// Supported venues and the canonical symbol convention. Canonical symbols follow Yahoo Finance: US tickers without a
@@ -25,7 +34,80 @@ public static class Markets
 {
     public static readonly MarketVenue UnitedStates = new("US", "United States", "NYSE / NASDAQ", "XNYS", "USD", "", "", "America/New_York");
 
-    public static readonly IReadOnlyList<MarketVenue> Venues =
+    /// <summary>Every venue: the built-in ones, then those added at run time (<see cref="Register"/>, AMIR-80).</summary>
+    public static IReadOnlyList<MarketVenue> Venues => _venues;
+
+    private static volatile MarketVenue[] _venues = [.. BuiltIn(), .. Ready()];
+
+    /// <summary>
+    /// Exchanges verified with the price provider in advance (2026-12-20, one listing each: currency, time zone, trading
+    /// hours, a price), so stocks there can be added without discovering the exchange first – and a code typed with its
+    /// country's other suffix is found (<see cref="SiblingSymbols"/>). Unlike the built-in venues they have no constituent
+    /// list or benchmark yet: the catalogue holds only what someone adds. Registered like exchanges added at run time.
+    /// </summary>
+    public static readonly IReadOnlyList<MarketVenue> ReadyVenues = [.. Ready()];
+
+    private const string ReadySource = "Verified with Yahoo Finance on 2026-12-20; no constituent list yet";
+
+    private static IEnumerable<MarketVenue> Ready() =>
+    [
+        // Second exchanges of markets Matrix covers (a code typed with the other suffix is retried there).
+        new("KR", "South Korea", "KOSDAQ", "XKOS", "KRW", ".KQ", null, "Asia/Seoul", new(9, 0), new(15, 30), ReadySource),
+        new("CN", "China", "Shenzhen Stock Exchange", "XSHE", "CNY", ".SZ", null, "Asia/Shanghai", new(9, 30), new(15, 0), ReadySource),
+        new("IN", "India", "BSE", "XBOM", "INR", ".BO", null, "Asia/Kolkata", new(9, 15), new(15, 30), ReadySource),
+        // Taiwan (its .TW exchange was first added through Pilot on 2026-12-12) and its second exchange.
+        new("TW", "Taiwan", "Taiwan Stock Exchange", "XTAI", "TWD", ".TW", null, "Asia/Taipei", new(9, 0), new(13, 30), ReadySource),
+        new("TW", "Taiwan", "Taipei Exchange", "ROCO", "TWD", ".TWO", null, "Asia/Taipei", new(9, 0), new(13, 30), ReadySource),
+        // New markets. Saudi Arabia, Qatar and Kuwait trade Sunday to Thursday.
+        new("SA", "Saudi Arabia", "Saudi Exchange (Tadawul)", "XSAU", "SAR", ".SR", null, "Asia/Riyadh", new(10, 0), new(15, 0), ReadySource),
+        new("QA", "Qatar", "Qatar Stock Exchange", "DSMD", "QAR", ".QA", null, "Asia/Qatar", new(9, 30), new(13, 15), ReadySource),
+        new("AE", "United Arab Emirates", "Dubai Financial Market", "XDFM", "AED", ".AE", null, "Asia/Dubai", new(10, 0), new(15, 0), ReadySource),
+        new("KW", "Kuwait", "Boursa Kuwait", "XKUW", "KWD", ".KW", null, "Asia/Kuwait", new(9, 0), new(12, 45), ReadySource),
+        new("CL", "Chile", "Santiago Stock Exchange", "XSGO", "CLP", ".SN", null, "America/Santiago", new(9, 30), new(17, 0), ReadySource),
+        new("AR", "Argentina", "Bolsas y Mercados Argentinos", "XBUE", "ARS", ".BA", null, "America/Argentina/Buenos_Aires", new(11, 0), new(17, 0), ReadySource),
+        new("CZ", "Czechia", "Prague Stock Exchange", "XPRA", "CZK", ".PR", null, "Europe/Prague", new(9, 0), new(16, 30), ReadySource),
+    ];
+
+    /// <summary>
+    /// The same code on the other exchanges of its country (8299.TW → 8299.TWO, 247540.KS → 247540.KQ, RELIANCE.NS →
+    /// RELIANCE.BO), for a listing the provider has no price for under the suffix that was typed. Empty for a country with
+    /// one exchange, US symbols and unknown suffixes. A candidate only – the provider must confirm it with a price.
+    /// </summary>
+    public static IReadOnlyList<string> SiblingSymbols(string symbol)
+    {
+        if (symbol.StartsWith('^') || KnownVenue(symbol) is not { Suffix.Length: > 0 } venue) return [];
+        var code = symbol[..^venue.Suffix.Length];
+        return [.. _venues.Where(v => v.Country == venue.Country && v.Suffix.Length > 0 && !string.Equals(v.Suffix, venue.Suffix, StringComparison.OrdinalIgnoreCase))
+            .Select(v => code.ToUpperInvariant() + v.Suffix).Distinct()];
+    }
+    private static readonly Lock RegisterGate = new();
+
+    /// <summary>
+    /// Adds venues found at run time (stored in AddedMarketVenues, loaded on start-up). A suffix that is already known is
+    /// ignored – an added venue never replaces a built-in one. Thread-safe; readers see the old or the new list, never a part.
+    /// </summary>
+    public static void Register(IEnumerable<MarketVenue> venues)
+    {
+        lock (RegisterGate)
+        {
+            var list = _venues.ToList();
+            foreach (var v in venues)
+                if (v.Suffix.Length > 1 && !list.Any(x => string.Equals(x.Suffix, v.Suffix, StringComparison.OrdinalIgnoreCase))) list.Add(v);
+            _venues = [.. list];
+        }
+    }
+
+    /// <summary>The venue whose suffix the symbol carries, or null when the symbol has a suffix Matrix does not know (US symbols have none).</summary>
+    public static MarketVenue? KnownVenue(string symbol)
+    {
+        if (IndexVenues.ContainsKey(symbol)) return ForSymbol(symbol);
+        var dot = symbol.LastIndexOf('.');
+        if (dot <= 0) return UnitedStates;
+        var suffix = symbol[dot..];
+        return _venues.FirstOrDefault(v => v.Suffix.Length > 0 && string.Equals(v.Suffix, suffix, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static IEnumerable<MarketVenue> BuiltIn() =>
     [
         UnitedStates,
         new("DE", "Germany", "XETRA", "XETR", "EUR", ".DE", ".DEX", "Europe/Berlin"),
@@ -67,6 +149,9 @@ public static class Markets
         // Added 2026-11-03 (BIST 100; the index symbols XU100.IS and XU030.IS carry the venue suffix).
         new("TR", "Türkiye", "Borsa İstanbul", "XIST", "TRY", ".IS", null, "Europe/Istanbul"),
     ];
+
+    /// <summary>The built-in venues only (the frontend's map mirrors these).</summary>
+    public static readonly IReadOnlyList<MarketVenue> BuiltInVenues = [.. BuiltIn()];
 
     /// <summary>The venue of a canonical symbol (index symbols such as ^GDAXI are matched by <see cref="IndexVenues"/>).</summary>
     public static MarketVenue ForSymbol(string symbol)
@@ -125,7 +210,13 @@ public static class Markets
     /// or holiday calendar – an approximation used to label quotes). Tokyo closes at 15:30 since the session extension of
     /// 5 Nov 2024; earlier dates closed at 15:00.
     /// </summary>
-    public static (TimeOnly Open, TimeOnly Close) Session(MarketVenue venue, DateOnly date) => venue.Country switch
+    public static (TimeOnly Open, TimeOnly Close) Session(MarketVenue venue, DateOnly date) => venue switch
+    {
+        { Open: { } open, Close: { } close } => (open, close), // an added venue: the provider's session
+        _ => BuiltInSession(venue, date),
+    };
+
+    private static (TimeOnly Open, TimeOnly Close) BuiltInSession(MarketVenue venue, DateOnly date) => venue.Country switch
     {
         "US" or "CA" => (new(9, 30), new(16, 0)),
         "GB" => (new(8, 0), new(16, 30)),
@@ -167,12 +258,23 @@ public static class Markets
 /// <summary>Translates canonical symbols to provider-specific symbols.</summary>
 public static class SymbolMapper
 {
-    /// <summary>Yahoo: canonical symbols already are Yahoo symbols; a US share class typed with '.' is translated (BRK.B → BRK-B).</summary>
+    /// <summary>
+    /// Yahoo: canonical symbols already are Yahoo symbols; a US share class typed with '.' is translated (BRK.B → BRK-B). A suffix
+    /// Matrix does not know yet (an exchange about to be added, AMIR-80) is kept – it is never a US share class (2330.TW stays).
+    /// </summary>
     public static string ForYahoo(string symbol)
     {
         if (symbol.StartsWith('^')) return symbol;
-        var venue = Markets.ForSymbol(symbol);
+        var venue = Markets.KnownVenue(symbol);
+        if (venue is null) return LooksLikeExchangeSuffix(symbol) ? symbol : symbol.Replace('.', '-'); // BRK.B: a US share class
         return venue.Suffix.Length == 0 ? symbol.Replace('.', '-') : symbol;
+    }
+
+    /// <summary>A suffix of two or more letters after the last dot (".TW", ".TWO") marks an exchange; a US share class has one letter (BRK.B).</summary>
+    private static bool LooksLikeExchangeSuffix(string symbol)
+    {
+        var dot = symbol.LastIndexOf('.');
+        return dot > 0 && symbol.Length - dot - 1 >= 2 && symbol[(dot + 1)..].All(char.IsAsciiLetter);
     }
 
     /// <summary>Alpha Vantage: TSCO.L → TSCO.LON, SAP.DE → SAP.DEX, MC.PA → MC.PAR, RY.TO → RY.TRT; null when the venue is not
@@ -188,7 +290,7 @@ public static class SymbolMapper
 
 /// <summary>
 /// Normalizes provider price units to ISO currencies. London prices are quoted in pence (GBp/GBX), Johannesburg in cents
-/// (ZAc) and Tel Aviv in agorot (ILA); they are divided into the major unit so stored prices are always in the ISO currency.
+/// (ZAc), Tel Aviv in agorot (ILA) and Kuwait in fils (KWF); they are divided into the major unit so stored prices are always in the ISO currency.
 /// </summary>
 public static class CurrencyUnits
 {
@@ -197,6 +299,7 @@ public static class CurrencyUnits
         "GBp" or "GBX" or "GBx" => ("GBP", 100m),
         "ZAc" or "ZAC" => ("ZAR", 100m),
         "ILA" or "ILa" => ("ILS", 100m),
+        "KWF" => ("KWD", 1000m), // Boursa Kuwait quotes in fils (checked 2026-12-20)
         _ => (providerCurrency.ToUpperInvariant(), 1m),
     };
 }

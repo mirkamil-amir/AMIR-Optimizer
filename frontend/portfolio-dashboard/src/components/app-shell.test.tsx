@@ -20,7 +20,7 @@ const pilotStatus = {
   available: true, provider: 'Mock', model: 'test-script', reason: null, isTestScript: true, tools: [], access: 'Administrators', retentionDays: 180,
   usage: { date: '2026-12-06', messages: 3, messageLimit: 100, tokens: 1000, tokenLimit: 2000000, estimatedCost: null, costCurrency: 'USD' },
 }
-const pilotChat = vi.hoisted(() => ({ current: undefined as unknown, decide: [] as unknown[] }))
+const pilotChat = vi.hoisted(() => ({ current: undefined as unknown, decide: [] as unknown[], sent: [] as unknown[] }))
 vi.mock('@/lib/queries', () => ({
   useMarketSummary: () => ({ data: summary.current }),
   usePilotStatus: () => ({ data: pilotStatus }),
@@ -29,7 +29,7 @@ vi.mock('@/lib/queries', () => ({
   useDecidePilotAction: () => ({ mutate: (v: unknown) => pilotChat.decide.push(v), isPending: false, isError: false }),
   usePilotProgress: () => ({ data: null }),
   useStopPilot: () => ({ mutate: vi.fn(), isPending: false, isSuccess: false }),
-  useSendPilotMessage: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
+  useSendPilotMessage: () => ({ mutate: (v: unknown) => pilotChat.sent.push(v), isPending: false, isError: false }),
   useDeletePilotConversation: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 vi.mock('@/components/theme-controls', () => ({ ThemeQuickToggle: () => null }))
@@ -239,6 +239,48 @@ describe('Matrix Pilot panel (D-88)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Pilot' }))
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('complementary', { name: 'Matrix Pilot' })).toBeNull()
+  })
+
+  it('shows the questions Pilot asks as choices: one click, or several ticked and sent; only the latest is open (AMIR-79)', async () => {
+    auth.current = { user: user(true), isAdministrator: true, canUsePilot: true, logout: async () => {} }
+    const ask = (id: string, args: object) => [
+      { id: `m-${id}`, sequence: 0, role: 'assistant', content: 'Found 3 stocks.', toolCalls: [{ id, name: 'offer_choices', label: 'Ask you to choose', arguments: JSON.stringify(args) }],
+        toolCallId: null, toolName: null, failed: false, model: 'Mock/test-script', createdAtUtc: '' },
+      { id: `t-${id}`, sequence: 0, role: 'tool', content: '{"shown":true}', toolCalls: [], toolCallId: id, toolName: 'offer_choices', failed: false, model: null, createdAtUtc: '' },
+    ]
+    const user1 = { id: 'u1', sequence: 0, role: 'user', content: 'Run it', toolCalls: [], toolCallId: null, toolName: null, failed: false, model: null, createdAtUtc: '' }
+    sessionStorage.setItem('matrix.pilot', JSON.stringify({ open: true, conversationId: 'c1' }))
+    pilotChat.sent.length = 0
+    pilotChat.current = {
+      id: 'c1', title: 'Q', createdAtUtc: '', updatedAtUtc: '', actions: [],
+      messages: [
+        ...ask('q1', { question: 'Old question?', options: [{ label: 'Old A' }, { label: 'Old B' }] }),
+        user1,
+        ...ask('q2', { question: 'What next?', options: [{ label: 'Run Maximum Sharpe', detail: 'An unsaved draft' }, { label: 'Backtest it' }] }),
+        ...ask('q3', { question: 'Which sectors?', multiple: true, options: [{ label: 'Energy' }, { label: 'Utilities' }, { label: 'Materials' }] }),
+      ],
+    }
+    try {
+      renderAt('/')
+      const old = screen.getByRole('region', { name: 'Pilot asks: Old question?' })
+      expect(within(old).getByRole('button', { name: 'Old A' })).toBeDisabled() // answered by the later message
+      expect(within(old).getByText('Answered.')).toBeInTheDocument()
+
+      const next = screen.getByRole('region', { name: 'Pilot asks: What next?' })
+      await userEvent.click(within(next).getByRole('button', { name: /Run Maximum Sharpe/ }))
+      expect(pilotChat.sent).toEqual([{ conversationId: 'c1', text: 'Run Maximum Sharpe' }])
+
+      const multi = screen.getByRole('region', { name: 'Pilot asks: Which sectors?' })
+      const send = within(multi).getByRole('button', { name: 'Send choices' })
+      expect(send).toBeDisabled()
+      await userEvent.click(within(multi).getByRole('checkbox', { name: 'Materials' }))
+      await userEvent.click(within(multi).getByRole('checkbox', { name: 'Energy' }))
+      await userEvent.click(within(multi).getByRole('button', { name: 'Send 2 choices' }))
+      expect(pilotChat.sent[1]).toEqual({ conversationId: 'c1', text: 'Energy and Materials' }) // in the order shown
+    } finally {
+      pilotChat.current = undefined
+      sessionStorage.removeItem('matrix.pilot')
+    }
   })
 
   it('keeps waiting cards above the message box, each with its own buttons (AMIR-78)', async () => {

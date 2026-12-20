@@ -39,12 +39,25 @@ describe('markets', () => {
 
   it('has one exchange city with valid coordinates per market', () => {
     expect(new Set(venues.map((v) => v.country)).size).toBe(venues.length)
-    expect(venues).toHaveLength(37)
+    expect(venues).toHaveLength(45)
     for (const v of venues) {
       expect(v.lat).toBeGreaterThan(-58)
       expect(v.lat).toBeLessThan(84)
       expect(Math.abs(v.lon)).toBeLessThanOrEqual(180)
     }
+  })
+
+  it('knows the exchanges made ready in advance, and puts second exchanges in their country', () => {
+    expect(countryOfSymbol('2330.TW')).toBe('TW')
+    expect(countryOfSymbol('8299.TWO')).toBe('TW')
+    expect(countryOfSymbol('247540.KQ')).toBe('KR')
+    expect(countryOfSymbol('000858.SZ')).toBe('CN')
+    expect(countryOfSymbol('RELIANCE.BO')).toBe('IN')
+    expect(countryOfSymbol('2222.SR')).toBe('SA')
+    expect(countryOfSymbol('CEZ.PR')).toBe('CZ')
+    expect(countryOfSymbol('GGAL.BA')).toBe('AR')
+    expect(countriesOf(['8299.TWO', '2330.TW'])).toEqual(['TW'])
+    expect([regionOf('SA'), regionOf('CL'), regionOf('CZ'), regionOf('TW')]).toEqual(['Middle East & Africa', 'Americas', 'Europe', 'Asia-Pacific'])
   })
 
   it('places Borsa İstanbul and its indices in Türkiye, in the Europe region', () => {

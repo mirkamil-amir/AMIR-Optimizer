@@ -102,6 +102,29 @@ The DAX 30 list is a fixed historical composition (the 30 members before the exp
 (Daimler → `MBG.DE`, Deutsche Post → `DHL.DE`); members that no longer trade (Covestro `1COV.DE`, Hino `7205.T`) stay
 in the list and show "No price available".
 
+### Exchanges added at run time (AMIR-80, D-90)
+
+Besides the built-in venues, an administrator can add an exchange through Matrix Pilot's download card: Pilot names a
+listing's Yahoo-style symbol (e.g. `2330.TW`) and the exchange's country; Matrix asks the price provider to describe the listing
+(`IMarketDataProvider.DescribeListingAsync` – Yahoo chart meta: exchange name, currency, IANA time zone, today's regular
+session, a price), checks the country against `Countries` and that exchange rates exist for the currency
+(`FxService.NewCurrencyProblemAsync`), and shows "New exchange …" on the card. Confirming stores it in `AddedMarketVenues`
+(unique suffix) and registers it in `Markets` (`Markets.Register`, loaded on start by `AddedVenueLoader`), then adds the
+listings and starts the download. An added exchange has no index or benchmark, uses the provider's session (no holidays, no
+history of session changes), is not covered by Alpha Vantage, is listed in Atlas's markets once it has instruments and is not
+drawn on the background map. Its currency is converted with ECB rates when the ECB publishes it, else with daily Yahoo
+market closes (`docs/currency.md`). Built-in venues are never replaced; an exchange is removed only in the database.
+
+### Exchanges ready in advance and second exchanges (D-91)
+
+Twelve exchanges are defined in code without a constituent list (`Markets.ReadyVenues`, checked against Yahoo on 2026-12-20
+with one listing each): KOSDAQ `.KQ`, Shenzhen `.SZ`, BSE `.BO`, Taiwan Stock Exchange `.TW`, Taipei Exchange `.TWO`, Saudi
+Exchange `.SR`, Qatar `.QA`, Dubai Financial Market `.AE`, Boursa Kuwait `.KW` (quotes in fils, stored in dinars), Santiago
+`.SN`, Bolsas y Mercados Argentinos `.BA` and Prague `.PR`. A stock there can be added like any listing (Pilot's card, an
+upload); its trading hours are defined with it, it has no index or benchmark and is listed in Atlas once it has
+instruments. Four countries have two exchanges: when a new listing has no price under the suffix typed, Pilot's download check
+tries the same code on the other one (`Markets.SiblingSymbols`: 8299.TW → 8299.TWO) and says so on the card.
+
 ### Constituent sources and licence
 
 All constituent lists come from pinned Wikipedia revisions (CC BY-SA 4.0), recorded per index in `indices.csv`
@@ -217,7 +240,7 @@ translates per provider:
 | `^GDAXI` etc. | unchanged | not covered |
 
 **Currency units.** London prices are quoted in pence (Yahoo `GBp`, Alpha Vantage pence); `CurrencyUnits` converts
-them to pounds before storage, so every stored price is in its ISO currency. The quote refresh also rejects a price
+them to pounds before storage (Johannesburg cents, Tel Aviv agorot and Kuwaiti fils likewise), so every stored price is in its ISO currency. The quote refresh also rejects a price
 that differs from the last known one by more than a factor of 20 (unit errors) and any quote whose currency differs
 from the listing currency.
 
@@ -413,7 +436,11 @@ allows and always in Full screen), served by `GET /api/v1/stocks/fundamentals?sy
   and five quarters, this is the only way older periods accumulate. `FirstSeenAtUtc` records when a value was first
   retrieved here (rows from before 2026-11-25: their last retrieval) – a point in time for later analyses, not the
   publication date. "Not found" after earlier figures keeps them, served with a note. The stock list reads only current
-  values of the 13 concepts it computes from (`FundamentalMetrics.Concepts.All`, years and trailing values).
+  values of the 15 concepts it computes from (`FundamentalMetrics.Concepts.All`, years and trailing values).
+* **Gaps the source leaves (2026-12-20, Taiwan listings):** revenue reported only as operating revenue is used as revenue,
+  the basis saying so (F-FUN-003/005); a missing market cap is estimated by Matrix as last stored close × shares
+  outstanding at the latest fiscal year end, marked ≈ and "estimated by Matrix" on hover, also used for the Size label
+  (F-FUN-019). The accounting card still reads total revenue only.
 * **Currencies:** the API returns amounts in the currency the source reports – the trading currency for CAP, the
   reporting currency for statement figures (Bank of Georgia: GEL, listed in GBP). The stock list shows CAP, EBIT/EBITDA,
   FCF and Revenue in its price currency with the latest ECB reference rate (the same `GET /fx/board` rates as the

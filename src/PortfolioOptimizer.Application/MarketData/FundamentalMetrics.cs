@@ -6,9 +6,10 @@ public sealed record FactPoint(string Concept, string PeriodType, DateOnly Perio
 /// <summary>
 /// A metric of the stock list: <see cref="Value"/> (an amount in <see cref="Currency"/>, or a fraction for ratios) for the
 /// period ending <see cref="AsOf"/>, or null with the reason in <see cref="Limitation"/>. <see cref="SpanYears"/> is set
-/// when a growth rate is annualised over more than one year (null = one year).
+/// when a growth rate is annualised over more than one year (null = one year). <see cref="IsEstimate"/>: computed by Matrix
+/// because the source reports none (market capitalization, F-FUN-019), never a reported figure.
 /// </summary>
-public sealed record FundamentalMetric(double? Value, string? Currency, DateOnly? AsOf, string Basis, string? Limitation, int? SpanYears = null)
+public sealed record FundamentalMetric(double? Value, string? Currency, DateOnly? AsOf, string Basis, string? Limitation, int? SpanYears = null, bool IsEstimate = false)
 {
     public static FundamentalMetric Unavailable(string basis, string reason) => new(null, null, null, basis, reason);
 }
@@ -17,6 +18,9 @@ public sealed record FundamentalMetricSet(
     FundamentalMetric MarketCap, FundamentalMetric FreeCashFlow, FundamentalMetric Roic, FundamentalMetric RevenueGrowth,
     FundamentalMetric Ebit, FundamentalMetric Ebitda, FundamentalMetric PeRatio, FundamentalMetric Revenue,
     FundamentalMetric Ebt, FundamentalMetric Ppop, FundamentalMetric Roe);
+
+/// <summary>A listing's latest stored close (raw, in its trading currency) – the price of a market-capitalization estimate.</summary>
+public sealed record ListingClose(DateOnly Date, double Close, string Currency, bool IsSimulated = false);
 
 /// <summary>
 /// Metrics of the stock list computed from reported figures (formula reference F-FUN-001..004). Pure: no I/O, no
@@ -46,12 +50,15 @@ public static class FundamentalMetrics
         public const string TaxProvision = "TaxProvision";
         public const string InvestedCapital = "InvestedCapital";
         public const string FreeCashFlow = "FreeCashFlow";
+        /// <summary>Shares outstanding at a fiscal year end (balance sheet), for the market-cap estimate (F-FUN-019).</summary>
+        public const string OrdinarySharesNumber = "OrdinarySharesNumber";
+        public const string ShareIssued = "ShareIssued";
 
         /// <summary>Every concept above: the stock list loads only these (a listing stores far more).</summary>
         public static readonly string[] All =
         [
             MarketCap, TotalRevenue, Ebit, Ebitda, PeRatio, NetIncome, StockholdersEquity, OperatingRevenue,
-            NonInterestExpense, PretaxIncome, TaxProvision, InvestedCapital, FreeCashFlow,
+            NonInterestExpense, PretaxIncome, TaxProvision, InvestedCapital, FreeCashFlow, OrdinarySharesNumber, ShareIssued,
         ];
     }
 
@@ -62,12 +69,12 @@ public static class FundamentalMetrics
     public const int MinTwoYearGapDays = 665;
     public const int MaxTwoYearGapDays = 795;
 
-    public static FundamentalMetricSet Compute(IReadOnlyList<FactPoint> facts) =>
-        new(MarketCap(facts), FreeCashFlow(facts), Roic(facts), RevenueGrowth(facts),
+    public static FundamentalMetricSet Compute(IReadOnlyList<FactPoint> facts, ListingClose? close = null) =>
+        new(MarketCap(facts, close), FreeCashFlow(facts), Roic(facts), RevenueGrowth(facts),
             LatestFiscalYear(facts, Concepts.Ebit, "EBIT, latest fiscal year", "EBIT is not reported (usual for banks and insurers)."),
             LatestFiscalYear(facts, Concepts.Ebitda, "EBITDA, latest fiscal year", "EBITDA is not reported (usual for banks and insurers)."),
             PeRatio(facts),
-            LatestFiscalYear(facts, Concepts.TotalRevenue, "Revenue, latest fiscal year", "The source reports no revenue."),
+            Revenue(facts),
             LatestFiscalYear(facts, Concepts.PretaxIncome, "EBT (pre-tax income), latest fiscal year", "The source reports no pre-tax income."),
             Ppop(facts), Roe(facts));
 
@@ -112,6 +119,28 @@ public static class FundamentalMetrics
         return new FundamentalMetric(income.Value / average, null, end, basis, null);
     }
 
+    private const string OperatingNote = " (operating revenue: the source reports no total revenue)";
+
+    /// <summary>
+    /// The fiscal-year revenue series of F-FUN-003/005: total revenue, or operating revenue when the source reports no total
+    /// revenue for any year (Taiwan listings, 2026-12-20; where the source reports both, they agree within 0.5 % in 95 % of
+    /// fiscal years). Never mixed: one concept for every year.
+    /// </summary>
+    private static (List<FactPoint> Series, bool Operating) RevenueSeries(IReadOnlyList<FactPoint> facts)
+    {
+        var total = Series(facts, Concepts.TotalRevenue, FiscalYear);
+        return total.Count > 0 ? (total, false) : (Series(facts, Concepts.OperatingRevenue, FiscalYear), true);
+    }
+
+    /// <summary>F-FUN-005: revenue of the latest fiscal year as published (operating revenue when there is no total revenue).</summary>
+    public static FundamentalMetric Revenue(IReadOnlyList<FactPoint> facts)
+    {
+        var (series, operating) = RevenueSeries(facts);
+        var basis = "Revenue, latest fiscal year" + (operating && series.Count > 0 ? OperatingNote : "");
+        var latest = series.LastOrDefault();
+        return latest is null ? FundamentalMetric.Unavailable(basis, "The source reports no revenue.") : new FundamentalMetric(latest.Value, latest.Currency, latest.PeriodEnd, basis, null);
+    }
+
     /// <summary>F-FUN-005: a reported figure of the latest fiscal year as published (revenue, EBIT, EBITDA), with its currency.</summary>
     public static FundamentalMetric LatestFiscalYear(IReadOnlyList<FactPoint> facts, string concept, string basis, string missing)
     {
@@ -133,12 +162,41 @@ public static class FundamentalMetrics
     }
 
     /// <summary>F-FUN-001: latest reported market capitalization (price × shares outstanding, as published by the source).</summary>
-    public static FundamentalMetric MarketCap(IReadOnlyList<FactPoint> facts)
+    public static FundamentalMetric MarketCap(IReadOnlyList<FactPoint> facts, ListingClose? close = null)
     {
         const string basis = "Market capitalization";
         var latest = Series(facts, Concepts.MarketCap, Trailing).LastOrDefault();
-        if (latest is null) return FundamentalMetric.Unavailable(basis, "The source reports no market capitalization.");
-        return new FundamentalMetric(latest.Value, latest.Currency, latest.PeriodEnd, basis, null);
+        if (latest is not null) return new FundamentalMetric(latest.Value, latest.Currency, latest.PeriodEnd, basis, null);
+        return close is null ? FundamentalMetric.Unavailable(basis, "The source reports no market capitalization.") : EstimatedMarketCap(facts, close);
+    }
+
+    /// <summary>A share count from a fiscal year that ended longer ago than this before the close is not used (18 months).</summary>
+    public const int MaxShareCountAgeDays = 550;
+
+    /// <summary>
+    /// F-FUN-019 (owner, 2026-12-20): when the source reports no market capitalization, Matrix estimates it as the listing's
+    /// last stored close × the shares outstanding at the latest fiscal year end (ordinary shares, else shares issued), in the
+    /// listing's trading currency and dated by the close. Not used when the listing trades in another currency than the
+    /// company reports in (a depositary receipt may stand for several shares), when the share count is older than
+    /// <see cref="MaxShareCountAgeDays"/> before the close, or when an input is not positive. Shares bought back or issued
+    /// since the year end are not reflected.
+    /// </summary>
+    public static FundamentalMetric EstimatedMarketCap(IReadOnlyList<FactPoint> facts, ListingClose close)
+    {
+        const string basis = "Market capitalization, estimated by Matrix";
+        const string noSource = "The source reports no market capitalization";
+        var shares = Series(facts, Concepts.OrdinarySharesNumber, FiscalYear).LastOrDefault()
+                     ?? Series(facts, Concepts.ShareIssued, FiscalYear).LastOrDefault();
+        if (shares is null) return FundamentalMetric.Unavailable(basis, $"{noSource} and no share count to estimate it.");
+        var reporting = facts.Where(f => f.PeriodType == FiscalYear && f.Currency is not null).OrderBy(f => f.PeriodEnd).LastOrDefault()?.Currency;
+        if (reporting is not null && !string.Equals(reporting, close.Currency, StringComparison.Ordinal))
+            return FundamentalMetric.Unavailable(basis, $"{noSource}; the listing trades in {close.Currency} but the company reports in {reporting}, so one traded unit may not be one share.");
+        if (close.Date.DayNumber - shares.PeriodEnd.DayNumber > MaxShareCountAgeDays)
+            return FundamentalMetric.Unavailable(basis, $"{noSource}; the latest share count (fiscal year ending {shares.PeriodEnd:yyyy-MM-dd}) is too old to estimate it.");
+        if (shares.Value <= 0 || !(close.Close > 0)) return FundamentalMetric.Unavailable(basis, $"{noSource}; the share count or the last close is not positive.");
+        return new FundamentalMetric(close.Close * shares.Value, close.Currency, close.Date,
+            $"{basis}: last stored close of {close.Date:yyyy-MM-dd} × {shares.Value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} shares outstanding at the fiscal year end " +
+            $"{shares.PeriodEnd:yyyy-MM-dd} (the source reports none)", null, IsEstimate: true);
     }
 
     /// <summary>F-FUN-002: free cash flow of the latest fiscal year (operating cash flow − capital expenditure, as reported).</summary>
@@ -157,8 +215,8 @@ public static class FundamentalMetrics
     /// </summary>
     public static FundamentalMetric RevenueGrowth(IReadOnlyList<FactPoint> facts)
     {
-        const string basis = "Revenue growth, latest fiscal year over the year before";
-        var revenue = Series(facts, Concepts.TotalRevenue, FiscalYear);
+        var (revenue, operating) = RevenueSeries(facts);
+        var basis = "Revenue growth, latest fiscal year over the year before" + (operating && revenue.Count > 0 ? OperatingNote : "");
         if (revenue.Count == 0) return FundamentalMetric.Unavailable(basis, "The source reports no revenue.");
         var latest = revenue[^1];
         var prior = PriorYear(revenue, latest);

@@ -7,7 +7,7 @@ using PortfolioOptimizer.Domain;
 namespace PortfolioOptimizer.Application.MarketData;
 
 /// <summary>One metric of a stock: an amount in <see cref="Currency"/> or a fraction, for the period ending <see cref="AsOf"/>; null with the reason otherwise.</summary>
-public sealed record FundamentalMetricDto(double? Value, string? Currency, DateOnly? AsOf, string Basis, string? Limitation, int? SpanYears = null);
+public sealed record FundamentalMetricDto(double? Value, string? Currency, DateOnly? AsOf, string Basis, string? Limitation, int? SpanYears = null, bool IsEstimate = false);
 
 /// <summary>
 /// Reported-figure metrics of one stock for the stock list. <see cref="Status"/>: Available, Pending (being fetched – ask
@@ -63,6 +63,7 @@ public sealed class FundamentalsService(
     IApplicationDbContext db,
     IEnumerable<IFundamentalsProvider> providers,
     IFundamentalsRefreshScheduler scheduler,
+    PriceQueryService prices,
     TimeProvider clock,
     ILogger<FundamentalsService> logger)
 {
@@ -105,6 +106,9 @@ public sealed class FundamentalsService(
 
         var due = ids.Where(id => !states.TryGetValue(id, out var st) || st.Source != provider.Name || IsDue(st, provider)).ToList();
         if (due.Count > 0) scheduler.Schedule(due);
+        // Last closes only for companies whose source reports no market capitalization (F-FUN-019 estimate).
+        var withoutCap = facts.Where(kv => kv.Value.All(f => f.Concept != FundamentalMetrics.Concepts.MarketCap)).Select(kv => kv.Key).ToList();
+        var closes = await prices.GetLatestClosesAsync(withoutCap, ct);
 
         return list.Where(assets.ContainsKey).Select(symbol =>
         {
@@ -115,7 +119,7 @@ public sealed class FundamentalsService(
             if (state is not null && state.Source != provider.Name) state = null; // another source's state: fetch again
             if (facts.TryGetValue(asset.Id, out var own) && own.Count > 0)
             {
-                var m = FundamentalMetrics.Compute(own);
+                var m = FundamentalMetrics.Compute(own, closes.GetValueOrDefault(asset.Id));
                 var message = state?.LastError is not { } err ? null
                     : state.Status == FundamentalsFetchStatus.NotFound
                         ? $"Showing figures retrieved on {state.RetrievedAtUtc:yyyy-MM-dd}; the source no longer reports figures for this listing ({err})."
@@ -312,7 +316,7 @@ public sealed class FundamentalsService(
         };
     }
 
-    private static FundamentalMetricDto Dto(FundamentalMetric m) => new(m.Value, m.Currency, m.AsOf, m.Basis, m.Limitation, m.SpanYears);
+    private static FundamentalMetricDto Dto(FundamentalMetric m) => new(m.Value, m.Currency, m.AsOf, m.Basis, m.Limitation, m.SpanYears, m.IsEstimate);
 
     private static StockFundamentalsDto Empty(string symbol, string status, string message, bool simulated = false) =>
         new(symbol, status, null, null, null, null, null, null, null, null, null, null, null, false, null, simulated, message);

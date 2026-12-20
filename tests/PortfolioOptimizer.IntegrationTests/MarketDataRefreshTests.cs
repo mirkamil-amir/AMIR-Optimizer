@@ -1,5 +1,6 @@
 using System.Net;
 using PortfolioOptimizer.Application.Dtos;
+using PortfolioOptimizer.Application.MarketData;
 using PortfolioOptimizer.Domain;
 
 namespace PortfolioOptimizer.IntegrationTests;
@@ -141,7 +142,7 @@ public sealed class MarketDataRefreshTests : IAsyncLifetime
         var markets = await (await _admin.GetAsync("/api/v1/markets")).ReadAsync<List<MarketDto>>();
         Assert.Equal(["US", "DE", "FR", "GB", "JP", "CH", "ES", "IT", "SE", "DK", "CA", "AU", "HK", "IN", "SG",
             "NO", "FI", "BE", "PT", "IE", "AT", "PL", "HU", "GR", "IS", "IL", "KR", "CN", "MY", "TH", "BR", "ID", "MX", "ZA", "NZ", "TR"],
-            markets.Select(m => m.Country));
+            markets.Select(m => m.Country).Where(c => Markets.BuiltInVenues.Any(v => v.Country == c))); // added exchanges (AMIR-80) come after
         var indices = markets.SelectMany(m => m.Indices).ToDictionary(i => i.Code);
         Assert.Equal(40, indices["DAX40"].Members);
         Assert.Equal(30, indices["DAX30"].Members);

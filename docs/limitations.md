@@ -175,6 +175,22 @@
 * **Limits and costs:** daily message and token limits per user (UTC day); costs are estimated only from prices an
   administrator configures, not from the provider's bill.
 * **Retention:** chats unused for 180 days (`Pilot__RetentionDays`) are deleted automatically with their actions.
+* **Added exchanges (AMIR-80, D-90):** an exchange Pilot adds has no index, benchmark or holiday calendar; its trading hours
+  are the provider's current session; Alpha Vantage does not cover it; the background map does not draw it; it cannot be
+  edited or removed in the app. The twelve exchanges ready in advance (D-91) have no constituent list either: a
+  market there holds only the stocks someone adds, and Pilot finds names by web search – never a complete market. A currency the ECB does not publish uses daily Yahoo market closes (around 23:00 London), not
+  reference rates – cross rates with ECB currencies mix the two (stated in each conversion note).
+* **Research (AMIR-79):** a word search in `screen_stocks` reaches only the company descriptions already stored (those
+  someone has opened); labels and their values are as of their last computation. Web results can be wrong or out of date –
+  Pilot names the source, never takes prices or figures from them, and a fact from the web is not checked by Matrix. A new
+  listing gets the sector Pilot names (if it is one of the catalogue's) or Unclassified, no industry and no index; its labels
+  appear after the next label recomputation (every 12 hours), so until then its `marketCapEurBn` is empty – the company's
+  own `marketCapBn` shows once its figures are fetched. Company figures in a screen are in each company's reporting
+  currency, not converted: sorting and filtering use only the ratios (ROE, ROIC, revenue growth, free cash flow above
+  zero), computed in memory, so a screen by them takes at most 600 matches (narrow by market, index or sector first).
+  `find_best_portfolio` tries at most 8 Math Optimization variants (no ML), with
+  quarterly rebalancing and today's universe (survivorship bias); one check year is short, so a good check result is weak
+  evidence and the warning says so.
 * **Model:** OpenAI only (`gpt-5.4-mini` by default); answer quality is not measured; the model id is
   configuration, not checked at start-up (a wrong id fails the first answer with "not available for this key").
 * **Live check:** see [implementation-status.md](implementation-status.md) for whether a real OpenAI answer has been run.

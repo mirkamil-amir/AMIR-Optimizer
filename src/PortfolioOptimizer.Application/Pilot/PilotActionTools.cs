@@ -329,6 +329,7 @@ public sealed partial class PilotToolbox
                 ? $"{r.PortfolioId}:{string.Join(":", new[] { r.StrategyA.Id, r.StrategyB.Id }.Order())}" : "",
             PilotActionKind.CreateTradeProposal => P<TradeProposalPayload>().OptimizationId.ToString(),
             PilotActionKind.ExecuteTrades => P<ExecuteTradesPayload>().ProposalId.ToString(),
+            PilotActionKind.DownloadPrices => P<DownloadPricesPayload>() is var d ? string.Join(",", d.Symbols.Concat(d.NewListings.Select(l => l.Symbol)).Order()) : "",
             _ => payloadJson,
         };
     }

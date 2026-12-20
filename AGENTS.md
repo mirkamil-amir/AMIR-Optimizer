@@ -98,7 +98,8 @@ updates its entry in [docs/quant/formula-reference.md](docs/quant/formula-refere
 * **Currencies:** every instrument keeps its trading currency (`Asset.Currency`, derived from the venue) and native prices;
   everything that combines instruments is computed in one base currency, converted ONLY through `FxService`
   (`rate = target units per one source unit`, dated rate of each price date, ≤ 4 days carry-forward, never 1.0 or today's
-  rate for history). Missing rates → explicit error/exclusion/`null` totals, never a plausible number. Simulated prices use
+  rate for history; ECB reference rates, or daily Yahoo EUR/xxx closes for a currency the ECB does not publish – one source
+  per currency, labelled, D-90). Missing rates → explicit error/exclusion/`null` totals, never a plausible number. Simulated prices use
   simulated rates. Trades in another currency are simulated exchanges recorded with rate/date/source; the portfolio
   currency is fixed; reporting currencies change nothing. Details: [currency.md](docs/currency.md).
 * **Analyses:** one analysis currency (portfolio base currency) with converted series and benchmark; weights are checked
@@ -122,14 +123,17 @@ updates its entry in [docs/quant/formula-reference.md](docs/quant/formula-refere
   `/api/v1/system/test-environment`); test accounts use the `.test` domain.
 * **Matrix Pilot (the only model use, D-88):** a chat copilot (`PilotChatService`, `PilotController`, header button
   "Pilot" → `components/pilot-panel.tsx`), administrators by default (`Policies.PilotUser` on the server; `Pilot__Access=ApprovedUsers` opens it to every approved
-  user – the owner's decision, AMIR-77). One answer per user at a time, with Stop; daily limits; chats deleted after
+  user – the owner's decision, AMIR-77). One answer per user at a time, with Stop; daily limits (none for administrators,
+  `Pilot__LimitAdministrators`); chats deleted after
   `Pilot__RetentionDays`. The model
   (`IChatModel`: `OpenAiChatModel`, `MockChatModel` = test script) works only through `PilotToolbox` tools that call the
   owner-scoped application services as the signed-in user – no tool takes a user id, figures come from the services,
   never from the model. Limits per message (6 model calls, 20 tool calls, 160 s); a failure is recorded by Matrix in its
-  own words, never answered in the model's place; every step is stored (no hidden reasoning). Tools read, run
-  unsaved drafts (AMIR-74: Math and ML Optimizations, backtests – D-80, nothing stored) or *prepare* an action (AMIR-76:
-  save, create a portfolio, Arena comparison, trade proposal, execute simulated trades) that runs only when the owner
+  own words, never answered in the model's place; every step is stored (no hidden reasoning). Tools read, screen every
+  stored data point, search the web for names, tickers and facts with their sources – never prices or figures (AMIR-79, D-89),
+  run unsaved drafts (AMIR-74: Math and ML Optimizations, backtests, the best-portfolio search – D-80, nothing stored) or *prepare* an action (AMIR-76:
+  save, create a portfolio, Arena comparison, trade proposal, execute simulated trades, download prices – new listings and new
+  exchanges with their currency by administrators only, AMIR-79, AMIR-80) that runs only when the owner
   confirms it with their own request (`POST …/pilot/actions/{id}/confirm`, `PilotActionRunner`, once, owner-scoped) – the
   model has no tool for confirming and chat text never counts. News headlines and provider summaries may be read (owner). The old autonomous Pilot (D-60 … D-68) is
   gone. Keys stay server-side. Details: [matrix-pilot.md](docs/matrix-pilot.md), [threat-model.md](docs/threat-model.md).
@@ -142,7 +146,9 @@ updates its entry in [docs/quant/formula-reference.md](docs/quant/formula-refere
   (exchange city for the background map); add a parser + sector mapping in
   `tools/universe-builder/build_universes.py`, run it, validate every symbol and its currency against the price provider
   (listings in another currency → `CURRENCY_OVERRIDES`), commit the CSV (re-imported automatically on start). Benchmarks:
-  `UniverseSeeder.Benchmarks` + `Markets.IndexVenues`. The currency must have an ECB rate (`EcbFxProvider.Currencies`).
+  `UniverseSeeder.Benchmarks` + `Markets.IndexVenues`. A currency without an ECB rate uses Yahoo market closes (D-90). An
+  administrator can also add an exchange at run time through Pilot's download card (`AddedMarketVenues`, no code change).
+  An exchange without a constituent list yet goes into `Markets.ReadyVenues` (D-91), a second exchange of a country too.
   Docs: [market-data.md](docs/market-data.md).
 * **Update constituents:** admin upload, `Universes__Directory`, or re-run the builder (see market-data.md).
 * **Add a data provider:** implement `IMarketDataProvider` (incl. `Supports`, `QuoteBatchSize`, `RemainingDailyRequests`,

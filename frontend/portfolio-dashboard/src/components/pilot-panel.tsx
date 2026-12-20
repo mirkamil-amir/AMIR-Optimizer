@@ -8,7 +8,7 @@ import { WorkingPanel } from '@/components/matrix-loader'
 import { useAuth } from '@/lib/auth'
 import { errorMessage } from '@/lib/api'
 import { money, relativeTime } from '@/lib/format'
-import { appPaths, pilotBlocks, prettyToolResult, type Inline } from '@/lib/pilot-text'
+import { appPaths, choiceReply, parseChoices, pilotBlocks, prettyToolResult, type Inline, type PilotChoices } from '@/lib/pilot-text'
 import {
   useDecidePilotAction, useDeletePilotConversation, usePilotConversation, usePilotConversations, usePilotProgress, usePilotStatus,
   useSendPilotMessage, useStopPilot,
@@ -292,7 +292,7 @@ function Chat({ available, reason, usage }: { available: boolean; reason: string
         )}
         {conversationId && conversation.isLoading && <p className="text-sm text-muted-foreground">Loading the chat…</p>}
         {conversation.isError && <Notice level="warning" title="This chat could not be loaded">{errorMessage(conversation.error)}</Notice>}
-        <Messages messages={messages} actions={conversation.data?.actions ?? []} busy={send.isPending} />
+        <Messages messages={messages} actions={conversation.data?.actions ?? []} busy={send.isPending || !available} onChoose={submit} />
         {pending && <UserBubble text={pending} />}
         {send.isPending && <Working />}
         {send.isError && <Notice level="warning" title="The message was not sent">{errorMessage(send.error)}</Notice>}
@@ -341,17 +341,19 @@ function UsageLine({ usage }: { usage: PilotUsageToday }) {
   return <p className="px-3 pb-2 text-[11px] text-muted-foreground">Today (UTC): {parts.join(' · ')}</p>
 }
 
-function Messages({ messages, actions, busy }: { messages: PilotMessage[]; actions: PilotAction[]; busy: boolean }) {
+function Messages({ messages, actions, busy, onChoose }: { messages: PilotMessage[]; actions: PilotAction[]; busy: boolean; onChoose: (text: string) => void }) {
+  // Choices can be picked only while they are the last question: a later message of the user answered them.
+  const lastUser = messages.reduce((n, m, i) => (m.role === 'user' ? i : n), -1)
   const byCall = new Map(actions.map((a) => [a.toolCallId, a]))
   const results = new Map(messages.filter((m) => m.role === 'tool').map((m) => [m.toolCallId, m]))
   // Links only to results Pilot really got: a path the model wrote differently stays text.
   const known = appPaths(messages.filter((m) => m.role === 'tool' && !m.failed).map((m) => m.content))
   return (
     <>
-      {messages.map((m) => {
+      {messages.map((m, index) => {
         if (m.role === 'user') return <UserBubble key={m.id} text={m.content ?? ''} />
         if (m.role === 'tool') return null
-        if (m.role === 'event') return <p key={m.id} className="rounded-md border border-dashed px-3 py-1.5 text-xs text-muted-foreground">{m.content?.replace(/ Result: \{.*$/, '')}</p>
+        if (m.role === 'event') return <p key={m.id} className="rounded-md border border-dashed px-3 py-1.5 text-xs text-muted-foreground">{m.content?.replace(/ Result: \{.*$/, '').replace(/^(Matrix asked Pilot to show its question as choices\.).*$/s, '$1')}</p>
         if (m.failed) return <Notice key={m.id} level="warning" title="No answer">{m.content}</Notice>
         return (
           <div key={m.id} className="space-y-1.5">
@@ -388,6 +390,9 @@ function Messages({ messages, actions, busy }: { messages: PilotMessage[]; actio
             )}
             {m.toolCalls.map((c) => byCall.get(c.id)).filter((a) => a !== undefined)
               .map((a) => <PilotActionCard key={a.id} action={a} busy={busy} />)}
+            {m.toolCalls.filter((c) => c.name === 'offer_choices' && results.get(c.id) && !results.get(c.id)!.failed)
+              .map((c) => parseChoices(c.arguments)).filter((q) => q !== null)
+              .map((q, i) => <ChoiceCard key={i} question={q} open={index > lastUser} busy={busy} onChoose={onChoose} />)}
           </div>
         )
       })}
@@ -407,7 +412,12 @@ function Line({ parts }: { parts: Inline[] }) {
   return (
     <>
       {parts.map((p, i) =>
-        p.href ? (
+        p.href && p.external ? (
+          <span key={i}>
+            <a href={p.href} target="_blank" rel="noopener noreferrer nofollow" className="font-medium text-primary underline underline-offset-2">{p.text}</a>
+            <span className="text-xs text-muted-foreground"> (web: {hostOf(p.href)})</span>
+          </span>
+        ) : p.href ? (
           <Link key={i} to={p.href} className="font-medium text-primary underline underline-offset-2">{p.text}</Link>
         ) : p.unverified ? (
           <span key={i}>
@@ -440,5 +450,57 @@ export function PilotText({ text, known }: { text: string; known?: Set<string> }
         return <p key={i}>{b.lines.map((l, j) => <span key={j}>{j > 0 && <br />}<Line parts={l} /></span>)}</p>
       })}
     </div>
+  )
+}
+
+/** The site of a web link, shown next to it so the owner sees where it leads. */
+function hostOf(url: string): string {
+  try { return new URL(url).host } catch { return url }
+}
+
+/**
+ * A question Pilot asks with choices (AMIR-79): one click sends a single choice; with `multiple`, tick the options and send
+ * them together. The pick is sent as the user's own message – it never confirms a prepared card. Only the latest question,
+ * not yet answered, can be used.
+ */
+function ChoiceCard({ question, open, busy, onChoose }: { question: PilotChoices; open: boolean; busy: boolean; onChoose: (text: string) => void }) {
+  const [picked, setPicked] = useState<string[]>([])
+  const disabled = !open || busy
+  const toggle = (label: string) => setPicked((p) => (p.includes(label) ? p.filter((x) => x !== label) : [...p, label]))
+  return (
+    <section aria-label={`Pilot asks: ${question.question}`} className="rounded-lg border border-primary/40 bg-card px-3 py-2 text-sm">
+      <p className="font-medium">{question.question}</p>
+      {question.multiple ? (
+        <fieldset className="mt-2 space-y-1.5" disabled={disabled}>
+          <legend className="sr-only">{question.question} – choose one or more</legend>
+          {question.options.map((o) => (
+            <label key={o.label} className="flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 hover:bg-muted/50">
+              <input type="checkbox" className="mt-0.5" checked={picked.includes(o.label)} onChange={() => toggle(o.label)} />
+              <span>
+                <span className="block">{o.label}</span>
+                {o.detail && <span className="block text-xs text-muted-foreground">{o.detail}</span>}
+              </span>
+            </label>
+          ))}
+          <Button size="sm" className="mt-1 h-7" disabled={disabled || picked.length === 0}
+            onClick={() => onChoose(choiceReply(question.options.map((o) => o.label).filter((l) => picked.includes(l))))}>
+            Send {picked.length > 0 ? `${picked.length} choice${picked.length === 1 ? '' : 's'}` : 'choices'}
+          </Button>
+        </fieldset>
+      ) : (
+        <div className="mt-2 flex flex-col items-stretch gap-1.5">
+          {question.options.map((o) => (
+            <Button key={o.label} size="sm" variant="outline" disabled={disabled} onClick={() => onChoose(o.label)}
+              className="h-auto justify-start whitespace-normal py-1.5 text-left">
+              <span>
+                <span className="block">{o.label}</span>
+                {o.detail && <span className="block text-xs font-normal text-muted-foreground">{o.detail}</span>}
+              </span>
+            </Button>
+          ))}
+        </div>
+      )}
+      <p className="mt-1.5 text-[11px] text-muted-foreground">{open ? 'Or write your own answer below.' : 'Answered.'}</p>
+    </section>
   )
 }

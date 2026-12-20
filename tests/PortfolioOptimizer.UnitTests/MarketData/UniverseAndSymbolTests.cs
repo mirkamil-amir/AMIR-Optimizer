@@ -115,7 +115,7 @@ public class UniverseAndSymbolTests
     public void EveryMarketHasAnIndexBenchmark_WithItsCurrency()
     {
         var lines = File.ReadAllLines(Path.Join(UniverseDir, "indices.csv")).Skip(1).Select(l => l.Split(',')).ToList();
-        foreach (var venue in Markets.Venues.Where(v => v.Country != "NL"))
+        foreach (var venue in Markets.BuiltInVenues.Where(v => v.Country != "NL"))
         {
             var row = lines.First(l => l[2] == venue.Country);
             if (MarketsWithoutBenchmark.Contains(venue.Country)) { Assert.Equal("", row[4]); continue; } // stated, never invented
@@ -276,6 +276,57 @@ public class UniverseAndSymbolTests
     [Fact]
     public void EveryVenueHasAnIanaTimeZone_KnownToThisSystem()
     {
-        Assert.All(Markets.Venues, v => Assert.NotEqual(TimeZoneInfo.Utc, Markets.TimeZone(v)));
+        Assert.All(Markets.BuiltInVenues.Concat(Markets.ReadyVenues), v => Assert.NotEqual(TimeZoneInfo.Utc, Markets.TimeZone(v)));
+    }
+
+    /// <summary>
+    /// Exchanges verified with the price provider in advance (2026-12-20): recognised, priced in their currency and with
+    /// their session, though no constituent list or stock is in the catalogue yet; a built-in suffix is never replaced.
+    /// </summary>
+    [Theory]
+    [InlineData("8299.TWO", "TW", "TWD", "Taipei Exchange")]
+    [InlineData("2330.TW", "TW", "TWD", "Taiwan Stock Exchange")]
+    [InlineData("247540.KQ", "KR", "KRW", "KOSDAQ")]
+    [InlineData("000858.SZ", "CN", "CNY", "Shenzhen Stock Exchange")]
+    [InlineData("RELIANCE.BO", "IN", "INR", "BSE")]
+    [InlineData("2222.SR", "SA", "SAR", "Saudi Exchange (Tadawul)")]
+    [InlineData("QNBK.QA", "QA", "QAR", "Qatar Stock Exchange")]
+    [InlineData("EMAAR.AE", "AE", "AED", "Dubai Financial Market")]
+    [InlineData("FALABELLA.SN", "CL", "CLP", "Santiago Stock Exchange")]
+    [InlineData("GGAL.BA", "AR", "ARS", "Bolsas y Mercados Argentinos")]
+    [InlineData("CEZ.PR", "CZ", "CZK", "Prague Stock Exchange")]
+    [InlineData("NBK.KW", "KW", "KWD", "Boursa Kuwait")]
+    public void ReadyExchanges_AreRecognised_WithCountryCurrencyAndName(string symbol, string country, string currency, string exchange)
+    {
+        var venue = Markets.KnownVenue(symbol);
+        Assert.NotNull(venue);
+        Assert.Equal(country, venue.Country);
+        Assert.Equal(currency, Markets.ListingCurrency(symbol));
+        Assert.Equal(exchange, venue.Exchange);
+        Assert.Equal(symbol, SymbolMapper.ForYahoo(symbol));
+        var (open, close) = Markets.Session(venue, new DateOnly(2026, 12, 21));
+        Assert.True(open < close);
+        Assert.DoesNotContain(Markets.ReadyVenues, r => Markets.BuiltInVenues.Any(b => string.Equals(b.Suffix, r.Suffix, StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal("KR", Markets.ByCountry("KR").Country);
+        Assert.Equal(".KS", Markets.ByCountry("KR").Suffix); // the built-in exchange stays the country's first
+    }
+
+    [Fact]
+    public void SiblingSymbols_AreTheSameCodeOnTheCountrysOtherExchanges()
+    {
+        Assert.Equal(["8299.TWO"], Markets.SiblingSymbols("8299.TW"));
+        Assert.Equal(["8299.TW"], Markets.SiblingSymbols("8299.two"));
+        Assert.Equal(["247540.KQ"], Markets.SiblingSymbols("247540.KS"));
+        Assert.Equal(["000858.SZ"], Markets.SiblingSymbols("000858.SS"));
+        Assert.Equal(["RELIANCE.BO"], Markets.SiblingSymbols("RELIANCE.NS"));
+        Assert.Empty(Markets.SiblingSymbols("SAP.DE")); // one exchange in Germany
+        Assert.Empty(Markets.SiblingSymbols("AAPL"));
+        Assert.Empty(Markets.SiblingSymbols("ABC.XX"));
+    }
+
+    [Fact]
+    public void KuwaitiFils_AreConvertedToDinars()
+    {
+        Assert.Equal(("KWD", 1000m), CurrencyUnits.Normalize("KWF"));
     }
 }

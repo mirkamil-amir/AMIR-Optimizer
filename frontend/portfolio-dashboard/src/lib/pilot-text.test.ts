@@ -55,3 +55,26 @@ describe('pilot text', () => {
     expect(prettyToolResult(null)).toBe('')
   })
 })
+
+describe('web links (AMIR-79)', () => {
+  const result = JSON.stringify({ answer: 'x', sources: [{ title: 'Nvidia', url: 'https://example.com/nvidia' }, { title: 'bad', url: 'javascript:alert(1)' }] })
+
+  it('links a web page only when a search_web result cited it', () => {
+    const known = appPaths([result])
+    expect(known.has('https://example.com/nvidia')).toBe(true)
+    expect([...known].some((u) => u.startsWith('javascript'))).toBe(false)
+    const parts = inline('See [Nvidia profile](https://example.com/nvidia) and [other](https://evil.example/x).', known)
+    expect(parts).toContainEqual({ text: 'Nvidia profile', bold: false, href: 'https://example.com/nvidia', external: true })
+    expect(parts).toContainEqual({ text: 'other', bold: false, unverified: true })
+  })
+})
+
+describe('bare web addresses (AMIR-79)', () => {
+  it('links a cited address by its site, leaves others as text', () => {
+    const known = appPaths([JSON.stringify({ sources: [{ url: 'https://www.sec.gov/a.htm' }] })])
+    expect(inline('Source: https://www.sec.gov/a.htm.', known)).toEqual([
+      { text: 'Source: ', bold: false }, { text: 'www.sec.gov', bold: false, href: 'https://www.sec.gov/a.htm', external: true }, { text: '.', bold: false },
+    ])
+    expect(inline('See https://other.example/x', known).some((p) => p.href)).toBe(false)
+  })
+})

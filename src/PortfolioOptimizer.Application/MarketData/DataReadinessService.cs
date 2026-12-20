@@ -77,12 +77,17 @@ public sealed class DataReadinessService(IApplicationDbContext db, PriceQuerySer
             var supported = fx.SupportedCurrencies(simulated);
             var provider = fx.ProviderFor(simulated);
             foreach (var c in foreign.Append(currency).Distinct().Where(c => c != FxTable.Pivot && !supported.Contains(c) && !provider.DiscontinuedCurrencies.ContainsKey(c)))
-                notes.Add($"No {c} reference rates are published; stocks in {c} cannot be converted to {currency}.");
+                notes.Add($"No {c} exchange rates are available; stocks in {c} cannot be converted to {currency}.");
             var gaps = await fx.MissingRatesAsync(foreign.Append(currency), from, to, simulated, ct);
-            var coverage = await db.FxRates.AsNoTracking()
-                .Where(r => r.Source == provider.Name && gaps.Select(g => g.Currency).Contains(r.Currency))
-                .GroupBy(r => r.Currency).Select(g => new { Currency = g.Key, Min = g.Min(r => r.Date), Max = g.Max(r => r.Date) })
-                .ToDictionaryAsync(x => x.Currency, ct);
+            // Each currency's coverage in its own source (ECB, or market closes for currencies the ECB does not publish – AMIR-80).
+            var gapCurrencies = gaps.Select(g => g.Currency).Distinct().ToList();
+            var sources = gapCurrencies.Select(c => fx.SourceFor(c, simulated)?.Name).OfType<string>().Distinct().ToList();
+            var coverage = (await db.FxRates.AsNoTracking()
+                    .Where(r => sources.Contains(r.Source) && gapCurrencies.Contains(r.Currency))
+                    .GroupBy(r => new { r.Source, r.Currency }).Select(g => new { g.Key.Source, g.Key.Currency, Min = g.Min(r => r.Date), Max = g.Max(r => r.Date) })
+                    .ToListAsync(ct))
+                .Where(x => fx.SourceFor(x.Currency, simulated)?.Name == x.Source)
+                .ToDictionary(x => x.Currency);
             foreach (var g in gaps.GroupBy(g => g.Currency))
             {
                 coverage.TryGetValue(g.Key, out var cov);

@@ -13,7 +13,11 @@
   through the app. It reads through tools (AMIR-73) and runs optimizations and backtests as unsaved drafts (AMIR-74); it prepares actions – save, create a
   portfolio, Arena comparison, trade proposal, simulated trades – that run only when the owner presses the card's button
   (AMIR-76: nothing saved, created or traded without that confirmation; waiting cards stay listed above the message box and a
-  newer card replaces an older one for the same thing, AMIR-78). The panel's left edge resizes it (AMIR-78). Label answers as
+  newer card replaces an older one for the same thing, AMIR-78). The panel's left edge resizes it (AMIR-78). It screens every stored data point, searches the web for names and facts with
+  their sources (never prices), prepares price downloads and searches for the best portfolio with a held-out check year (AMIR-79, D-89). A listing on an
+  exchange Matrix lacks brings that exchange and its currency along (AMIR-80, D-90: provider facts, Yahoo market closes for
+  currencies the ECB does not publish). Its questions
+  come as choice cards (one click, or several ticked). Label answers as
   AI-written, show the tools used, show the test script as "Test script – not an AI". The old Pilot tab was removed in
   AMIR-72; `…/pilot` addresses open the portfolio's View, `/pilot` opens Lens.
 - UI names: "Math Optimization" (`/portfolios/:id/optimize`, an `OptimizationRun`) and "ML Optimization"

@@ -54,6 +54,7 @@ public sealed class StockLabelService(
     [
         FundamentalMetrics.Concepts.MarketCap, FundamentalMetrics.Concepts.PeRatio, "PbRatio", "PsRatio",
         FundamentalMetrics.Concepts.NetIncome, FundamentalMetrics.Concepts.StockholdersEquity, "TotalDebt", "CashDividendsPaid",
+        FundamentalMetrics.Concepts.OrdinarySharesNumber, FundamentalMetrics.Concepts.ShareIssued, // market-cap estimate (F-FUN-019)
     ];
 
     public async Task<StockLabelRunResult> RecomputeAsync(CancellationToken ct)
@@ -76,14 +77,18 @@ public sealed class StockLabelService(
                 g => g.Select(f => new FactPoint(f.Concept, f.PeriodType, f.PeriodEnd, (double)f.Value, f.Currency)).ToList());
         }
         var fundamentalsSimulated = provider?.IsSimulated ?? false;
-        var rates = await RatesAsync(facts.Values.SelectMany(f => f).Select(f => f.Currency), today, fundamentalsSimulated, ct);
+        // Last closes of companies whose source reports no market capitalization: Matrix estimates it (F-FUN-019).
+        var lastCloses = await prices.GetLatestClosesAsync(
+            facts.Where(kv => kv.Value.All(f => f.Concept != FundamentalMetrics.Concepts.MarketCap)).Select(kv => kv.Key).ToList(), ct);
+        var rates = await RatesAsync(facts.Values.SelectMany(f => f).Select(f => f.Currency).Concat(lastCloses.Values.Select(c => (string?)c.Currency)),
+            today, fundamentalsSimulated, ct);
 
         var closes = await ClosesAsync(ids, today, ct);
         var inputs = assets.Select(a =>
         {
             var own = facts.GetValueOrDefault(a.Id) ?? [];
             var noFigures = provider is null ? "No source of company figures is enabled." : "No company figures are stored yet.";
-            var cap = own.Count == 0 ? Measure.None(noFigures) : MarketCapEur(own, today, rates, fundamentalsSimulated);
+            var cap = own.Count == 0 ? Measure.None(noFigures) : MarketCapEur(own, lastCloses.GetValueOrDefault(a.Id), today, rates, fundamentalsSimulated);
             var (momentum, volatility) = closes.TryGetValue(a.Id, out var c) ? c : (Measure.None("No stored daily prices."), Measure.None("No stored daily prices."));
             return new ClassifierInput(a.Id, a.Country, a.Sector, FundamentalsService.IsFinancial(a.Sector),
                 cap,
@@ -197,10 +202,17 @@ public sealed class StockLabelService(
 
     private static bool Fresh(FactPoint f, DateOnly today, int maxDays) => today.DayNumber - f.PeriodEnd.DayNumber <= maxDays;
 
-    private static Measure MarketCapEur(List<FactPoint> facts, DateOnly today, FxTable? rates, bool simulated)
+    private static Measure MarketCapEur(List<FactPoint> facts, ListingClose? close, DateOnly today, FxTable? rates, bool simulated)
     {
         var cap = Latest(facts, FundamentalMetrics.Concepts.MarketCap, FundamentalMetrics.Trailing);
-        if (cap is null) return Measure.None("The source reports no market capitalization.");
+        if (cap is null)
+        {
+            // F-FUN-019: last stored close × shares outstanding (the close is at most a few days old).
+            if (close is null) return Measure.None("The source reports no market capitalization and no recent close is stored to estimate it.");
+            var estimate = FundamentalMetrics.EstimatedMarketCap(facts, close);
+            if (estimate.Value is not { } v) return Measure.None(estimate.Limitation ?? "The market capitalization cannot be estimated.");
+            return ToEur(v, estimate.Currency, estimate.AsOf!.Value, rates, simulated || close.IsSimulated, "estimated market capitalization");
+        }
         if (!Fresh(cap, today, MaxValuationAgeDays)) return Measure.None($"The latest market capitalization is from {cap.PeriodEnd:yyyy-MM-dd}, older than {MaxValuationAgeDays} days.");
         if (cap.Value <= 0) return Measure.None("Market capitalization is not positive.");
         return ToEur(cap.Value, cap.Currency, cap.PeriodEnd, rates, simulated, "market capitalization");

@@ -594,16 +594,18 @@ public sealed class MarketDataService(
         var active = providers.Providers.FirstOrDefault(p => p.Name == source);
 
         // Exchange rates of the FX source that converts this price source (simulated prices use simulated rates).
+        // Real prices: ECB reference rates and, for currencies the ECB does not publish, market closes (AMIR-80).
         var fxSource = active?.IsSimulated == true ? Fx.FxSources.Mock : Fx.FxSources.Ecb;
-        var fxStats = await db.FxRates.AsNoTracking().Where(r => r.Source == fxSource)
-            .GroupBy(r => r.Currency)
-            .Select(g => new { Currency = g.Key, Count = g.Count(), First = g.Min(r => r.Date), Last = g.Max(r => r.Date), Retrieved = g.Max(r => r.RetrievedAtUtc), Simulated = g.Any(r => r.IsSimulated) })
+        string[] fxSources = active?.IsSimulated == true ? [fxSource] : [fxSource, Fx.FxSources.MarketCloses];
+        var fxStats = await db.FxRates.AsNoTracking().Where(r => fxSources.Contains(r.Source))
+            .GroupBy(r => new { r.Source, r.Currency })
+            .Select(g => new { g.Key.Source, g.Key.Currency, Count = g.Count(), First = g.Min(r => r.Date), Last = g.Max(r => r.Date), Retrieved = g.Max(r => r.RetrievedAtUtc), Simulated = g.Any(r => r.IsSimulated) })
             .ToListAsync(ct);
         var lastRates = fxStats.Count == 0 ? [] : await db.FxRates.AsNoTracking()
-            .Where(r => r.Source == fxSource && fxStats.Select(s => s.Last).Contains(r.Date))
-            .Select(r => new { r.Currency, r.Date, r.UnitsPerEur }).ToListAsync(ct);
-        var currencies = fxStats.Select(s => new FxCoverageDto(s.Currency, fxSource, s.Simulated, s.Count, s.First, s.Last,
-                lastRates.First(r => r.Currency == s.Currency && r.Date == s.Last).UnitsPerEur, s.Retrieved,
+            .Where(r => fxSources.Contains(r.Source) && fxStats.Select(s => s.Last).Contains(r.Date))
+            .Select(r => new { r.Source, r.Currency, r.Date, r.UnitsPerEur }).ToListAsync(ct);
+        var currencies = fxStats.Select(s => new FxCoverageDto(s.Currency, s.Source, s.Simulated, s.Count, s.First, s.Last,
+                lastRates.First(r => r.Source == s.Source && r.Currency == s.Currency && r.Date == s.Last).UnitsPerEur, s.Retrieved,
                 Freshness(s.Last, today, settings.StalePriceDays)))
             .OrderBy(c => c.Currency).ToList();
 
@@ -616,7 +618,7 @@ public sealed class MarketDataService(
             settings.StalePriceDays,
             clock.GetUtcNow().UtcDateTime,
             currencies,
-            fxDownloader.IsRunning(fxSource));
+            fxSources.Any(fxDownloader.IsRunning));
     }
 
     /// <summary>Fresh / stale / missing by the date of the last stored close (the one rule for status and summary).</summary>

@@ -38,6 +38,15 @@ describe('fundamentalCell', () => {
     expect(fundamentalCell(base, 'marketCap', false).title).toContain('as of Nov 17, 2026')
   })
 
+  it('marks a market cap estimated by Matrix with ≈ and says it is not reported', () => {
+    const estimated = { ...metric(2.85e13, 'TWD', '2026-12-18'), basis: 'Market capitalization, estimated by Matrix: last stored close × shares', isEstimate: true }
+    const c = fundamentalCell({ ...base, marketCap: estimated }, 'marketCap', false)
+    expect(c.text.startsWith('≈')).toBe(true)
+    expect(c.title).toContain('estimated by Matrix')
+    expect(c.title).toContain('not a reported figure')
+    expect(fundamentalCell(base, 'marketCap', false).text.startsWith('≈')).toBe(false)
+  })
+
   it('shows EBIT and EBITDA in one cell separated by a slash', () => {
     expect(fundamentalCell(base, 'ebitEbitda', false, toUsd).text).toBe('$56M/$50M')
     expect(fundamentalCell({ ...base, ebit: metric(null, null, undefined, 'No EBIT.') }, 'ebitEbitda', false).text).toBe('—/$50M')

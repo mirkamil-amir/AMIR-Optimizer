@@ -77,12 +77,15 @@ public static class DependencyInjection
         AddProviderClient<EcbFxProvider, EcbFxOptions>(services, (o, c) => c.Timeout = Timeout.InfiniteTimeSpan,
             o => o.MinRequestIntervalMs, o => o.TimeoutSeconds);
         services.AddTransient<IFxRateProvider>(sp => sp.GetRequiredService<EcbFxProvider>());
+        services.AddTransient<YahooFxProvider>(); // AMIR-80: currencies the ECB does not publish
+        services.AddTransient<IFxRateProvider>(sp => sp.GetRequiredService<YahooFxProvider>());
         services.AddSingleton<MockFxProvider>();
         services.AddSingleton<IFxRateProvider>(sp => sp.GetRequiredService<MockFxProvider>());
 
         // Matrix Pilot's chat model (D-88): OpenAI with tool calling; Mock = test script; anything else = unavailable.
         services.Configure<PilotModelOptions>(configuration.GetSection(PilotModelOptions.Section));
         services.Configure<Application.Pilot.PilotOptions>(configuration.GetSection(Application.Pilot.PilotOptions.Section));
+        services.AddHostedService<AddedVenueLoader>(); // first: added exchanges are known before any job runs (AMIR-80)
         services.AddHostedService<PilotMaintenanceWorker>();
         services.AddSingleton<MockChatModel>();
         services.AddHttpClient("pilot-openai", c => c.Timeout = Timeout.InfiniteTimeSpan); // per-request timeout in OpenAiChatModel
@@ -95,6 +98,18 @@ public static class DependencyInjection
                     sp.GetRequiredService<ILogger<OpenAiChatModel>>()),
                 "Mock" => sp.GetRequiredService<MockChatModel>(),
                 _ => new DisabledChatModel(),
+            };
+        });
+        services.AddSingleton<MockWebSearch>();
+        services.AddSingleton<IWebSearch>(sp =>
+        {
+            var o = sp.GetRequiredService<IOptions<PilotModelOptions>>().Value;
+            return o.Provider switch
+            {
+                "OpenAI" => new OpenAiWebSearch(sp.GetRequiredService<IHttpClientFactory>().CreateClient("pilot-openai"), o,
+                    sp.GetRequiredService<ILogger<OpenAiWebSearch>>()),
+                "Mock" => sp.GetRequiredService<MockWebSearch>(),
+                _ => new DisabledWebSearch(),
             };
         });
 

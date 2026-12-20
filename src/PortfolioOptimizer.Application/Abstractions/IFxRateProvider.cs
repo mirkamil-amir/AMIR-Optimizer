@@ -21,6 +21,12 @@ public interface IFxRateProvider
     /// </summary>
     IReadOnlyDictionary<string, DateOnly> DiscontinuedCurrencies => FxDiscontinued.None;
     Task<IReadOnlyList<FxObservation>> GetRatesAsync(IReadOnlyCollection<string> currencies, DateOnly from, DateOnly to, CancellationToken ct);
+
+    /// <summary>
+    /// Whether the source has recent rates for a currency it does not list yet – checked before an exchange in that currency is
+    /// added (AMIR-80). By default only listed currencies.
+    /// </summary>
+    Task<bool> CanQuoteAsync(string currency, CancellationToken ct) => Task.FromResult(SupportedCurrencies.Contains(currency));
 }
 
 public static class FxDiscontinued

@@ -67,7 +67,22 @@ export const venues: Venue[] = [
   // Added 2026-11-03. In the Europe region (as the exchange's MSCI and FTSE groupings), framed on its own: most of the
   // country lies east of the Europe frame.
   { country: 'TR', countryName: 'Türkiye', exchange: 'Borsa İstanbul', suffix: '.IS', city: 'Istanbul', lat: 41.01, lon: 28.98, iso: '792', frame: [25, 35, 45, 43], label: 'right' },
+  // Exchanges ready in advance (2026-12-20, `Markets.ReadyVenues`): no constituent list yet, only what someone adds.
+  { country: 'TW', countryName: 'Taiwan', exchange: 'Taiwan Stock Exchange', suffix: '.TW', city: 'Taipei', lat: 25.03, lon: 121.57, iso: '158', frame: [116, 20, 126, 27], label: 'right' },
+  { country: 'SA', countryName: 'Saudi Arabia', exchange: 'Saudi Exchange (Tadawul)', suffix: '.SR', city: 'Riyadh', lat: 24.71, lon: 46.68, iso: '682', frame: [34, 15, 57, 33], label: 'left' },
+  { country: 'QA', countryName: 'Qatar', exchange: 'Qatar Stock Exchange', suffix: '.QA', city: 'Doha', lat: 25.29, lon: 51.53, iso: '634', frame: [44, 21, 58, 30], label: 'below' },
+  { country: 'AE', countryName: 'United Arab Emirates', exchange: 'Dubai Financial Market', suffix: '.AE', city: 'Dubai', lat: 25.2, lon: 55.27, iso: '784', frame: [48, 21, 60, 28], label: 'right' },
+  { country: 'KW', countryName: 'Kuwait', exchange: 'Boursa Kuwait', suffix: '.KW', city: 'Kuwait City', lat: 29.38, lon: 47.99, iso: '414', frame: [42, 25, 54, 33], label: 'above' },
+  { country: 'CL', countryName: 'Chile', exchange: 'Santiago Stock Exchange', suffix: '.SN', city: 'Santiago', lat: -33.45, lon: -70.67, iso: '152', frame: [-80, -56, -60, -17], label: 'left' },
+  { country: 'AR', countryName: 'Argentina', exchange: 'Bolsas y Mercados Argentinos', suffix: '.BA', city: 'Buenos Aires', lat: -34.6, lon: -58.38, iso: '032', frame: [-75, -56, -52, -21], label: 'right' },
+  { country: 'CZ', countryName: 'Czechia', exchange: 'Prague Stock Exchange', suffix: '.PR', city: 'Prague', lat: 50.08, lon: 14.44, iso: '203', frame: EUROPE, label: 'above' },
 ]
+
+/**
+ * Second exchanges of a market (mirror of `Markets.ReadyVenues`): their listings belong to the same country, city and map
+ * outline as its main exchange – Shenzhen is drawn at Shanghai's marker, KOSDAQ at Seoul's, BSE and NSE share Mumbai.
+ */
+const otherExchangeSuffixes: Record<string, string> = { '.KQ': 'KR', '.SZ': 'CN', '.BO': 'IN', '.TWO': 'TW' }
 
 export const venueByCountry: ReadonlyMap<string, Venue> = new Map(venues.map((v) => [v.country, v]))
 
@@ -80,6 +95,12 @@ const regionOfCountry: Record<string, Region> = {
   IL: 'Middle East & Africa', ZA: 'Middle East & Africa',
   JP: 'Asia-Pacific', AU: 'Asia-Pacific', HK: 'Asia-Pacific', IN: 'Asia-Pacific', SG: 'Asia-Pacific', KR: 'Asia-Pacific',
   CN: 'Asia-Pacific', MY: 'Asia-Pacific', TH: 'Asia-Pacific', ID: 'Asia-Pacific', NZ: 'Asia-Pacific',
+  // Markets an administrator may add through Pilot (AMIR-80): the server adds the exchange, this only places it in a region.
+  AR: 'Americas', CL: 'Americas', CO: 'Americas', PE: 'Americas',
+  TW: 'Asia-Pacific', PH: 'Asia-Pacific', VN: 'Asia-Pacific', PK: 'Asia-Pacific', BD: 'Asia-Pacific', LK: 'Asia-Pacific', KZ: 'Asia-Pacific',
+  SA: 'Middle East & Africa', AE: 'Middle East & Africa', QA: 'Middle East & Africa', KW: 'Middle East & Africa', BH: 'Middle East & Africa',
+  OM: 'Middle East & Africa', JO: 'Middle East & Africa', EG: 'Middle East & Africa', MA: 'Middle East & Africa', NG: 'Middle East & Africa',
+  KE: 'Middle East & Africa', GH: 'Middle East & Africa', MU: 'Middle East & Africa', TN: 'Middle East & Africa',
 }
 
 /** Region of a market (ISO country of its exchange); every European venue not listed above is in Europe. */
@@ -108,6 +129,7 @@ function resolve(s: string): string | null {
     const suffix = s.slice(dot)
     const venue = venues.find((v) => v.suffix === suffix)
     if (venue) return venue.country
+    if (otherExchangeSuffixes[suffix]) return otherExchangeSuffixes[suffix]
     // US share classes use '-' (BRK-B); a dot with an unknown suffix is a venue we do not support.
     return null
   }

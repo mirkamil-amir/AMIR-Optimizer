@@ -137,7 +137,8 @@ public sealed class FxDownloader(IServiceScopeFactory scopes, FxFetchThrottle th
             {
                 var (gapFrom, gapTo, backward) = group.Key;
                 var missing = group.Select(g => g.Currency).Distinct().Order().ToList();
-                var codes = gapTo.DayNumber - gapFrom.DayNumber <= FxService.FetchAllCurrenciesMaxDays
+                // One ECB request serves every currency; market closes (AMIR-80) cost one request per currency, so only what is missing.
+                var codes = provider.Name != FxSources.MarketCloses && gapTo.DayNumber - gapFrom.DayNumber <= FxService.FetchAllCurrenciesMaxDays
                     ? missing.Union(provider.SupportedCurrencies).Order().ToList()
                     : missing;
                 foreach (var (from, to) in FxDownloadPlan.Chunks(gapFrom, gapTo, backward))

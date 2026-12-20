@@ -39,6 +39,7 @@ public interface IApplicationDbContext
     DbSet<PilotAction> PilotActions { get; }
     DbSet<PilotUsage> PilotUsage { get; }
     DbSet<CompanyProfile> CompanyProfiles { get; }
+    DbSet<AddedMarketVenue> AddedMarketVenues { get; }
     DbSet<FundamentalFact> FundamentalFacts { get; }
     DbSet<FundamentalsFetchState> FundamentalsFetchStates { get; }
     DbSet<StockClassification> StockClassifications { get; }
