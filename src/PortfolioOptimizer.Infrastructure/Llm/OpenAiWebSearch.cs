@@ -101,13 +101,12 @@ public sealed class OpenAiWebSearch : IWebSearch
                     {
                         if (part.TryGetProperty("text", out var tx) && tx.ValueKind == JsonValueKind.String) answer.Add(tx.GetString()!);
                         if (part.TryGetProperty("annotations", out var notes) && notes.ValueKind == JsonValueKind.Array)
-                            foreach (var n in notes.EnumerateArray())
-                                if (n.TryGetProperty("type", out var nt) && nt.GetString() == "url_citation" && Source(n) is { } s) cited.Add(s);
+                            cited.AddRange(notes.EnumerateArray().Where(x => x.TryGetProperty("type", out var nt) && nt.GetString() == "url_citation")
+                                .Select(Source).OfType<WebSource>());
                     }
                 else if (type == "web_search_call" && item.TryGetProperty("action", out var action)
                          && action.TryGetProperty("sources", out var sources) && sources.ValueKind == JsonValueKind.Array)
-                    foreach (var s in sources.EnumerateArray())
-                        if (Source(s) is { } src) searched.Add(src);
+                    searched.AddRange(sources.EnumerateArray().Select(Source).OfType<WebSource>());
             }
         var text = string.Join("\n", answer).Trim();
         if (text.Length == 0) throw new LanguageModelException(LlmFailure.InvalidOutput, "The web search returned no answer.");

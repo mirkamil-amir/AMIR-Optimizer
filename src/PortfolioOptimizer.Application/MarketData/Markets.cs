@@ -91,8 +91,8 @@ public static class Markets
         lock (RegisterGate)
         {
             var list = _venues.ToList();
-            foreach (var v in venues)
-                if (v.Suffix.Length > 1 && !list.Any(x => string.Equals(x.Suffix, v.Suffix, StringComparison.OrdinalIgnoreCase))) list.Add(v);
+            foreach (var v in venues.Where(x => x.Suffix.Length > 1))
+                if (!list.Any(x => string.Equals(x.Suffix, v.Suffix, StringComparison.OrdinalIgnoreCase))) list.Add(v);
             _venues = [.. list];
         }
     }

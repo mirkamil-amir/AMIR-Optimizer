@@ -321,7 +321,7 @@ test('optimizations of one portfolio: Math and ML pages alike, backtest any opti
   await expect(map.locator('[data-country="JP"]')).toHaveAttribute('data-state', 'idle')
   if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.SCREENSHOT_DIR}/overview.png`, fullPage: true })
   await page.goto('/')
-  await expect(map.locator('[data-state="lit"]')).toHaveCount(37)                    // every exchange city of the 37 markets
+  await expect(map.locator('[data-state="lit"]')).toHaveCount(45)                    // every exchange city of the 45 markets (8 ready in advance, D-91)
 })
 
 test('Math Optimization: market ranges set on the bars, too tight, made to fit and shown with the run (AMIR-66)', async ({ page }) => {

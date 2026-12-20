@@ -169,12 +169,17 @@ public sealed partial class PilotToolbox
             figures = await FiguresAsync(all.Select(a => a.Symbol).ToList(), ct);
             double? Metric(string symbol, Func<StockFundamentalsDto, FundamentalMetricDto?> pick) =>
                 figures.TryGetValue(symbol, out var f) && f.Status == "Available" ? pick(f)?.Value : null;
-            var kept = all.Where(a =>
-                    (minRoe is not { } r || Metric(a.Symbol, f => f.Roe) >= r)
-                    && (minRoic is not { } ic || Metric(a.Symbol, f => f.Roic) >= ic)
-                    && (minGrowth is not { } g || Metric(a.Symbol, f => f.RevenueGrowth) >= g)
-                    && (!positiveFcf || Metric(a.Symbol, f => f.FreeCashFlow) > 0))
-                .ToList();
+            // A stock is kept when it meets every filter given; a missing figure meets none.
+            bool AtLeast(string symbol, double? minimum, Func<StockFundamentalsDto, FundamentalMetricDto?> pick) =>
+                minimum is not { } min || Metric(symbol, pick) >= min;
+            bool Keeps(string symbol)
+            {
+                if (!AtLeast(symbol, minRoe, f => f.Roe)) return false;
+                if (!AtLeast(symbol, minRoic, f => f.Roic)) return false;
+                if (!AtLeast(symbol, minGrowth, f => f.RevenueGrowth)) return false;
+                return !positiveFcf || Metric(symbol, f => f.FreeCashFlow) > 0;
+            }
+            var kept = all.Where(a => Keeps(a.Symbol)).ToList();
             Func<StockFundamentalsDto, FundamentalMetricDto?>? key = sort switch
             {
                 "roe" => f => f.Roe, "roic" => f => f.Roic, "revenueGrowth" => f => f.RevenueGrowth, _ => null,

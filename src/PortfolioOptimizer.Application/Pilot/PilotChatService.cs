@@ -455,12 +455,14 @@ public sealed class PilotChatService(
         if (args.ValueKind != JsonValueKind.Object) return "";
         var owner = user.RequireUserId();
         var hints = new List<string>();
-        foreach (var p in args.EnumerateObject())
+        var ids = args.EnumerateObject()
+            .Select(p => (p.Name, Id: p.Value.ValueKind == JsonValueKind.String && Guid.TryParse(p.Value.GetString(), out var g) ? g : default(Guid?)))
+            .Where(x => x.Id is not null).Select(x => (x.Name, Id: x.Id!.Value)).ToList();
+        foreach (var (field, id) in ids)
         {
-            if (p.Value.ValueKind != JsonValueKind.String || !Guid.TryParse(p.Value.GetString(), out var id)) continue;
-            if (p.Name != "portfolioId" && await db.Portfolios.AsNoTracking().Where(x => x.Id == id && x.OwnerId == owner).Select(x => x.Name).FirstOrDefaultAsync(ct) is { } name)
-                hints.Add($"{p.Name} {id} is the portfolio “{name}”, not an optimization: pass it as portfolioId.");
-            else if (p.Name == "portfolioId" && await db.OptimizationRuns.AsNoTracking().AnyAsync(x => x.Id == id && x.OwnerId == owner, ct))
+            if (field != "portfolioId" && await db.Portfolios.AsNoTracking().Where(x => x.Id == id && x.OwnerId == owner).Select(x => x.Name).FirstOrDefaultAsync(ct) is { } name)
+                hints.Add($"{field} {id} is the portfolio “{name}”, not an optimization: pass it as portfolioId.");
+            else if (field == "portfolioId" && await db.OptimizationRuns.AsNoTracking().AnyAsync(x => x.Id == id && x.OwnerId == owner, ct))
                 hints.Add($"portfolioId {id} is a Math Optimization, not a portfolio: pass it as fromOptimizationId or optimizationId.");
         }
         return hints.Count == 0 ? "" : " " + string.Join(" ", hints);

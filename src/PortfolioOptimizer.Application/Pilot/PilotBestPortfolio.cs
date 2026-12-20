@@ -135,7 +135,7 @@ public sealed partial class PilotToolbox
                 var queued = await _backtests.CreateFromStrategyAsync(Request(winner.Run!.Id, checkStart, lastDate), ct);
                 var done = await WaitAsync(c => _backtests.GetAsync(queued.Id, c), b => Finished(b.Status), TimeSpan.FromSeconds(60), ct);
                 check = Finished(done.Status) ? new { backtestId = done.Id, period = new { from = checkStart, to = lastDate }, status = done.Status, result = Figures(done), done.Error }
-                    : new { backtestId = done.Id, period = new { from = checkStart, to = lastDate }, status = done.Status, result = (object?)null, Error = "Still running: read it with get_backtest." };
+                    : new { backtestId = done.Id, period = new { from = checkStart, to = lastDate }, status = done.Status, result = default(object), Error = "Still running: read it with get_backtest." };
             }
             catch (Exception ex) when (ex is ValidationException or DomainException or Fx.FxRateUnavailableException or Common.ConflictException)
             {

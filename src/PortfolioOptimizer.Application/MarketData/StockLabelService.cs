@@ -80,7 +80,7 @@ public sealed class StockLabelService(
         // Last closes of companies whose source reports no market capitalization: Matrix estimates it (F-FUN-019).
         var lastCloses = await prices.GetLatestClosesAsync(
             facts.Where(kv => kv.Value.All(f => f.Concept != FundamentalMetrics.Concepts.MarketCap)).Select(kv => kv.Key).ToList(), ct);
-        var rates = await RatesAsync(facts.Values.SelectMany(f => f).Select(f => f.Currency).Concat(lastCloses.Values.Select(c => (string?)c.Currency)),
+        var rates = await RatesAsync(facts.Values.SelectMany(f => f).Select(f => f.Currency).Concat(lastCloses.Values.Select(c => c.Currency)),
             today, fundamentalsSimulated, ct);
 
         var closes = await ClosesAsync(ids, today, ct);

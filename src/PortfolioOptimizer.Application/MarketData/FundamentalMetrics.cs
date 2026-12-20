@@ -193,7 +193,7 @@ public static class FundamentalMetrics
             return FundamentalMetric.Unavailable(basis, $"{noSource}; the listing trades in {close.Currency} but the company reports in {reporting}, so one traded unit may not be one share.");
         if (close.Date.DayNumber - shares.PeriodEnd.DayNumber > MaxShareCountAgeDays)
             return FundamentalMetric.Unavailable(basis, $"{noSource}; the latest share count (fiscal year ending {shares.PeriodEnd:yyyy-MM-dd}) is too old to estimate it.");
-        if (shares.Value <= 0 || !(close.Close > 0)) return FundamentalMetric.Unavailable(basis, $"{noSource}; the share count or the last close is not positive.");
+        if (shares.Value <= 0 || !double.IsFinite(close.Close) || close.Close <= 0) return FundamentalMetric.Unavailable(basis, $"{noSource}; the share count or the last close is not positive.");
         return new FundamentalMetric(close.Close * shares.Value, close.Currency, close.Date,
             $"{basis}: last stored close of {close.Date:yyyy-MM-dd} × {shares.Value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} shares outstanding at the fiscal year end " +
             $"{shares.PeriodEnd:yyyy-MM-dd} (the source reports none)", null, IsEstimate: true);

@@ -129,8 +129,8 @@ public sealed class PriceQueryService(IApplicationDbContext db, TimeProvider clo
             var currencies = await db.Assets.AsNoTracking().Where(a => chunk.Contains(a.Id)).Select(a => new { a.Id, a.Currency }).ToDictionaryAsync(a => a.Id, a => a.Currency, ct);
             var rows = await db.LatestPricesPerAsset(chunk, source, 1, DateOnly.MinValue, DateOnly.MaxValue)
                 .Select(p => new { p.AssetId, p.Date, p.Close, p.IsSimulated }).ToListAsync(ct);
-            foreach (var r in rows)
-                if (today.DayNumber - r.Date.DayNumber <= MaxEstimateCloseAgeDays && currencies.TryGetValue(r.AssetId, out var ccy) && !string.IsNullOrEmpty(ccy))
+            foreach (var r in rows.Where(x => today.DayNumber - x.Date.DayNumber <= MaxEstimateCloseAgeDays))
+                if (currencies.TryGetValue(r.AssetId, out var ccy) && !string.IsNullOrEmpty(ccy))
                     result[r.AssetId] = new ListingClose(r.Date, (double)r.Close, ccy, r.IsSimulated);
         }
         return result;

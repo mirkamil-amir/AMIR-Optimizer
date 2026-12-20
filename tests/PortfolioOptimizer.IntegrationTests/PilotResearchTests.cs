@@ -403,7 +403,7 @@ public sealed class PilotResearchTests(PilotResearchTests.Shared shared) : IClas
         _model.EnqueueToolCall("offer_choices", new
         {
             question = "What next?", multiple = true,
-            options = new[] { new { label = "Run Maximum Sharpe", detail = "An unsaved draft" }, new { label = "Backtest it", detail = (string?)null } },
+            options = new[] { new { label = "Run Maximum Sharpe", detail = "An unsaved draft" }, new { label = "Backtest it", detail = default(string) } },
         });
         _model.EnqueueText("This must not be asked for: the question ended the answer.");
         var c = await SayAsync(_admin, "Help me");

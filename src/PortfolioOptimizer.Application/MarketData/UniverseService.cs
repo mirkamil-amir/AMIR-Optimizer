@@ -198,8 +198,9 @@ public sealed partial class UniverseService(IApplicationDbContext db, IAuditLog 
             .OrderBy(m => Array.FindIndex(Markets.Venues.ToArray(), v => v.Country == m.Country) is var x && x < 0 ? 99 : x)
             .ToList();
         // Exchanges added at run time (AMIR-80) have no index: they are listed after the others once they have instruments.
-        foreach (var venue in Markets.Venues.Where(v => v.IsAdded).DistinctBy(v => v.Country))
-            if (markets.All(m => m.Country != venue.Country) && instruments.GetValueOrDefault(venue.Country) > 0)
+        foreach (var venue in Markets.Venues.Where(v => v.IsAdded).DistinctBy(v => v.Country)
+                     .Where(v => instruments.GetValueOrDefault(v.Country) > 0).ToList())
+            if (markets.All(m => m.Country != venue.Country))
                 markets.Add(new MarketDto(venue.Country, venue.CountryName, [], instruments[venue.Country]));
         return markets;
     }
