@@ -19,7 +19,7 @@ F-MD-001..003, F-RET-004 in `docs/quant/formula-reference.md`.
   adjusted close (new dividend/split) re-downloads the full history. Quotes: `QuoteRefreshService`.
 * Reads: `PriceQueryService` (batched; `AssetIdsWithPricesAsync`, `LatestPricesPerAsset` – never a per-row
   `HistoricalPrices.Any(...)` or a query per asset, see `docs/performance.md`).
-* FX: `src/PortfolioOptimizer.Infrastructure/Fx/FxProviders.cs` (ECB, MockFx) → `FxDownloader` (2-year chunks,
+* FX: `src/PortfolioOptimizer.Infrastructure/Fx/FxProviders.cs` (ECB, YahooFx for currencies the ECB lacks, MockFx) → `FxDownloader` (2-year chunks,
   background, contiguous per currency, D-35) → `FxRates` (units per EUR) → `FxService.GetTableAsync` → `FxTable` (pure)
   → `CurrencyConverter.Convert` / `FxService.GetSeriesInCurrencyAsync`. **No other code converts currencies.**
 * Markets: `src/PortfolioOptimizer.Application/MarketData/Markets.cs` (`Markets.Venues`, sessions, `CurrencyUnits` –
@@ -55,7 +55,10 @@ Look at the run's diagnostics/excluded reasons, `DataSyncLog`, `FxRates` coverag
 
 ## Changing things safely
 * New market or index: follow "Add a market or index" in `AGENTS.md` (venue, session, `SymbolMapper` tests, frontend
-  mirror, universe CSV validated against the provider, ECB currency).
+  mirror, universe CSV validated against the provider, ECB currency). Exchanges added at run time by Pilot (AMIR-80, D-90):
+  `AddedMarketVenues`, `Markets.Register`, `AddedVenueLoader`; their non-ECB currencies use `YahooFxProvider` (source `YahooFx`).
+  Exchanges without a constituent list are defined in advance in `Markets.ReadyVenues` (D-91); a code without a price is
+  retried on its country's other exchange (`Markets.SiblingSymbols`).
 * New provider: implement the interface incl. `Supports`, `QuoteBatchSize`, `RemainingDailyRequests`, currency
   normalization; unit-test parsing from recorded responses (`tests/PortfolioOptimizer.UnitTests/MarketData/ProviderTests.cs`);
   opt-in live smoke test.

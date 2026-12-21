@@ -103,6 +103,33 @@ public sealed class YahooFinanceProvider(HttpClient http, IOptions<YahooFinanceO
         return new MarketQuote(symbol, Math.Round((decimal)price / divisor, 4), currency, time, Div(previous, divisor) is { } prev ? Math.Round(prev, 4) : null);
     }
 
+    /// <summary>
+    /// The chart endpoint's meta block (AMIR-80): currency, exchange code and name, IANA time zone and today's regular trading
+    /// period (UTC seconds with the exchange's offset), checked: an unknown time zone or a missing field gives null.
+    /// </summary>
+    public async Task<ListingFacts?> DescribeListingAsync(string symbol, CancellationToken cancellationToken)
+    {
+        using var doc = await GetJsonAsync($"/v8/finance/chart/{Uri.EscapeDataString(ToYahooSymbol(symbol))}?range=5d&interval=1d", symbol, cancellationToken);
+        return ParseListingFacts(symbol, ChartResult(doc, symbol).GetProperty("meta"));
+    }
+
+    public static ListingFacts? ParseListingFacts(string symbol, JsonElement meta)
+    {
+        var (currency, divisor) = CurrencyUnits.Normalize(Str(meta, "currency") ?? "");
+        var zone = Str(meta, "exchangeTimezoneName");
+        var code = Str(meta, "exchangeName");
+        if (currency.Length != 3 || zone is null || code is null) return null;
+        try { TimeZoneInfo.FindSystemTimeZoneById(zone); } catch (TimeZoneNotFoundException) { return null; }
+        if (!meta.TryGetProperty("currentTradingPeriod", out var period) || !period.TryGetProperty("regular", out var regular)) return null;
+        if (!regular.TryGetProperty("start", out var s) || !s.TryGetInt64(out var start) || !regular.TryGetProperty("end", out var e) || !e.TryGetInt64(out var end)
+            || !regular.TryGetProperty("gmtoffset", out var o) || !o.TryGetInt32(out var offset) || end <= start) return null;
+        TimeOnly Local(long sec) => TimeOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(sec + offset).UtcDateTime);
+        var price = meta.TryGetProperty("regularMarketPrice", out var p) && p.ValueKind == JsonValueKind.Number && p.GetDouble() is var d && double.IsFinite(d) && d > 0
+            ? Math.Round((decimal)d / divisor, 4) : (decimal?)null;
+        return new ListingFacts(symbol, Str(meta, "longName") ?? Str(meta, "shortName"), currency, code, Str(meta, "fullExchangeName") ?? code, zone,
+            Local(start), Local(end), Str(meta, "instrumentType"), price);
+    }
+
     public bool Supports(string symbol) => true;
 
     /// <summary>The spark endpoint accepts at most 20 symbols per request.</summary>

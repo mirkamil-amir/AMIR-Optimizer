@@ -30,9 +30,13 @@ provider quoting the other direction must be normalized before storage (the ECB 
 | Source | Used with | Notes |
 |---|---|---|
 | **ECB** euro foreign exchange reference rates (`data-api.ecb.europa.eu`, dataset EXR, daily) | real prices (Yahoo, Alpha Vantage) | 29 currencies (`EcbFxProvider.Currencies`, checked against the ECB page 2026-10-19) incl. USD, GBP, JPY, CHF, SEK, NOK, DKK, CAD, AUD, CNY, INR, TRY; BGN discontinued (below); history since 1999; published ≈16:00 CET on TARGET days; free, no key; reference rates for information, not transaction rates |
-| **MockFx** (deterministic simulated walk per currency) | simulated prices (Mock provider: tests, e2e, demos) | NOT real rates; labelled simulated |
+| **YahooFx** – daily EUR/xxx closes from Yahoo Finance (`EURxxx=X`, `YahooFxProvider`, AMIR-80, D-90) | real prices in a currency the ECB does not publish, of an exchange added at run time or ready in advance (TWD, SAR, QAR, AED, KWD, CLP, ARS; D-91) | market closes around 23:00 London time, not reference rates; one request per currency; checked before the exchange is added (`CanQuoteAsync`); labelled in every conversion note and on the rate board |
+| **MockFx** (deterministic simulated walk per currency) | simulated prices (Mock provider: tests, e2e, demos) | NOT real rates; labelled simulated; also covers the currencies of added exchanges |
 
-Simulated prices are always converted with simulated rates and real prices with ECB rates – sources are never mixed.
+Simulated prices are always converted with simulated rates. Real prices use the ECB reference rate wherever the ECB
+publishes the currency, and YahooFx market closes only for a currency it does not publish (`FxService.SourceFor`). Each
+currency has one source – never two for the same currency; a cross rate between an ECB currency and a YahooFx currency
+combines the two and the conversion note says so (D-90).
 Rates are fetched on demand for the needed currencies and dates, upserted into `FxRates` (source, retrieval time,
 simulated flag) and reused; a range the source has no data for yet, or whose download failed, is not re-requested for an hour
 (`FxFetchThrottle.RetryInterval`). How fetching works (`FxService.EnsureAsync`, `FxDownloader`, decision D-35):

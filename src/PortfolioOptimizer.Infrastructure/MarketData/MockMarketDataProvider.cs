@@ -28,6 +28,8 @@ public sealed class MockMarketDataProvider(IOptions<MockProviderOptions> options
 
     public Task<ProviderHistory> GetHistoricalPricesAsync(string symbol, DateOnly startDate, DateOnly endDate, CancellationToken cancellationToken)
     {
+        if (MissingListings.Contains(symbol))
+            return Task.FromResult(new ProviderHistory(symbol, Markets.ListingCurrency(symbol), [], 0, 0, 0, ["Simulated data – no such listing."]));
         var (dates, prices) = Generate(symbol);
         var raw = new List<RawBar>();
         for (var i = 0; i < dates.Length; i++)
@@ -43,14 +45,42 @@ public sealed class MockMarketDataProvider(IOptions<MockProviderOptions> options
             ["Simulated data – not real market prices."]));
     }
 
+    /// <summary>
+    /// Codes the simulated provider has no listing for (tests): a Taipei Exchange code typed with the main board's suffix,
+    /// so Matrix must find it as 8299.TWO; and a code listed on neither exchange.
+    /// </summary>
+    public static readonly IReadOnlySet<string> MissingListings = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "8299.TW", "9999.TW", "9999.TWO" };
+
     public Task<MarketQuote?> GetLatestQuoteAsync(string symbol, CancellationToken cancellationToken)
     {
+        if (MissingListings.Contains(symbol)) return Task.FromResult<MarketQuote?>(null);
         var (dates, prices) = Generate(symbol);
         var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
         var idx = Array.FindLastIndex(dates, d => d <= today);
         return Task.FromResult<MarketQuote?>(idx < 0 ? null
             : new MarketQuote(symbol, Math.Round((decimal)prices[idx], 4), Markets.ListingCurrency(symbol),
                 dates[idx].ToDateTime(new TimeOnly(20, 0), DateTimeKind.Utc), idx > 0 ? Math.Round((decimal)prices[idx - 1], 4) : null));
+    }
+
+    /// <summary>
+    /// Simulated exchanges Matrix does not have built in (AMIR-80 tests and e2e): a listing there is described like Yahoo would
+    /// describe it. Known venues are described from <see cref="Markets"/>; anything else gets null.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, ListingFacts> SimulatedExchanges = new Dictionary<string, ListingFacts>(StringComparer.OrdinalIgnoreCase)
+    {
+        [".VN"] = new("", null, "VND", "HSX", "Ho Chi Minh (simulated)", "Asia/Ho_Chi_Minh", new(9, 0), new(14, 45), "EQUITY", null),
+        [".CA"] = new("", null, "EGP", "CAI", "Cairo (simulated)", "Africa/Cairo", new(10, 0), new(14, 30), "EQUITY", null),
+    };
+
+    public async Task<ListingFacts?> DescribeListingAsync(string symbol, CancellationToken cancellationToken)
+    {
+        var dot = symbol.LastIndexOf('.');
+        var price = (await GetLatestQuoteAsync(symbol, cancellationToken))?.Price;
+        if (dot > 0 && SimulatedExchanges.TryGetValue(symbol[dot..], out var simulated) && Markets.KnownVenue(symbol) is null)
+            return simulated with { Symbol = symbol, Name = $"Simulated {symbol}", Price = price };
+        if (Markets.KnownVenue(symbol) is not { } venue) return null;
+        var (open, close) = Markets.Session(venue, DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime));
+        return new ListingFacts(symbol, $"Simulated {symbol}", Markets.ListingCurrency(symbol), venue.Mic, venue.Exchange, venue.TimeZoneId, open, close, "EQUITY", price);
     }
 
     public bool Supports(string symbol) => true;

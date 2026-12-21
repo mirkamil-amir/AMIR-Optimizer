@@ -40,6 +40,7 @@ public sealed class PilotHardeningTests(PilotHardeningTests.Shared shared) : ICl
         _model.Reset();
         _monitored.DailyMessageLimit = 100;
         _monitored.DailyTokenLimit = 2_000_000;
+        _monitored.LimitAdministrators = false;
         _monitored.InputPricePerMillionTokens = _monitored.OutputPricePerMillionTokens = null;
         _monitored.Access = PilotAccess.Administrators;
         return Task.CompletedTask;
@@ -98,6 +99,9 @@ public sealed class PilotHardeningTests(PilotHardeningTests.Shared shared) : ICl
     [Fact]
     public async Task DailyLimits_CountApartFromChats_AndAdministratorsSeeUsage()
     {
+        // Administrators have no daily limit by default (owner, 2026-12-09); the limits are checked here with them switched on.
+        Assert.Equal((0, 0L), ((await StatusAsync()).Usage.MessageLimit, (await StatusAsync()).Usage.TokenLimit));
+        _monitored.LimitAdministrators = true;
         var before = (await StatusAsync()).Usage;
         _monitored.DailyMessageLimit = before.Messages + 2;
         _model.EnqueueText("One.");
@@ -196,5 +200,27 @@ public sealed class PilotHardeningTests(PilotHardeningTests.Shared shared) : ICl
             var note = await db.PilotMessages.SingleAsync(m => m.ConversationId == recent.Id && m.Role == PilotMessageRole.Event);
             Assert.Contains("interrupted by a restart", note.Content);
         }
+    }
+
+    [Fact]
+    public async Task Administrators_HaveNoDailyLimit_OtherUsersKeepIt()
+    {
+        _monitored.Access = PilotAccess.ApprovedUsers;
+        _monitored.DailyMessageLimit = 1;
+        var (student, _) = await _factory.CreateApprovedUserAsync(_admin);
+        using (student)
+        {
+            _model.EnqueueText("Hello student.");
+            (await Say(student, "One")).EnsureStatus(HttpStatusCode.Created);
+            var refused = await Say(student, "Two");
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode); // the student's limit holds
+            Assert.Equal(1, (await StatusAsync(student)).Usage.MessageLimit);
+        }
+        for (var i = 0; i < 3; i++)
+        {
+            _model.EnqueueText("Hello admin.");
+            (await Say(_admin, $"Admin {i}")).EnsureStatus(HttpStatusCode.Created); // past the limit of 1: no daily limit
+        }
+        Assert.Equal(0, (await StatusAsync()).Usage.MessageLimit);
     }
 }

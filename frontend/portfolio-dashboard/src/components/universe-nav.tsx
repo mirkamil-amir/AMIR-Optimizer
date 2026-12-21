@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 /**
  * Region → market → index checkboxes, then sector checkboxes, for a large stock universe. Any number can be ticked: a
  * region ticks all its markets (a dash shows a region that is partly chosen), a market includes all its indices, and an
- * index adds only its members. Regions fold so 37 markets stay one short list; "Find a market" narrows the list. Every
+ * index adds only its members. Regions fold so 45 markets stay one short list; "Find a market" narrows the list. Every
  * entry shows how many stocks it contains. With <code>facets</code> the counts are cross-filtered like a dashboard: each group counts
  * the stocks the list would show with that entry ticked as well (every other filter applied, not the group's own ticks),
  * and entries without a stock are dimmed. Labels (AMIR-65) are grouped by dimension and fold away until opened.

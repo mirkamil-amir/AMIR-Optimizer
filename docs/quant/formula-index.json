@@ -856,18 +856,21 @@
       "severity": null,
       "code": [
         "src/PortfolioOptimizer.Application/Fx/FxTable.cs#TryRate",
-        "src/PortfolioOptimizer.Application/Fx/FxTable.cs#FxQuote"
+        "src/PortfolioOptimizer.Application/Fx/FxTable.cs#FxQuote",
+        "src/PortfolioOptimizer.Application/Fx/MarketCloseCurrencies.cs#Of",
+        "src/PortfolioOptimizer.Application/Fx/FxService.cs#SourceFor"
       ],
       "tests": [
         "FxTableTests.Convention_IsTargetUnitsPerSourceUnit",
         "FxTableTests.DirectAndInverse_AreConsistent",
         "FxTableTests.CrossRates_GoThroughTheEuro_AndChainExactly",
-        "FxTableTests.Identity_IsOneByDefinition"
+        "FxTableTests.Identity_IsOneByDefinition",
+        "AddedVenueTests.MarketCloses_AreUnitsPerEuro_AndAnotherCurrencyIsRefused"
       ],
       "skills": [
         "market-data-fx"
       ],
-      "verified": "2026-10-28"
+      "verified": "2026-12-09"
     },
     {
       "id": "F-FX-002",
@@ -1010,12 +1013,13 @@
       "tests": [
         "FundamentalsTests.RevenueGrowth_IsLatestOverPreviousYearMinusOne",
         "FundamentalsTests.RevenueGrowth_NeedsConsecutiveYears_InOneCurrency_WithPositiveBase",
-        "FundamentalsTests.RevenueGrowth_SkippedYear_FallsBackToTwoYearAnnualisedGrowth"
+        "FundamentalsTests.RevenueGrowth_SkippedYear_FallsBackToTwoYearAnnualisedGrowth",
+        "FundamentalsTests.Revenue_WithoutTotalRevenue_UsesOperatingRevenue_AndSaysSo"
       ],
       "skills": [
         "market-data-fx"
       ],
-      "verified": "2026-11-23"
+      "verified": "2026-12-20"
     },
     {
       "id": "F-FUN-004",
@@ -1044,15 +1048,17 @@
       "status": "Correct under documented assumptions",
       "severity": null,
       "code": [
-        "src/PortfolioOptimizer.Application/MarketData/FundamentalMetrics.cs#LatestFiscalYear"
+        "src/PortfolioOptimizer.Application/MarketData/FundamentalMetrics.cs#LatestFiscalYear",
+        "src/PortfolioOptimizer.Application/MarketData/FundamentalMetrics.cs#Revenue"
       ],
       "tests": [
-        "FundamentalsTests.ReportedFigures_AreTheLatestFiscalYear_AsPublished"
+        "FundamentalsTests.ReportedFigures_AreTheLatestFiscalYear_AsPublished",
+        "FundamentalsTests.Revenue_WithoutTotalRevenue_UsesOperatingRevenue_AndSaysSo"
       ],
       "skills": [
         "market-data-fx"
       ],
-      "verified": "2026-11-23"
+      "verified": "2026-12-20"
     },
     {
       "id": "F-FUN-006",
@@ -1269,6 +1275,24 @@
         "market-data-fx"
       ],
       "verified": "2026-12-02"
+    },
+    {
+      "id": "F-FUN-019",
+      "name": "Estimated market capitalization (stock list \"CAP\" with ≈, Size label)",
+      "status": "Correct under documented assumptions",
+      "severity": null,
+      "code": [
+        "src/PortfolioOptimizer.Application/MarketData/FundamentalMetrics.cs#EstimatedMarketCap",
+        "src/PortfolioOptimizer.Application/MarketData/PriceQueryService.cs#GetLatestClosesAsync"
+      ],
+      "tests": [
+        "FundamentalsTests.MarketCap_NotReported_IsEstimatedFromLastCloseTimesShares_AndMarked",
+        "FundamentalsTests.MarketCap_Estimate_NeedsACloseShares_AMatchingCurrency_AndARecentShareCount"
+      ],
+      "skills": [
+        "market-data-fx"
+      ],
+      "verified": "2026-12-20"
     },
     {
       "id": "F-CLS-001",

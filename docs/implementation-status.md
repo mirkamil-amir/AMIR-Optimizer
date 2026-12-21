@@ -1,5 +1,68 @@
 # Implementation status
 
+## 2026-12-20: Exchanges ready in advance; a code is tried on its country's other exchange (D-91)
+
+* Seen live: Pilot refused seven Taipei Exchange stocks because it typed `.TW` instead of `.TWO`. `Markets.ReadyVenues` adds
+  twelve exchanges checked against Yahoo (second exchanges of Korea, China, India and Taiwan; Taiwan; Saudi Arabia, Qatar,
+  Dubai, Kuwait, Chile, Argentina, Czechia), without constituent lists. `download_prices` retries a code without a price on
+  the country's other exchange (`Markets.SiblingSymbols`, card fact "Found on the other exchange"); Kuwaiti fils are converted
+  to dinars; the rate board takes up to 64 currencies; the frontend draws the new markets. Pilot's instructions name the
+  two-exchange countries and say a web search never covers a whole market.
+* Tests: `UniverseAndSymbolTests` (ready exchanges, siblings, fils), `PilotResearchTests.ACodeWithoutAPrice_IsTriedOnItsCountrysOtherExchange`,
+  the new-exchange test now uses a simulated Cairo exchange, `markets.test.ts`.
+
+## 2026-12-09: Pilot adds exchanges and their currencies by itself (AMIR-80, D-90)
+
+* Asked live to download Taiwan stocks, Pilot could only say ".TW is not covered": Matrix knew 36 built-in exchanges and
+  converted only with ECB rates (no TWD). Owner's request: Pilot downloads any exchange and its currency by itself.
+* `download_prices` adds an unknown exchange from the price provider's description of the listing (Yahoo chart meta: name,
+  currency, time zone, session) plus the country Pilot gives; the card shows it; confirming stores it (`AddedMarketVenues`,
+  migration `AddedMarketVenues`), registers it (`Markets.Register`; `AddedVenueLoader` on start) and then the listings.
+* Currencies the ECB does not publish: `YahooFxProvider` (daily EUR/xxx closes, source `YahooFx`); `FxService.SourceFor`
+  picks one source per currency; conversion notes, the rate board and Atlas's currency list name it. Atlas lists added
+  exchanges with instruments; the frontend places common new countries in their region.
+* Tests: `AddedVenueTests` (Yahoo meta parsing, registration, market closes), `PilotResearchTests` (a simulated Saudi
+  exchange added only on confirm, with SAR rates). Live: Yahoo describes 2330.TW (TWD, Asia/Taipei, 09:00–13:30) and 6488.TWO,
+  and returns EUR/TWD closes (checked 2026-12-09).
+* Found live: Yahoo symbols with an unknown suffix were sent as US share classes (2330.TW → 2330-TW), so the provider
+  "could not describe" them – `SymbolMapper.ForYahoo` keeps a suffix of two or more letters; a listing the owner names in the
+  chat needs no source page (`source` optional, "the owner's chat message"). After that, "Download prices for 2330.TW and
+  2454.TW" gave the card in one tool call (new exchange .TW, TWD with Yahoo market closes).
+* Found live: "Can you add TWD to the currency list" in an older chat got "I can't" from earlier answers there. Pilot now learns
+  that a currency comes with its exchange (prepare a download card), never repeats an old "not covered" untried, and is told
+  about cards still waiting in the owner's other chats (`WaitingCardsNoteAsync`).
+
+## 2026-12-08: Matrix Pilot research – every data point, the web, downloads, the best portfolio (AMIR-79, D-89)
+
+* `screen_stocks`: stocks by market, index, sectors, industry, labels and their values (market value in EUR, 12-1
+  momentum, volatility, dividend yield), stored history and words in names, industries and stored descriptions; ranked, up to
+  100 rows, each value dated. Every row also carries the company's reported figures (`FundamentalsService`: market cap,
+  revenue and free cash flow in its own currency, ROE, ROIC, revenue growth, fiscal year end, status) – filters `minRoe`,
+  `minRoic`, `minRevenueGrowth`, `positiveFreeCashFlow` and sorts `roe`, `roic`, `revenueGrowth` (at most 600 matches);
+  Pilot's instructions say figures are stored and refreshed automatically, never "added" by hand (2026-12-20: Pilot had
+  answered that it could not add them for Taiwan stocks whose figures were stored). `get_instrument` adds reported
+  figures and the stored description with its source.
+* `search_web` (`IWebSearch`, `OpenAiWebSearch`: Responses API `web_search`): names, tickers and facts with their sources,
+  never prices; 4 per answer, tokens counted; web links in answers only when cited (`lib/pilot-text.ts`).
+* `download_prices` card (+ `check_download`): Atlas's download after the owner's click; new listings – administrators only –
+  checked with the price provider first, then added with their source and audited.
+* `find_best_portfolio`: up to 8 draft variants backtested walk-forward on a selection period, ranked by Sharpe after costs,
+  the winner checked on the last year next to equal weight; variants tried and the selection-bias warning in every result.
+* Tool results may be 20,000 characters (was 12,000).
+* Found in use: Pilot could not finish a 50-stock list – a misspelt `sector` was ignored (all sectors, 655 matches), "AI"
+  matched inside words and a screen could not be paged. Unknown arguments are now refused for every tool, words match whole
+  words, and `screen_stocks` pages with `offset`/`nextOffset`; `symbols` checks a web list in one call.
+* Found in use: after a confirmed new portfolio, Pilot passed its id as `fromOptimizationId` ("not found" twice). A "not
+  found" now says when an id is the user's portfolio (or a Math Optimization) and which argument takes it; `list_benchmarks`
+  became a compact table with `country`/`query` filters (106 benchmarks had been cut off).
+* Owner's decision (2026-12-09): administrators have no daily limit (`Pilot__LimitAdministrators`, default false) – the
+  owner hit the 2 million token budget while testing; other users keep their limits, per-answer limits stay for all.
+* Owner's request: when Pilot asks what to do next, choices on a card. `offer_choices` ends the answer; `ChoiceCard` in
+  `pilot-panel.tsx` (single click or several ticked); the pick is the owner's own message. Found in use: the small model
+  still wrote "If you want, I can …" as text – Matrix now asks it once to show such a question as a card
+  (`AsksTheOwner`, `ChoicesNote`; a dashed note "Matrix asked Pilot to show its question as choices." in the chat).
+* Tests: `PilotResearchTests` (7), `PilotAsksTheOwnerTests`, `OpenAiWebSearchTests` (3), `pilot-text.test.ts`, `app-shell.test.tsx` (choices).
+
 ## 2026-12-06 (6): Matrix Pilot waiting cards and a resizable panel (AMIR-78, D-88)
 
 * Found in use: two "AI Portfolio" cards scrolled out of sight and the owner confirmed in words, which never counts.

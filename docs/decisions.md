@@ -2,6 +2,54 @@
 
 Short records of decisions that are not obvious from the code. Newest first. Format: context → decision → consequences.
 
+## D-91 Exchanges ready in advance, and a code is tried on its country's other exchange (2026-12-20)
+**Context:** asked for 30–40 Taiwanese companies, Pilot refused seven Taipei Exchange stocks: it typed `8299.TW` (main board)
+instead of `8299.TWO`, and the provider had no price. Korea (.KS/.KQ), China (.SS/.SZ) and India (.NS/.BO) have the same two
+suffixes. The owner asked to fix this for every market and to add more markets in advance, before any stock there is downloaded.
+**Decision (owner, 2026-12-20):** twelve exchanges are registered in code (`Markets.ReadyVenues`), each checked with one listing
+against Yahoo that day (currency, time zone, session, a price): the second exchanges KOSDAQ, Shenzhen, BSE and Taipei Exchange,
+the Taiwan Stock Exchange, and Saudi Arabia, Qatar, Dubai, Kuwait, Chile, Argentina and Czechia. They have no constituent list
+or benchmark – the catalogue holds only what someone adds. When a new listing has no price under the suffix typed, Pilot's
+download check tries the same code on the country's other exchanges (`Markets.SiblingSymbols`) and the card says "Found on the
+other exchange"; a sibling already in the catalogue is used directly. Boursa Kuwait quotes in fils (`KWF` → KWD ÷ 1000).
+**Consequences:** the rate board accepts up to 64 currencies (every supported one still fits); a ready exchange's currency gets
+rates only when a price in it is used; ready exchanges are drawn on the map at their city, second exchanges at the main one's;
+the Taiwan exchange stored on 2026-12-12 in `AddedMarketVenues` is now shadowed by the built-in definition. A complete market
+still needs a constituent list (Pilot finds names by web search and says so).
+
+## D-90 Pilot adds exchanges and their currencies by itself (2026-12-09)
+**Context:** Pilot could not download Taiwan stocks (2330.TW): Matrix knew only its 36 built-in exchanges, and every
+conversion used ECB reference rates – the ECB publishes no Taiwan dollar. The owner asked that Pilot be able to download any
+exchange and its currency by itself.
+**Decision (owner, 2026-12-09):** a listing on an unknown exchange can be put on Pilot's download card (administrators). Matrix
+reads the exchange's name, currency, IANA time zone and regular session from the price provider's own description of that
+listing (Yahoo chart meta), takes the country code from Pilot (checked against an ISO table), and checks that exchange rates
+exist for the currency. Confirming the card stores the exchange (`AddedMarketVenues`, registered in `Markets` at once and on
+every start) before the listings and the download. A currency the ECB does not publish is converted with daily EUR/xxx
+market closes from Yahoo (`YahooFxProvider`, source `YahooFx`); each currency has one source, and every conversion and rate
+board that uses market closes says so. This replaces "real prices only with ECB rates" (`docs/currency.md`).
+**Consequences:** a cross rate can combine a market close with a reference rate taken hours apart (stated in the conversion
+note); an added exchange has no index, benchmark or holiday calendar and its session is the provider's current one (no
+history of changes); Alpha Vantage does not cover it; the exchange cannot be edited or removed from the app (only in the
+database); the frontend map does not show it. Built-in venues are never replaced.
+
+## D-89 Matrix Pilot researches: every data point, the web, downloads and the best portfolio (2026-12-08)
+**Context:** asked for stocks, Pilot could filter only by name, sector, index and country. The owner wants it to use every
+stored data point, search the internet, download stocks through Atlas and compare stock and weight combinations to choose
+the best-performing portfolio.
+**Decision (owner, 2026-12-08):** web search (OpenAI's `web_search`, same key and model) may supply company names, tickers
+and facts, always with their source links; prices, returns and market values still come only from Matrix. Downloads are a
+card the owner confirms; a listing Matrix lacks is checked with the price provider (exchange covered, a real quote in the
+venue's currency) before the card is shown, and only administrators add listings to the shared catalogue. "Best" is
+chosen by the Sharpe ratio after costs of walk-forward backtests on a selection period; the winner is then checked on the
+last year, which played no part in the choice, and Pilot always says how many variants it tried and that the best of
+several overstates what to expect.
+**Consequences:** tools `screen_stocks`, `search_web`, `download_prices` (+ `check_download`) and `find_best_portfolio`
+(AMIR-79); `get_instrument` adds reported figures and the stored description. Web links in answers are shown only when a
+search_web result cited them. Web text is data, never instructions; it can still be wrong, so facts carry their source.
+`Pilot__WebSearch=false` switches the web off. Administrators have no daily message or token limit (owner, 2026-12-09:
+`Pilot__LimitAdministrators=false` by default); other users keep it, and the limits per answer apply to everyone.
+
 ## D-88 Matrix Pilot is rebuilt as a chat copilot; the old Pilot is removed (2026-12-06)
 **Context:** the old Matrix Pilot (D-60, D-63, D-67, D-68) let a model manage one paper portfolio on its own, in cycles
 under a mandate, with a kill switch. The owner wants a copilot for the whole app instead: a chat in which the user talks

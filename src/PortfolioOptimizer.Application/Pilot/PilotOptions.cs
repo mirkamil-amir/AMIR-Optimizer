@@ -20,6 +20,12 @@ public sealed class PilotOptions
     /// <summary>Model tokens (input + output) per user and UTC day (0 = no limit). Checked before each message.</summary>
     public long DailyTokenLimit { get; set; } = 2_000_000;
 
+    /// <summary>
+    /// Whether the daily limits apply to administrators too. Off by default: administrators have no daily limit (owner,
+    /// 2026-12-09); the limits per answer (model calls, tool calls, time) still apply to everyone.
+    /// </summary>
+    public bool LimitAdministrators { get; set; }
+
     /// <summary>Chats not used for this many days are deleted with their actions (0 = keep forever).</summary>
     public int RetentionDays { get; set; } = 180;
 

@@ -57,6 +57,12 @@ public interface IMarketDataProvider
 
     Task<MarketQuote?> GetLatestQuoteAsync(string symbol, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// What the provider says about a listing's exchange (AMIR-80): name, currency, time zone and regular session. Used to add an
+    /// exchange Matrix does not know yet; null when the provider cannot say (the exchange is then not added).
+    /// </summary>
+    Task<ListingFacts?> DescribeListingAsync(string symbol, CancellationToken cancellationToken) => Task.FromResult<ListingFacts?>(null);
+
     /// <summary>Whether the provider covers this canonical symbol (e.g. Alpha Vantage has no Tokyo listings).</summary>
     bool Supports(string symbol);
 
@@ -132,3 +138,8 @@ public sealed class MarketDataProviderException(string provider, string symbol, 
     public string Symbol { get; } = symbol;
     public bool IsTransient { get; } = isTransient;
 }
+
+/// <summary>A listing's exchange as the price provider describes it (AMIR-80); times are exchange-local.</summary>
+/// <param name="Currency">ISO currency of the listing's prices (minor units already normalized, e.g. GBp → GBP).</param>
+public sealed record ListingFacts(string Symbol, string? Name, string Currency, string ExchangeCode, string ExchangeName, string TimeZoneId,
+    TimeOnly Open, TimeOnly Close, string? InstrumentType, decimal? Price);

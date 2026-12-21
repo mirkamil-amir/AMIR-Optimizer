@@ -11,7 +11,7 @@ export const FUNDAMENTAL_KEYS: FundamentalKey[] = ['revenue', 'revenueGrowth', '
 export const FUNDAMENTAL_COLUMNS: Record<FundamentalKey, { header: string; explanation: string }> = {
   marketCap: {
     header: 'CAP',
-    explanation: 'Total market capitalization: share price × shares outstanding, as last published by the source.',
+    explanation: 'Total market capitalization: share price × shares outstanding, as last published by the source. Marked ≈ when the source publishes none and Matrix estimates it from the last stored close × the shares outstanding at the latest fiscal year end.',
   },
   ebitEbitda: {
     header: 'EBIT/EBITDA',
@@ -104,6 +104,8 @@ export function fundamentalCell(f: StockFundamentals | undefined, key: Fundament
   if (key === 'roic' || key === 'revenueGrowth') return finish(f, pct(m.value, 1), [`${m.basis}, ${period}.`], tone(m.value))
   if (key === 'peRatio') return finish(f, num(m.value, 1), [`${m.basis}, ${period}.`], 'neutral')
   const a = convertAmount(m.value, m.currency, fx)
+  // An estimate by Matrix (the source reports no market cap) is marked "≈" and its basis says how it was computed.
+  if (m.isEstimate) return finish(f, `≈${a.text}`, [`${m.basis}.`, 'An estimate, not a reported figure.', a.note], 'neutral')
   return finish(f, a.text, [`${m.basis}, ${period}.`, a.note], key === 'freeCashFlow' ? tone(m.value) : 'neutral')
 }
 

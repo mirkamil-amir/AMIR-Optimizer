@@ -739,13 +739,18 @@ from 20 returns. Daily returns of a value series are 0 when the previous value i
 | Field | Value |
 |---|---|
 | Status | Verified correct |
-| Code | `src/PortfolioOptimizer.Application/Fx/FxTable.cs#TryRate`; `src/PortfolioOptimizer.Application/Fx/FxTable.cs#FxQuote` |
-| Tests | `FxTableTests.Convention_IsTargetUnitsPerSourceUnit`; `FxTableTests.DirectAndInverse_AreConsistent`; `FxTableTests.CrossRates_GoThroughTheEuro_AndChainExactly`; `FxTableTests.Identity_IsOneByDefinition` |
+| Code | `src/PortfolioOptimizer.Application/Fx/FxTable.cs#TryRate`; `src/PortfolioOptimizer.Application/Fx/FxTable.cs#FxQuote`; `src/PortfolioOptimizer.Application/Fx/MarketCloseCurrencies.cs#Of`; `src/PortfolioOptimizer.Application/Fx/FxService.cs#SourceFor` |
+| Tests | `FxTableTests.Convention_IsTargetUnitsPerSourceUnit`; `FxTableTests.DirectAndInverse_AreConsistent`; `FxTableTests.CrossRates_GoThroughTheEuro_AndChainExactly`; `FxTableTests.Identity_IsOneByDefinition`; `AddedVenueTests.MarketCloses_AreUnitsPerEuro_AndAnotherCurrencyIsRefused` |
 | Skills | market-data-fx |
-| Verified | 2026-10-28 |
+| Verified | 2026-12-09 |
 
 ECB publishes units per EUR $e_X$. $\text{rate}(A\to B, d) = e_B(d)/e_A(d)$ = units of B per unit of A, so
 $\text{amount}_B = \text{amount}_A\times\text{rate}$; inverse and triangular consistency hold exactly (same observations).
+Source per currency (AMIR-80, D-90): $e_X$ is the ECB reference rate where the ECB publishes $X$; for a currency of an exchange
+added at run time that the ECB does not publish (e.g. TWD), $e_X$ is the daily close of EUR/$X$ from Yahoo Finance (symbol
+`EURxxx=X`, also units per EUR, stored under source `YahooFx`). Each currency comes from one source only; a cross rate such as
+TWD→USD then combines a market close with a reference rate (taken hours apart) and the conversion note says so. Simulated
+prices use simulated rates for every currency.
 
 ### F-FX-002 · Dated rate and carry-forward policy
 
@@ -832,7 +837,7 @@ Stock change $P_{t+h}/P_{ref}-1$ minus benchmark change on the same dates, refer
 
 Latest trailing market capitalization published by the source (price × shares outstanding, computed by the source), with
 its as-of date and currency; not recomputed from our prices and not converted. Assumption: the source's date can lag the
-latest close by days or weeks (shown on hover).
+latest close by days or weeks (shown on hover). When the source publishes none, Matrix estimates it (F-FUN-019, marked ≈).
 
 ### F-FUN-002 · Free cash flow (stock list "FCF")
 
@@ -854,15 +859,18 @@ reported but not comparable with industrial companies.
 |---|---|
 | Status | Correct under documented assumptions |
 | Code | `src/PortfolioOptimizer.Application/MarketData/FundamentalMetrics.cs#RevenueGrowth` |
-| Tests | `FundamentalsTests.RevenueGrowth_IsLatestOverPreviousYearMinusOne`; `FundamentalsTests.RevenueGrowth_NeedsConsecutiveYears_InOneCurrency_WithPositiveBase`; `FundamentalsTests.RevenueGrowth_SkippedYear_FallsBackToTwoYearAnnualisedGrowth` |
+| Tests | `FundamentalsTests.RevenueGrowth_IsLatestOverPreviousYearMinusOne`; `FundamentalsTests.RevenueGrowth_NeedsConsecutiveYears_InOneCurrency_WithPositiveBase`; `FundamentalsTests.RevenueGrowth_SkippedYear_FallsBackToTwoYearAnnualisedGrowth`; `FundamentalsTests.Revenue_WithoutTotalRevenue_UsesOperatingRevenue_AndSaysSo` |
 | Skills | market-data-fx |
-| Verified | 2026-11-23 |
+| Verified | 2026-12-20 |
 
 $g = R_{FY} / R_{FY-1} - 1$ for the latest fiscal year and the one before (year ends 300–430 days apart, same currency,
 $R_{FY-1} > 0$). When the source skips the year before but reports the one two years earlier (665–795 days, same currency,
 $R_{FY-2} > 0$, $R_{FY} \ge 0$): $g = \sqrt{R_{FY}/R_{FY-2}} - 1$ per year, shown as "… p.a. (2 yrs)" with both year ends
 on hover (17 of 2,221 companies on 2026-11-23, mostly June/September year ends). Otherwise null with the reason.
-Nominal growth in the reporting currency (includes inflation, acquisitions).
+Nominal growth in the reporting currency (includes inflation, acquisitions). $R$ is total revenue; a company for which the
+source reports no total revenue in any year uses operating revenue for every year instead (never mixed), and the basis
+says so (2026-12-20: the 28 Taiwan listings; where both are reported they agree within 0.5 % in 8,433 of 8,870 fiscal
+years).
 
 ### F-FUN-004 · Return on invested capital (stock list "ROIC")
 
@@ -885,13 +893,15 @@ null with the reason. Assumptions: book values, cash not deducted from invested 
 | Field | Value |
 |---|---|
 | Status | Correct under documented assumptions |
-| Code | `src/PortfolioOptimizer.Application/MarketData/FundamentalMetrics.cs#LatestFiscalYear` |
-| Tests | `FundamentalsTests.ReportedFigures_AreTheLatestFiscalYear_AsPublished` |
+| Code | `src/PortfolioOptimizer.Application/MarketData/FundamentalMetrics.cs#LatestFiscalYear`; `src/PortfolioOptimizer.Application/MarketData/FundamentalMetrics.cs#Revenue` |
+| Tests | `FundamentalsTests.ReportedFigures_AreTheLatestFiscalYear_AsPublished`; `FundamentalsTests.Revenue_WithoutTotalRevenue_UsesOperatingRevenue_AndSaysSo` |
 | Skills | market-data-fx |
-| Verified | 2026-11-23 |
+| Verified | 2026-12-20 |
 
 Revenue, EBIT and EBITDA of the latest fiscal year exactly as published by the source, with period end and reporting
-currency; nothing is computed. Banks and insurers report no EBIT/EBITDA → null with the reason.
+currency; nothing is computed. Banks and insurers report no EBIT/EBITDA → null with the reason. Revenue is total revenue,
+or operating revenue when the source reports no total revenue at all (as in F-FUN-003; the basis says so). The
+accounting card (F-FUN-009 ff.) still reads total revenue only.
 
 ### F-FUN-006 · Price/earnings ratio (stock list "PE")
 
@@ -1088,6 +1098,26 @@ revenue and expenses/revenue = total expenses ÷ revenue, per period. **Approxim
 and combined ratio divide by earned premiums, which the source does not provide; revenue also contains investment income,
 so both read lower than the official ratios, and changes in accounting (IFRS 17 from 2023) shift them. Insurers get no
 cost/income or net interest share (their net interest income may be negative).
+
+### F-FUN-019 · Estimated market capitalization (stock list "CAP" with ≈, Size label)
+
+| Field | Value |
+|---|---|
+| Status | Correct under documented assumptions |
+| Code | `src/PortfolioOptimizer.Application/MarketData/FundamentalMetrics.cs#EstimatedMarketCap`; `src/PortfolioOptimizer.Application/MarketData/PriceQueryService.cs#GetLatestClosesAsync` |
+| Tests | `FundamentalsTests.MarketCap_NotReported_IsEstimatedFromLastCloseTimesShares_AndMarked`; `FundamentalsTests.MarketCap_Estimate_NeedsACloseShares_AMatchingCurrency_AndARecentShareCount` |
+| Skills | market-data-fx |
+| Verified | 2026-12-20 |
+
+Only when the source publishes no market capitalization for a listing (owner's decision, 2026-12-20; the 28 Taiwan
+listings and one other company): $\widehat{\text{CAP}} = P_{\text{last}} \times N$, where $P_{\text{last}}$ is the
+listing's last stored raw daily close of the active price source (at most 10 calendar days old) in its trading currency,
+and $N$ the shares outstanding at the latest fiscal year end (`OrdinarySharesNumber`, else `ShareIssued`). Dated by the
+close, marked as an estimate (`IsEstimate`; "≈" in the stock list, " est." in Pilot's screen) and used by the Size label
+like a reported value. Null with the reason when there is no share count, it is from a fiscal year that ended more than
+550 days before the close, an input is not positive, or the listing trades in another currency than the company reports
+in (a depositary receipt can stand for several shares). Assumptions: buy-backs and issues since the year end are not
+reflected; one listing's price for all share classes.
 
 ### F-CLS-001 · Percentile rank within a market (stock labels)
 

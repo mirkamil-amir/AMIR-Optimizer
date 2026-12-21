@@ -49,6 +49,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<PilotAction> PilotActions => Set<PilotAction>();
     public DbSet<PilotUsage> PilotUsage => Set<PilotUsage>();
     public DbSet<CompanyProfile> CompanyProfiles => Set<CompanyProfile>();
+    public DbSet<AddedMarketVenue> AddedMarketVenues => Set<AddedMarketVenue>();
     public DbSet<FundamentalFact> FundamentalFacts => Set<FundamentalFact>();
     public DbSet<StockClassification> StockClassifications => Set<StockClassification>();
     public DbSet<FundamentalsFetchState> FundamentalsFetchStates => Set<FundamentalsFetchState>();
@@ -203,6 +204,21 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
         });
 
+
+        // Exchanges added at run time (AMIR-80): one row per new symbol suffix.
+        b.Entity<AddedMarketVenue>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Suffix).IsUnique();
+            e.Property(x => x.Suffix).HasMaxLength(8);
+            e.Property(x => x.Country).HasMaxLength(2);
+            e.Property(x => x.CountryName).HasMaxLength(80);
+            e.Property(x => x.Exchange).HasMaxLength(120);
+            e.Property(x => x.Mic).HasMaxLength(4);
+            e.Property(x => x.Currency).HasMaxLength(3);
+            e.Property(x => x.TimeZoneId).HasMaxLength(64);
+            e.Property(x => x.Source).HasMaxLength(300);
+        });
 
         b.Entity<CompanyProfile>(e =>
         {

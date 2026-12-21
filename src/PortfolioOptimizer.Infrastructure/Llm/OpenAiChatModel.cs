@@ -24,6 +24,8 @@ public sealed class PilotModelOptions
     public int MaxRetries { get; set; } = 2;
     public double RetryBaseSeconds { get; set; } = 3;
     public double MaxRetryWaitSeconds { get; set; } = 30;
+    /// <summary>Lets Pilot search the web with the same key and model (AMIR-79, D-89); on unless switched off.</summary>
+    public bool WebSearch { get; set; } = true;
 }
 
 /// <summary>

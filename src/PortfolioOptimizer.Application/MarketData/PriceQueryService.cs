@@ -110,6 +110,32 @@ public sealed class PriceQueryService(IApplicationDbContext db, TimeProvider clo
             g => new SortedList<DateOnly, decimal>(g.ToDictionary(r => r.Date, r => r.Close)));
     }
 
+    /// <summary>Closes older than this (calendar days) are not used for a market-capitalization estimate (F-FUN-019).</summary>
+    public const int MaxEstimateCloseAgeDays = 10;
+
+    /// <summary>
+    /// The last stored raw daily close of each asset from the active source, in its trading currency – the price of a
+    /// market-capitalization estimate (F-FUN-019). Closes older than <see cref="MaxEstimateCloseAgeDays"/> are left out.
+    /// Batched: one statement per 200 assets.
+    /// </summary>
+    public async Task<Dictionary<int, ListingClose>> GetLatestClosesAsync(IReadOnlyCollection<int> assetIds, CancellationToken ct)
+    {
+        var result = new Dictionary<int, ListingClose>();
+        if (assetIds.Count == 0) return result;
+        var source = (await SettingsAsync(ct)).ActiveProvider;
+        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        foreach (var chunk in assetIds.Chunk(200))
+        {
+            var currencies = await db.Assets.AsNoTracking().Where(a => chunk.Contains(a.Id)).Select(a => new { a.Id, a.Currency }).ToDictionaryAsync(a => a.Id, a => a.Currency, ct);
+            var rows = await db.LatestPricesPerAsset(chunk, source, 1, DateOnly.MinValue, DateOnly.MaxValue)
+                .Select(p => new { p.AssetId, p.Date, p.Close, p.IsSimulated }).ToListAsync(ct);
+            foreach (var r in rows.Where(x => today.DayNumber - x.Date.DayNumber <= MaxEstimateCloseAgeDays))
+                if (currencies.TryGetValue(r.AssetId, out var ccy) && !string.IsNullOrEmpty(ccy))
+                    result[r.AssetId] = new ListingClose(r.Date, (double)r.Close, ccy, r.IsSimulated);
+        }
+        return result;
+    }
+
     /// <summary>
     /// Latest tradable price per asset: the more recent of the last stored quote and the last raw daily close.
     /// </summary>

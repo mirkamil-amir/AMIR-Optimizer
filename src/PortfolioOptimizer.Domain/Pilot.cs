@@ -48,7 +48,7 @@ public class PilotMessage
     public DateTime CreatedAtUtc { get; set; }
 }
 
-public enum PilotActionKind { SaveOptimization, CreatePortfolio, CompareOptimizations, CreateTradeProposal, ExecuteTrades }
+public enum PilotActionKind { SaveOptimization, CreatePortfolio, CompareOptimizations, CreateTradeProposal, ExecuteTrades, DownloadPrices }
 
 /// <summary>Superseded: a newer card for the same thing replaced it before the owner decided (AMIR-78); nothing ran.</summary>
 public enum PilotActionStatus { Pending, Running, Done, Declined, Failed, Expired, Superseded }

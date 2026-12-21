@@ -56,7 +56,14 @@ public sealed partial class PilotToolbox(
     TradingService trading,
     IApplicationDbContext db,
     ICurrentUser currentUser,
-    TimeProvider clock)
+    TimeProvider clock,
+    IWebSearch web,
+    FundamentalsService fundamentals,
+    CompanyProfileService profiles,
+    MarketDataService marketData,
+    IMarketDataProviderRegistry priceProviders,
+    PriceQueryService prices,
+    Fx.FxService fx)
 {
     // The services, for the tools in PilotAnalysisTools.cs and PilotActionTools.cs (primary-constructor parameters are only in scope here).
     private readonly PortfolioService _portfolios = portfolios;
@@ -69,6 +76,12 @@ public sealed partial class PilotToolbox(
     private readonly IApplicationDbContext _db = db;
     private readonly ICurrentUser _user = currentUser;
     private readonly TimeProvider _clock = clock;
+    private readonly IWebSearch _web = web;
+    private readonly MarketDataService _marketData = marketData;
+    private readonly IMarketDataProviderRegistry _priceProviders = priceProviders;
+    private readonly PriceQueryService _prices = prices;
+    private readonly Fx.FxService _fx = fx;
+    private readonly FundamentalsService _fundamentals = fundamentals;
 
     private static readonly string[] Ranges = ["1M", "3M", "6M", "1Y", "5Y"];
 
@@ -77,7 +90,7 @@ public sealed partial class PilotToolbox(
 
     public PilotTool? Find(string name) => Tools.FirstOrDefault(t => t.Name == name);
 
-    private List<PilotTool> Build() => [.. ReadTools(), .. AnalysisTools(), .. ActionTools()];
+    private List<PilotTool> Build() => [.. ReadTools(), .. ResearchTools(), .. AnalysisTools(), .. BestPortfolioTools(), .. ActionTools(), .. DataTools()];
 
     private List<PilotTool> ReadTools() =>
     [
@@ -107,7 +120,7 @@ public sealed partial class PilotToolbox(
                 },
             }), PilotToolKind.Read, SearchAsync),
         new("get_instrument", "Read an instrument and its prices",
-            "One stock, ETF or index by its exact symbol: metadata, latest stored price with date and kind, and the price change over a range with a few points of its history.",
+            "One stock, ETF or index by its exact symbol: metadata, labels, latest stored price with date and kind, the price change over a range with a few points of its history, reported key figures (market cap, revenue, growth, P/E, ROE …, each with its date) and the stored company description with its source.",
             Schema(new
             {
                 type = "object", required = new[] { "symbol" }, additionalProperties = false,
@@ -121,8 +134,16 @@ public sealed partial class PilotToolbox(
             "The markets (country codes) with their index codes and members, and the sector names of the catalogue – the values search_instruments filters by.",
             Schema(new { type = "object", properties = new { }, additionalProperties = false }), PilotToolKind.Read, ListMarketsAsync),
         new("list_benchmarks", "Read the benchmarks",
-            "Indexes and ETFs that can serve as a portfolio's benchmark, with what they track and whether prices are stored.",
-            Schema(new { type = "object", properties = new { }, additionalProperties = false }), PilotToolKind.Read, ListBenchmarksAsync),
+            "Indexes and ETFs that can serve as a portfolio's benchmark, as a compact table: symbol, name, kind, currency, market, what it tracks, whether prices are stored. Filter by market or words to keep it short.",
+            Schema(new
+            {
+                type = "object", additionalProperties = false,
+                properties = new
+                {
+                    country = new { type = "string", description = "Market code, e.g. US, DE." },
+                    query = new { type = "string", description = "Words in the symbol, name or what it tracks, e.g. semiconductor, technology." },
+                },
+            }), PilotToolKind.Read, ListBenchmarksAsync),
         new("list_optimizations", "Read saved optimizations",
             "The saved Math Optimizations (Solver) and ML Optimizations (Pattern) of one portfolio, newest first, with their headline figures.",
             Schema(new
@@ -288,6 +309,17 @@ public sealed partial class PilotToolbox(
         var history = await stocks.GetHistoryAsync(symbol, range, ct);
         var i = detail.Stock;
         var step = Math.Max(1, history.Points.Count / 12);
+        object? figures = null, profile = null;
+        if (i.AssetType == AssetType.Equity)
+        {
+            try { figures = (await fundamentals.GetAsync([i.Symbol], ct)).FirstOrDefault(); } catch (Exception ex) when (ex is not OperationCanceledException) { figures = new { status = "Unavailable" }; }
+            try
+            {
+                var p = await profiles.GetAsync(i.Symbol, ct);
+                profile = new { p.Status, p.Description, p.SourceName, p.SourceUrl, p.Licence, p.RetrievedAtUtc, note = "Quote or attribute it with its source; never rewrite it as Matrix's own text." };
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { profile = new { status = "Unavailable" }; }
+        }
         return new
         {
             i.Symbol, i.Name, kind = Kind(i.AssetType), i.Sector, i.Industry, i.Exchange, i.Country, i.Currency, i.Indices, i.Tracks, i.Labels,
@@ -298,11 +330,26 @@ public sealed partial class PilotToolbox(
                 history.Limitation, history.IsSimulated, history.AvailableFrom,
                 points = history.Points.Where((_, n) => n % step == 0 || n == history.Points.Count - 1),
             },
+            figures, description = profile,
         };
     }
 
-    private async Task<object> ListBenchmarksAsync(JsonElement _, CancellationToken ct) =>
-        (await benchmarks.ListAsync(ct)).Select(b => new { b.Symbol, b.Name, kind = Kind(b.AssetType), b.Currency, b.Country, b.Tracks, b.IsDefault, b.HasPrices }).ToList();
+    /// <summary>Benchmarks as compact rows (AMIR-79: the full list of 106 was cut off), optionally filtered by market and words.</summary>
+    private async Task<object> ListBenchmarksAsync(JsonElement args, CancellationToken ct)
+    {
+        var country = Str(args, "country")?.Trim().ToUpperInvariant();
+        var words = (Str(args, "query") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var list = (await benchmarks.ListAsync(ct))
+            .Where(b => country is null || b.Country == country)
+            .Where(b => words.All(w => $"{b.Symbol} {b.Name} {b.Tracks}".Contains(w, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        return new
+        {
+            matches = list.Count,
+            columns = new[] { "symbol", "name", "kind", "currency", "market", "tracks", "pricesStored", "default" },
+            rows = list.Select(b => new object?[] { b.Symbol, b.Name, Kind(b.AssetType), b.Currency, b.Country, b.Tracks is { Length: > 90 } t ? t[..90] + "…" : b.Tracks, b.HasPrices, b.IsDefault }),
+        };
+    }
 
     private async Task<object> ListOptimizationsAsync(JsonElement args, CancellationToken ct)
     {
