@@ -28,6 +28,9 @@ limit (`AUTH_RATE_LIMIT_PER_MINUTE`, default 10). `scripts/e2e.sh` uses these to
 The init script only runs when `pgdata` is empty. Changing `APP_DB_PASSWORD` later requires
 `ALTER ROLE portfolio_app PASSWORD '…'` in the database as well.
 
+**One server on the internet:** [Hetzner guide](hetzner.md) – production overlay `deploy/hetzner/compose.yml` with HTTPS,
+setup, update, backup and restore scripts.
+
 ## Market universes and quotes in operation
 
 * Constituent updates: Admin settings → Instrument catalogue, or mount files and set `Universes__Directory`
@@ -64,9 +67,10 @@ discards recorded transactions, descriptions and archive states made after the u
 ## Production checklist
 
 - `ASPNETCORE_ENVIRONMENT=Production` (disables Swagger UI and detailed errors).
-- Terminate TLS in a reverse proxy in front of `web` (Caddy, Traefik, nginx). Forward `X-Forwarded-For/Proto`;
-  the bundled nginx passes them on and the API trusts them only because `ReverseProxy__TrustForwardedHeaders=true`.
-  Cookies become `Secure` automatically over HTTPS. Add HSTS at the TLS proxy.
+- Terminate TLS in a reverse proxy in front of `web` (Caddy, Traefik, nginx). Send `/api` and
+  `/health` from that proxy **directly to the API** (as `deploy/hetzner/Caddyfile` does): the bundled nginx sets
+  `X-Forwarded-Proto` to its own scheme and the API trusts one proxy only, so behind two proxies cookies are not `Secure` and
+  every visitor has the same address. Cookies become `Secure` automatically over HTTPS. Add HSTS at the TLS proxy.
 - Do not publish the API port (`5080`) or the database port; only the proxy should be reachable.
 - Set `Cors__AllowedOrigins__0` to the public origin if the SPA is served from a different origin.
 - Change the bootstrap administrator's password after first sign-in (Settings → Account) and remove
@@ -129,8 +133,8 @@ podman compose up -d
 If artifacts are missing after a restore, experiments still display their stored metrics and backtests, but
 "Predict on latest data" reports "Model artifact unavailable" until the experiment is re-run.
 
-The backup and restore commands above were written for this stack but have not been run end to end on the development
-machine; rehearse them on a copy before relying on them.
+The manual commands above have not been run end to end; rehearse them on a copy first. The scripted versions for a server
+(`deploy/hetzner/backup.sh`, `restore.sh`) were rehearsed on a disposable stack ([Hetzner guide](hetzner.md)).
 
 ## Importing the legacy SQLite database
 

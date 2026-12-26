@@ -235,7 +235,8 @@
 - Model artifacts are stored on a local volume, not object storage.
 - No e-mail confirmation, self-service password reset by e-mail or multi-factor authentication; an administrator resets
   forgotten passwords (one-time password, D-57).
-- The backup/restore procedure in [deployment](deployment.md) is documented but was not rehearsed end to end.
+- The manual backup/restore procedure in [deployment](deployment.md) was not rehearsed end to end; the server scripts were, on a
+  small simulated database ([Hetzner guide](hetzner.md)). No real server has been deployed yet.
 - Playwright and integration (PostgreSQL) tests are not wired into CI; the `quant-maintenance` workflow (added
   2026-10-28, not yet run on GitHub) runs the knowledge checks and the .NET unit + ML suites only.
 - macOS: when the repository lives in an iCloud-synced folder (`~/Desktop`, `~/Documents`), iCloud can offload

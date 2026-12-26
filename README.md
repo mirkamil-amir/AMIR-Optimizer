@@ -40,7 +40,7 @@ Documentation: [AGENTS.md](AGENTS.md) (start here when changing code) · [archit
 [Matrix Pilot](docs/matrix-pilot.md) · [threat model](docs/threat-model.md) ·
 [database](docs/database.md) · [market data](docs/market-data.md) · [quantitative strategies](docs/quantitative-strategies.md) ·
 [machine learning & strategy comparison](docs/machine-learning.md) · [security](docs/security.md) ·
-[testing](docs/testing.md) · [deployment, backup & restore](docs/deployment.md) ·
+[testing](docs/testing.md) · [deployment, backup & restore](docs/deployment.md) · [Hetzner server](docs/hetzner.md) ·
 [implementation status](docs/implementation-status.md) · [decisions](docs/decisions.md) ·
 [limitations](docs/limitations.md) · [watchlist](docs/watchlist.md) · [financial news](docs/financial-news.md) ·
 [portfolio reality check](docs/portfolio-reality-check.md) · [roadmap](docs/roadmap.md) ·
