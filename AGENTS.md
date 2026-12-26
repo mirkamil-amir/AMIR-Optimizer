@@ -42,6 +42,7 @@ merge commits + 1). CI enforces it (`pr-title.yml` → `scripts/check-pr-name.sh
 | `tests/*` | unit, ML, integration (real PostgreSQL) | `IntegrationTests/ApiFactory.cs` |
 | `frontend/.../e2e` | Playwright | `admin.setup.ts` (environment guard), `journeys.spec.ts`, `research.spec.ts` (watchlist, news), `pilot.spec.ts` (Matrix Pilot chat panel, admin only), `multi-currency.spec.ts` (EUR portfolio with four markets), `navigation.spec.ts` (top bar, sidebar, admin area, viewports), `portfolios.spec.ts` (two portfolios, two users), `missing-data.spec.ts` (download dialog), `optimizations.spec.ts` (backtest window, comparison of two runs, portfolio tabs, Overview layout, world map) |
 | `tools/` | `universe-builder` (constituent CSVs, curated index-ETF lists), `world-map` (country outlines of the background map), `PortfolioOptimizer.DataMigration` (SQLite import) | |
+| `deploy/hetzner` | production overlay for one server (Caddy/HTTPS), setup, deploy, backup and restore scripts | `docs/hetzner.md` |
 | `docs/quant`, `scripts/quant` | formula reference (every formula → code, tests, status), audit and risk register, maintenance tool | `formula-reference.md`, `maintain.py`, `manifest.json` |
 
 ## Run and test
@@ -211,7 +212,7 @@ approval is per change).
 [README](README.md) · [architecture](docs/architecture.md) · [database](docs/database.md) ·
 [market data](docs/market-data.md) · [quantitative strategies](docs/quantitative-strategies.md) ·
 [machine learning](docs/machine-learning.md) · [security](docs/security.md) · [testing](docs/testing.md) ·
-[deployment](docs/deployment.md) · [implementation status](docs/implementation-status.md) ·
+[deployment](docs/deployment.md) · [Hetzner server](docs/hetzner.md) · [implementation status](docs/implementation-status.md) ·
 [threat model](docs/threat-model.md) ·
 [portfolios](docs/portfolios.md) · [performance](docs/performance.md) · [decisions](docs/decisions.md) · [limitations](docs/limitations.md) · [watchlist](docs/watchlist.md) ·
 [financial news](docs/financial-news.md) · [portfolio reality check](docs/portfolio-reality-check.md) ·

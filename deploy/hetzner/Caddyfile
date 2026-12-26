@@ -1,0 +1,28 @@
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+
+	# Straight to the API, not through nginx: a second proxy would replace X-Forwarded-Proto with "http" (session cookies
+	# lose `Secure`) and hide the client address (every visitor would share one sign-in rate limit).
+	@api path /api/* /health /health/*
+	handle @api {
+		request_body {
+			max_size 10MB
+		}
+		reverse_proxy api:8080
+	}
+
+	handle /swagger* {
+		respond 404
+	}
+
+	handle {
+		reverse_proxy web:80 {
+			# nginx does not compress for clients that announce a proxy (gzip_proxied off).
+			header_up -Via
+		}
+	}
+}

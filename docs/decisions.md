@@ -2,6 +2,13 @@
 
 Short records of decisions that are not obvious from the code. Newest first. Format: context → decision → consequences.
 
+## D-92 One Hetzner server with Caddy as the only proxy of the API (2026-12-26)
+**Context:** the owner wants Matrix reachable at a web address and chose Hetzner over managed platforms: the API runs background
+jobs and keeps unsaved results in memory, so it must run all the time.
+**Decision:** a compose overlay (`deploy/hetzner/compose.yml`) on the existing stack; Caddy terminates TLS and sends `/api` and
+`/health` directly to the API, everything else to nginx. **Consequences:** `Secure` cookies and per-visitor rate limits work
+without changing nginx; one server is a single point of failure; public access still waits for data licences and legal review.
+
 ## D-91 Exchanges ready in advance, and a code is tried on its country's other exchange (2026-12-20)
 **Context:** asked for 30–40 Taiwanese companies, Pilot refused seven Taipei Exchange stocks: it typed `8299.TW` (main board)
 instead of `8299.TWO`, and the provider had no price. Korea (.KS/.KQ), China (.SS/.SZ) and India (.NS/.BO) have the same two

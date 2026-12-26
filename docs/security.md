@@ -63,7 +63,8 @@ Integration tests cover cross-user access for each area. The frontend route guar
   `Referrer-Policy: no-referrer`; nginx adds a Content-Security-Policy (`default-src 'self'`, no inline scripts,
   `frame-ancestors 'none'`).
 - **CORS:** only configured origins (`Cors:AllowedOrigins`). In compose the browser talks to nginx on the same origin.
-- **Forwarded headers** are trusted only when `ReverseProxy:TrustForwardedHeaders` is enabled (compose: behind nginx).
+- **Forwarded headers** are trusted only when `ReverseProxy:TrustForwardedHeaders` is enabled (compose: behind nginx; on a
+  server: behind Caddy, which reaches the API directly – [Hetzner guide](hetzner.md)).
 - **Validation and errors:** request DTOs are validated; errors are Problem Details without stack traces outside
   Development. Request logging does not log bodies, cookies or authorization headers. Request-supplied text in log
   lines (path, method, exception messages, audit targets) goes through `LogText.Clean`: control characters such as
