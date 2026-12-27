@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { cameraFor, frameFor, MAX_ZOOM, project, sameCamera, targetCountries, toMapBox, transitionMs, WORLD } from './map-camera'
+import {
+  cameraFor, cameraForCountries, densestMarkets, dotSpacing, frameFor, isPhone, MAP_HEIGHT, MAP_WIDTH, MAX_ZOOM, MIN_DOT_PX, project, sameCamera,
+  targetCountries, toMapBox, transitionMs, WORLD,
+} from './map-camera'
 import { venueByCountry } from './markets'
 
 const W = 1200
@@ -75,6 +78,60 @@ describe('map camera', () => {
       expect(x0).toBeGreaterThanOrEqual(-1)
       expect(x1).toBeLessThanOrEqual(w + 1)
     }
+  })
+
+  describe('on phones', () => {
+    const phones: [number, number][] = [[320, 472], [375, 716], [390, 748], [430, 836]]
+    const all = [...venueByCountry.keys()]
+    const at = (country: string, countries: string[], w: number, h: number, focus: string | null = null) => {
+      const v = venueByCountry.get(country)!
+      return project(v.lon, v.lat, cameraForCountries(countries, w, h, focus), w, h)
+    }
+
+    it('fills the whole screen with map for every selection', () => {
+      for (const [w, h] of phones) {
+        for (const countries of [[], all, ['US', 'JP'], ...all.map((c) => [c])]) {
+          const camera = cameraForCountries(countries, w, h)
+          const [x0, y0] = project(-180, 84, camera, w, h)
+          const [x1, y1] = project(MAP_WIDTH - 180, 84 - MAP_HEIGHT, camera, w, h)
+          expect(Math.max(x0, y0)).toBeLessThanOrEqual(1)
+          expect(x1).toBeGreaterThanOrEqual(w - 1)
+          expect(y1).toBeGreaterThanOrEqual(h - 1)
+        }
+      }
+    })
+
+    it('shows the city of every single market, and Europe without one', () => {
+      for (const [w, h] of phones) {
+        for (const c of all) {
+          const [x, y] = at(c, [c], w, h)
+          expect(x, c).toBeGreaterThan(0); expect(x, c).toBeLessThan(w)
+          expect(y, c).toBeGreaterThan(0); expect(y, c).toBeLessThan(h)
+        }
+        expect(cameraForCountries([], w, h)).toEqual(cameraForCountries(['DE'], w, h))
+      }
+    })
+
+    it('markets too far apart: the part of the world with most of them, or with the focused one', () => {
+      const [w, h] = [375, 716]
+      const mixed = ['US', 'DE', 'FR', 'JP']
+      expect(at('DE', mixed, w, h)[0]).toBeGreaterThan(0)
+      expect(at('DE', mixed, w, h)[0]).toBeLessThan(w)
+      expect(at('JP', mixed, w, h)[0]).toBeGreaterThan(w)
+      expect(at('JP', mixed, w, h, 'JP')[0]).toBeLessThan(w)
+      expect(densestMarkets(['US', 'JP'], 60)).toEqual(['US'])
+      expect(densestMarkets(mixed, 60)).toEqual(['DE', 'FR'])
+    })
+
+    it('applies to upright narrow screens only and keeps land dots apart', () => {
+      expect(isPhone(375, 716)).toBe(true)
+      expect(isPhone(812, 300)).toBe(false)
+      expect(isPhone(820, 1000)).toBe(false)
+      expect(isPhone(0, 0)).toBe(false)
+      expect(dotSpacing(0.9, 375, 716) * (375 / MAP_WIDTH)).toBeCloseTo(MIN_DOT_PX, 2)
+      expect(dotSpacing(0.9, W, H)).toBe(0.9)
+      expect(cameraForCountries(['DE'], W, H)).toEqual(cameraFor(frameFor(['DE']), W, H))
+    })
   })
 
   it('times moves by distance: local adjustments are quick, intercontinental moves calm, within 450–1400 ms', () => {

@@ -401,6 +401,8 @@
 .world-map-dot { fill: var(--map-land); }
 .world-map-dot-lit { fill: var(--map-lit); }
 .world-map-dot-focus { fill: var(--map-focus); }
+/* Phones: content covers nearly the whole map, so its land and markers stay fainter behind the text. */
+.world-map[data-phone] .world-map-camera, .world-map[data-phone] .world-map-city[data-state="idle"] { opacity: 0.85; }
 /* No country borders: countries are told apart by their dots only. */
 .world-map-country { stroke: none; }
 

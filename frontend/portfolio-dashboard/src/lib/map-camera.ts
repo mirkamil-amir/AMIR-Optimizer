@@ -18,6 +18,13 @@ export const MAX_ZOOM = 5
 /** Share of the viewport kept free around the framed markets on each side. */
 export const PADDING = 0.1
 
+/** Upright screens narrower than this get the phone framing (`phoneCameraFor`). */
+export const PHONE_MAX_WIDTH = 640
+/** On a phone the map may be enlarged this far beyond the zoom at which it fills the height. */
+export const PHONE_ZOOM_IN = 1.5
+/** Smallest distance between two land dots on screen, in pixels: closer dots blur into a grey haze. */
+export const MIN_DOT_PX = 3
+
 export interface MapBox { x0: number; y0: number; x1: number; y1: number }
 export interface Camera { k: number; tx: number; ty: number }
 
@@ -71,6 +78,70 @@ export function cameraFor(box: MapBox | null, width: number, height: number): Ca
   tx = mapW >= width ? clamp(tx, width - k * (ox + MAP_WIDTH * s), -k * ox) : (width - mapW) / 2 - k * ox
   ty = mapH >= height ? clamp(ty, height - k * (oy + MAP_HEIGHT * s), -k * oy) : (height - mapH) / 2 - k * oy
   return { k: round(k), tx: round(tx), ty: round(ty) }
+}
+
+/** An upright phone-sized map area: the whole world would be a thin strip there (375 px wide → 148 px high). */
+export function isPhone(width: number, height: number) {
+  return width > 0 && width < PHONE_MAX_WIDTH && height > width
+}
+
+/** Camera for a set of markets in a W × H viewport: phones fill the height, larger screens show every market. */
+export function cameraForCountries(countries: string[], width: number, height: number, focus: string | null = null): Camera {
+  return isPhone(width, height) ? phoneCameraFor(countries, width, height, focus) : cameraFor(frameFor(countries), width, height)
+}
+
+/**
+ * Phone camera: the map always covers the full height, so only part of the world is visible. Markets that fit together are
+ * framed like on a large screen; otherwise the view shows the part of the world with most of them (`densestMarkets`).
+ * No known market → Europe.
+ */
+export function phoneCameraFor(countries: string[], width: number, height: number, focus: string | null = null): Camera {
+  const { s, ox, oy } = baseFit(width, height)
+  const cover = height / (MAP_HEIGHT * s)
+  const visible = width / (s * cover) // degrees of longitude on screen at the smallest zoom
+  const known = countries.filter((c) => venueByCountry.has(c))
+  let box = frameFor(known.length > 0 ? known : ['DE'])!
+  if (box.x1 - box.x0 > visible) {
+    const shown = densestMarkets(known, visible * (1 - 2 * PADDING), focus)
+    box = frameFor(shown)!
+    if (box.x1 - box.x0 > visible) {
+      // Their regions are wider than the screen: centre on the exchange cities themselves, which do fit.
+      const lons = shown.map((c) => venueByCountry.get(c)!.lon + 180)
+      box = { ...box, x0: Math.min(...lons), x1: Math.max(...lons) }
+    }
+  }
+  const usable = 1 - 2 * PADDING
+  const fit = Math.min((width * usable) / ((box.x1 - box.x0) * s || 1), (height * usable) / ((box.y1 - box.y0) * s))
+  const k = clamp(fit, cover, cover * PHONE_ZOOM_IN)
+  const tx = width / 2 - k * (ox + ((box.x0 + box.x1) / 2) * s)
+  const ty = height / 2 - k * (oy + ((box.y0 + box.y1) / 2) * s)
+  return {
+    k: round(k),
+    tx: round(clamp(tx, width - k * (ox + MAP_WIDTH * s), -k * ox)),
+    ty: round(clamp(ty, height - k * (oy + MAP_HEIGHT * s), -k * oy)),
+  }
+}
+
+/**
+ * The largest group of markets whose exchange cities lie within `span` degrees of longitude. The focused market (the stock
+ * selected or opened last) is always in the group; equally large groups → the one with the market listed first.
+ */
+export function densestMarkets(countries: string[], span: number, focus: string | null = null): string[] {
+  const lon = (c: string) => venueByCountry.get(c)!.lon
+  let best: string[] = []
+  for (const west of countries) {
+    const group = countries.filter((c) => lon(c) >= lon(west) && lon(c) <= lon(west) + span)
+    if (focus && countries.includes(focus) && !group.includes(focus)) continue
+    const earlier = countries.indexOf(group[0]) < countries.indexOf(best[0])
+    if (group.length > best.length || (group.length === best.length && earlier)) best = group
+  }
+  return best
+}
+
+/** Distance between land dots in map degrees at zoom 1: `preferred`, but never closer than MIN_DOT_PX on screen. */
+export function dotSpacing(preferred: number, width: number, height: number): number {
+  const { s } = baseFit(width, height)
+  return s > 0 ? Math.max(preferred, round(MIN_DOT_PX / s)) : preferred
 }
 
 /**
