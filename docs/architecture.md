@@ -121,7 +121,8 @@ limits, least-privilege database role, audit trail.
   `world-map-geo.ts`, exchange markers; no header control – the camera frames automatically), `lib/world-map.tsx` (highlighted markets, focus, view –
   no camera state), `lib/map-camera.ts` (pure framing and camera math), `lib/markets.ts` (venues, exchange cities,
   region frames, symbol → market). The camera is a CSS transform applied imperatively; pages call `useMapHighlight`,
-  stock interactions `useMapSignal`.
+  stock interactions `useMapSignal`. On upright phone screens (< 640 px, AMIR-82) the map fills the height and shows the part of
+  the world with most of the markets (`phoneCameraFor`; Europe without one); land dots stay at least 3 px apart on every screen.
 * Look (D-39): Sora for the wordmark, page titles and section headings (`.heading-display`), Geist for everything else,
   both self-hosted (`@fontsource-variable`); map and surface tokens in `index.css` (content veil, translucent cards,
   `.map-surface` for dense text next to the map).

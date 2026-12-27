@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { CAMERA_DEBOUNCE_MS, cameraFor, frameFor, WORLD, type Camera } from '@/lib/map-camera'
+import { CAMERA_DEBOUNCE_MS, cameraFor, cameraForCountries, frameFor, WORLD, type Camera } from '@/lib/map-camera'
 import { SelectionProvider, useSelection } from '@/lib/selection'
 import { useMapHighlight, useMapSignal, WorldMapProvider } from '@/lib/world-map'
 import { SelectionOnMap, WorldMapBackdrop } from './world-map'
@@ -179,12 +179,27 @@ describe('background world map', () => {
     expect(city('US')).toHaveAttribute('data-state', 'idle')
   })
 
+  it('on a phone: marked as such, many lit markets without city names, few with them', async () => {
+    size = { width: 375, height: 716 }
+    const { setPage } = renderMap(['US', 'DE', 'FR', 'GB', 'JP'])
+    await settle()
+    expect(map()).toHaveAttribute('data-phone', 'true')
+    expect(city('DE')).toHaveAttribute('data-state', 'lit')
+    expect(screen.queryByText('Frankfurt')).toBeNull()
+    act(() => actions.signal('JP', 'blink'))
+    expect(screen.getByText('Tokyo')).toBeInTheDocument()
+    await settle()
+    expect(camera().style.transform).toBe(transformOf(cameraForCountries(['US', 'DE', 'FR', 'GB', 'JP'], 375, 716, 'JP')))
+    setPage(['DE', 'FR'])
+    expect(screen.getByText('Frankfurt')).toBeInTheDocument()
+  })
+
   it('re-frames without animation when the map area is resized, and cleans up on unmount', async () => {
     const { unmount } = renderMap(['DE'])
     await settle()
     size = { width: 600, height: 800 }
     act(() => observers[0].callback())
-    expect(camera().style.transform).toBe(transformOf(cameraFor(frameFor(['DE']), 600, 800)))
+    expect(camera().style.transform).toBe(transformOf(cameraForCountries(['DE'], 600, 800)))
     expect(camera().style.transitionDuration).toBe('0ms')
     unmount()
     expect(observers[0].disconnect).toHaveBeenCalled()

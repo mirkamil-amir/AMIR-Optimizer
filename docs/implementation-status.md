@@ -1,5 +1,14 @@
 # Implementation status
 
+## 2026-12-28: Background map on phones (AMIR-82)
+
+* On a 375 px wide phone the whole world was a 148 px high strip with dots under 1 px apart and overlapping city names. Upright
+  screens under 640 px now fill the height with map: markets that fit are framed, otherwise the part of the world with most of
+  them (always the stock selected or opened last), Europe without a market; slightly fainter, city names for up to four lit
+  markets. Land dots keep at least 3 px on small screens. `h-lvh` keeps the map still when a phone browser hides its address bar.
+* Tests: `map-camera.test.ts` (four phone sizes, every market), `world-map.test.tsx`. Checked in emulated Chromium at 320 and
+  375 px, light and dark, with mock data; desktop screenshots identical before and after. Not checked on a real phone.
+
 ## 2026-12-20: Exchanges ready in advance; a code is tried on its country's other exchange (D-91)
 
 * Seen live: Pilot refused seven Taipei Exchange stocks because it typed `.TW` instead of `.TWO`. `Markets.ReadyVenues` adds

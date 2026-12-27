@@ -282,8 +282,9 @@ export function AppShell() {
     <PilotProvider>
     <div className="min-h-svh bg-muted/30">
       <SelectionOnMap />
-      {/* Background world map behind the content area (below the sidebar on large screens). */}
-      <WorldMapBackdrop className="fixed inset-0 z-0 lg:left-60" />
+      {/* Background world map behind the content area (below the sidebar on large screens). `h-lvh`: a phone browser hiding
+          its address bar while scrolling must not resize and shift the map. */}
+      <WorldMapBackdrop className="fixed inset-x-0 top-0 z-0 h-lvh lg:left-60" />
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-background focus:px-3 focus:py-2">
         Skip to content
       </a>
